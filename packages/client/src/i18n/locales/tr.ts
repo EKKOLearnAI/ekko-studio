@@ -1215,4 +1215,18 @@ export default {
     qqSandboxHint: 'Deneme ortamını etkinleştir (test için)',
     qqQrScanHint: 'QQ ile QR kodunu tarayın veya eşleştirmeyi tamamlamak için bağlantıyı telefonunuzda açın',
   },
+
+  agentManager: {
+    filterAll: "Tümü",
+    filterInstalled: "Yüklü",
+    filterAvailable: "Yüklü değil",
+    searchPlaceholder: "Aracı ara…",
+    sectionInstalled: "Yüklü",
+    sectionPlugins: "Eklenti aracıları",
+    sectionAvailable: "Yüklü değil",
+    emptyFilter: "Eşleşen aracı yok",
+    accountNotSignedIn: "Oturum açılmadı",
+    accountSignIn: "Oturum aç",
+    accountExpired: "Oturum süresi doldu",
+  },
 }

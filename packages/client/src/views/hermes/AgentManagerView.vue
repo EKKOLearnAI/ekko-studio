@@ -13,7 +13,8 @@ import { getAgentUpdatePolicies, setAgentAutoUpdate, type AgentUpdatePolicyState
 import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NPopconfirm, NTag, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NInput, NPopconfirm, NTag, useDialog, useMessage } from 'naive-ui'
+import type { AgentFilterMode } from '@/components/coding-agents/agent-manager-types'
 import {
   deleteCodingAgent,
   fetchCodingAgentsStatus,
@@ -569,6 +570,70 @@ async function handleCheckUpdate(id: CodingAgentId) {
   }
 }
 
+const statusFilter = ref<AgentFilterMode>('all')
+const searchQuery = ref('')
+const availableCollapsed = ref(false)
+const pluginCounts = ref({ total: 0, installed: 0, uninstalled: 0, visible: 0 })
+
+function matchesQuery(parts: Array<string | undefined>): boolean {
+  const needle = searchQuery.value.trim().toLowerCase()
+  if (!needle) return true
+  return parts.some(part => Boolean(part) && part!.toLowerCase().includes(needle))
+}
+
+const ekkoMatches = computed(() => matchesQuery(['Ekko', 'ekko-agent', 'Studio', t('agentManager.builtIn')]))
+const hermesMatches = computed(() => matchesQuery(['Hermes', 'hermes', hermesType.value]))
+
+const installedCodingAgents = computed(() =>
+  codingAgents.filter(agent => toolStatus(agent.id)?.installed && matchesQuery([agent.name, agent.provider, agent.id, agent.command])),
+)
+
+const uninstalledCodingAgents = computed(() =>
+  codingAgents.filter(agent => !toolStatus(agent.id)?.installed && matchesQuery([agent.name, agent.provider, agent.id, agent.command])),
+)
+
+const totalInstalledCount = computed(() =>
+  1 + (hermesDetected.value ? 1 : 0) + codingAgents.filter(agent => toolStatus(agent.id)?.installed).length + pluginCounts.value.installed,
+)
+
+const totalUninstalledCount = computed(() =>
+  (hermesDetected.value ? 0 : 1) + codingAgents.filter(agent => !toolStatus(agent.id)?.installed).length + pluginCounts.value.uninstalled,
+)
+
+const totalAgentCount = computed(() => totalInstalledCount.value + totalUninstalledCount.value)
+
+const installedBuiltinVisibleCount = computed(() =>
+  (ekkoMatches.value ? 1 : 0) + (hermesDetected.value && hermesMatches.value ? 1 : 0) + installedCodingAgents.value.length,
+)
+
+const uninstalledBuiltinVisibleCount = computed(() =>
+  (!hermesDetected.value && hermesMatches.value ? 1 : 0) + uninstalledCodingAgents.value.length,
+)
+
+const showInstalledSection = computed(() =>
+  (statusFilter.value === 'all' || statusFilter.value === 'installed') && installedBuiltinVisibleCount.value > 0,
+)
+
+const showUninstalledSection = computed(() =>
+  (statusFilter.value === 'all' || statusFilter.value === 'uninstalled') && uninstalledBuiltinVisibleCount.value > 0,
+)
+
+const isEmptyFilterResult = computed(() =>
+  !showInstalledSection.value && !showUninstalledSection.value && pluginCounts.value.visible === 0,
+)
+
+const filterTabs = computed(() => [
+  { id: 'all' as const, label: t('agentManager.filterAll'), count: totalAgentCount.value },
+  { id: 'installed' as const, label: t('agentManager.filterInstalled'), count: totalInstalledCount.value },
+  { id: 'uninstalled' as const, label: t('agentManager.filterAvailable'), count: totalUninstalledCount.value },
+])
+
+function codingAgentDescription(agent: CodingAgentCard): string {
+  if (agent.id === 'antigravity') return t('agentManager.antigravityDescription')
+  if (agent.id === 'cursor') return t('agentManager.cursorDescription')
+  return t('agentManager.codingAgentDescription')
+}
+
 onMounted(() => {
   managerMounted = true
   window.addEventListener('focus', checkExternalCliInstallation)
@@ -615,167 +680,373 @@ onUnmounted(() => {
             {{ loadError }}
           </NAlert>
 
-          <div class="coding-agent-grid">
-            <AgentManagerCard name="Ekko" :logo="deploymentUrl('/coding-agents/ekko-agent.png')" :version="`Studio ${formatVersion(appStore.serverVersion)}`" data-testid="agent-card-ekko">
-              <template #badges><NTag type="success" size="small" :bordered="false">{{ t('agentManager.builtIn') }}</NTag></template>
-              <template #actions>
-                <NButton
-                  secondary
-                  size="small"
-                  @click="router.push({ name: 'ekko.settings' })"
-                >
-                  {{ t('sidebar.settings') }}
-                </NButton>
-              </template>
-            </AgentManagerCard>
-
-            <AgentManagerCard name="Hermes" :logo="deploymentUrl('/coding-agents/hermes.png')" :version="hermesDetected ? hermesVersion : undefined" :description="t('agentManager.hermesDescription')" data-testid="agent-card-hermes">
-              <template #badges>
-                <NTag
-                  v-if="hermesDetected && hermesType"
-                  data-testid="hermes-source-type"
-                  type="info"
-                  size="small"
-                  :bordered="false"
-                >
-                  {{ hermesType }}
-                </NTag>
-                <NTag :type="hermesDetected ? 'success' : 'warning'" size="small" :bordered="false">
-                  {{ hermesDetected ? t('codingAgents.installed') : t('codingAgents.notInstalled') }}
-                </NTag>
-              </template>
-
-              <template #actions>
-                <NButton
-                  v-if="hermesDetected"
-                  secondary
-                  size="small"
-                  @click="router.push({ name: 'hermes.configSettings' })"
-                >
-                  {{ t('sidebar.settings') }}
-                </NButton>
-                <NButton
-                  v-if="hermesDetected && hermesType === 'CLI'"
-                  data-testid="view-hermes-cli-details"
-                  secondary
-                  size="small"
-                  :loading="hermesCliDetailsLoading"
-                  @click="openHermesCliDetails"
-                >
-                  {{ t('runtimeVersions.viewCliDetails') }}
-                </NButton>
-                <NButton
-                  v-if="!hermesDetected || hermesType === 'Runtime'"
-                  type="primary"
-                  secondary
-                  size="small"
-                  @click="runtimeManagerVisible = true"
-                >
-                  {{ hermesDetected ? t('agentManager.manageRuntime') : t('codingAgents.installNow') }}
-                </NButton>
-              </template>
-            </AgentManagerCard>
-
-            <AgentManagerCard
-              v-for="agent in codingAgents"
-              :key="agent.id"
-              :name="agent.name"
-              :logo="agent.logo"
-              :version="toolStatus(agent.id)?.installed ? installedVersion(agent.id) : undefined"
-              :description="agent.id === 'antigravity' ? t('agentManager.antigravityDescription') : agent.id === 'cursor' ? t('agentManager.cursorDescription') : t('agentManager.codingAgentDescription')"
-              :data-testid="`agent-card-${agent.id}`"
+          <div class="agent-toolbar">
+            <div
+              class="agent-filter-group"
+              data-theme-surface="input"
+              role="tablist"
+              :aria-label="t('agentManager.title')"
             >
-              <template #badges>
-                <NTag size="small" :bordered="false">{{ agent.provider }}</NTag>
-                <NTag
-                  :type="toolStatus(agent.id)?.installed ? 'success' : 'warning'"
-                  size="small"
-                  :bordered="false"
-                >
-                  {{ toolStatus(agent.id)?.installed ? t('codingAgents.installed') : t('codingAgents.notInstalled') }}
-                </NTag>
-              </template>
+              <button
+                v-for="tab in filterTabs"
+                :key="tab.id"
+                type="button"
+                role="tab"
+                class="agent-filter-btn"
+                :class="{ 'agent-filter-btn--active': statusFilter === tab.id }"
+                :aria-selected="statusFilter === tab.id"
+                :data-testid="`agent-filter-${tab.id}`"
+                @click="statusFilter = tab.id"
+              >
+                <span>{{ tab.label }}</span>
+                <span class="agent-filter-count">{{ tab.count }}</span>
+              </button>
+            </div>
 
-              <template #summary>
-                <div v-if="agent.id === 'dsh'" class="dsh-version-summary" data-testid="dsh-version-summary">
-                  <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
-                  <span :title="t('dshVersions.verified', { version: toolStatus('dsh')?.compatibility?.verifiedVersion || '—' })">{{ t(dshVerified ? 'dshVersions.verifiedSummary' : 'dshVersions.unverified') }}</span>
-                </div>
-              </template>
+            <NInput
+              v-model:value="searchQuery"
+              size="small"
+              clearable
+              class="agent-search-input"
+              data-testid="agent-search-input"
+              :placeholder="t('agentManager.searchPlaceholder')"
+            />
+          </div>
 
-              <template #actions>
-                <NButton
-                  secondary
-                  size="small"
-                  v-if="agentMetadata(agent.id)?.config.mcp || agentMetadata(agent.id)?.config.settings"
-                  :data-testid="`agent-settings-${agent.id}`"
-                  @click="openAgentSettings(agent.id)"
-                >
-                  {{ t('sidebar.settings') }}
-                </NButton>
-                <NButton
-                  v-if="!toolStatus(agent.id)?.installed"
-                  type="primary"
-                  secondary
-                  size="small"
-                  :loading="installing[agent.id]"
-                  :disabled="agent.id === 'dsh' && dshBusy"
-                  @click="handleInstall(agent.id)"
-                >
-                  {{ (agentMetadata(agent.id)?.installation.method === 'manual') ? t('codingAgents.cursorInstallGuide') : t('codingAgents.installNow') }}
-                </NButton>
-                <NButton
-                  v-else-if="(agentMetadata(agent.id)?.installation.updates) && availableUpdateVersion(agent.id)"
-                  type="primary"
-                  secondary
-                  size="small"
-                  :loading="installing[agent.id]"
-                  :disabled="agent.id === 'dsh' && dshBusy"
-                  @click="handleInstall(agent.id)"
-                >
-                  {{ t('agentManager.updateToVersion', { version: formatVersion(availableUpdateVersion(agent.id)) }) }}
-                </NButton>
-                <NButton
-                  v-if="(agentMetadata(agent.id)?.installation.updates) && toolStatus(agent.id)?.installed && !availableUpdateVersion(agent.id)"
-                  secondary
-                  size="small"
-                  :loading="checkingUpdate[agent.id]"
-                  :disabled="installing[agent.id] || deleting[agent.id] || (agent.id === 'dsh' && dshBusy)"
-                  @click="handleCheckUpdate(agent.id)"
-                >
-                  {{ t('codingAgents.checkUpdate') }}
-                </NButton>
+          <section v-if="showInstalledSection" class="agent-section" data-testid="agent-section-installed">
+            <div class="agent-section-head">
+              <h3 class="agent-section-title">{{ t('agentManager.sectionInstalled') }}</h3>
+              <span class="agent-section-count">{{ installedBuiltinVisibleCount }}</span>
+            </div>
 
-                <NButton v-if="agent.id === 'dsh'" secondary size="small" data-testid="dsh-version-manager-open" @click="dshVersionsVisible = true">
-                  {{ t('dshVersions.manage') }}
-                </NButton>
-                <NDropdown v-if="agent.id === 'dsh' && toolStatus('dsh')?.installed" v-model:show="dshMoreVisible" trigger="click" :disabled="dshBusy"
-                  :menu-props="() => ({ role: 'menu' })" :node-props="() => ({ role: 'menuitem' })"
-                  :options="[{ key: 'delete', label: t('codingAgents.deleteNow') }]" @select="confirmDshDelete">
-                  <NButton secondary size="small" :disabled="dshBusy" aria-haspopup="menu" :aria-expanded="dshMoreVisible">{{ t('dshVersions.more') }}</NButton>
-                </NDropdown>
-                <NPopconfirm
-                  v-if="agent.id !== 'dsh' && (agentMetadata(agent.id)?.installation.updates) && toolStatus(agent.id)?.installed"
-                  @positive-click="handleDelete(agent.id)"
-                >
-                  <template #trigger>
-                    <NButton
-                      type="error"
-                      secondary
-                      size="small"
-                      :loading="deleting[agent.id]"
-                      :disabled="installing[agent.id] || checkingUpdate[agent.id]"
-                    >
-                      {{ t('codingAgents.deleteNow') }}
+            <div class="agent-list-surface" data-theme-surface="card">
+              <AgentManagerCard
+                v-if="ekkoMatches"
+                name="Ekko"
+                built-in
+                :logo="deploymentUrl('/coding-agents/ekko-agent.png')"
+                :version="`Studio ${formatVersion(appStore.serverVersion)}`"
+                data-testid="agent-card-ekko"
+              >
+                <template #badges>
+                  <NTag type="success" size="small" :bordered="false">{{ t('agentManager.builtIn') }}</NTag>
+                </template>
+                <template #actions>
+                  <NButton
+                    secondary
+                    size="small"
+                    @click="router.push({ name: 'ekko.settings' })"
+                  >
+                    {{ t('sidebar.settings') }}
+                  </NButton>
+                </template>
+              </AgentManagerCard>
+
+              <AgentManagerCard
+                v-if="hermesDetected && hermesMatches"
+                name="Hermes"
+                installed
+                :logo="deploymentUrl('/coding-agents/hermes.png')"
+                :version="hermesVersion"
+                data-testid="agent-card-hermes"
+              >
+                <template #badges>
+                  <NTag
+                    v-if="hermesType"
+                    data-testid="hermes-source-type"
+                    type="info"
+                    size="small"
+                    :bordered="false"
+                  >
+                    {{ hermesType }}
+                  </NTag>
+                  <NTag type="success" size="small" :bordered="false">
+                    {{ t('codingAgents.installed') }}
+                  </NTag>
+                </template>
+
+                <template #actions>
+                  <NButton
+                    secondary
+                    size="small"
+                    @click="router.push({ name: 'hermes.configSettings' })"
+                  >
+                    {{ t('sidebar.settings') }}
+                  </NButton>
+                  <NButton
+                    v-if="hermesType === 'CLI'"
+                    data-testid="view-hermes-cli-details"
+                    secondary
+                    size="small"
+                    :loading="hermesCliDetailsLoading"
+                    @click="openHermesCliDetails"
+                  >
+                    {{ t('runtimeVersions.viewCliDetails') }}
+                  </NButton>
+                  <NButton
+                    v-if="hermesType === 'Runtime'"
+                    type="primary"
+                    secondary
+                    size="small"
+                    @click="runtimeManagerVisible = true"
+                  >
+                    {{ t('agentManager.manageRuntime') }}
+                  </NButton>
+                </template>
+              </AgentManagerCard>
+
+              <AgentManagerCard
+                v-for="agent in installedCodingAgents"
+                :key="agent.id"
+                :name="agent.name"
+                :vendor="agent.provider"
+                :logo="agent.logo"
+                installed
+                :version="installedVersion(agent.id)"
+                :data-testid="`agent-card-${agent.id}`"
+              >
+                <template #badges>
+                  <NTag type="success" size="small" :bordered="false">
+                    {{ t('codingAgents.installed') }}
+                  </NTag>
+                </template>
+
+                <template v-if="agent.id === 'dsh'" #summary>
+                  <div class="dsh-version-summary" data-testid="dsh-version-summary">
+                    <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
+                    <span :title="t('dshVersions.verified', { version: toolStatus('dsh')?.compatibility?.verifiedVersion || '—' })">{{ t(dshVerified ? 'dshVersions.verifiedSummary' : 'dshVersions.unverified') }}</span>
+                  </div>
+                </template>
+
+                <template v-if="updatePolicies[agent.id]" #controls>
+                  <AgentAutoUpdateControl
+                    inline
+                    :state="updatePolicies[agent.id]!"
+                    :disabled="agent.id === 'dsh' && dshBusy"
+                    @change="toggleAutoUpdate(agent.id, $event)"
+                  />
+                </template>
+
+                <template #actions>
+                  <NButton
+                    v-if="agentMetadata(agent.id)?.config.mcp || agentMetadata(agent.id)?.config.settings"
+                    secondary
+                    size="small"
+                    :data-testid="`agent-settings-${agent.id}`"
+                    @click="openAgentSettings(agent.id)"
+                  >
+                    {{ t('sidebar.settings') }}
+                  </NButton>
+                  <NButton
+                    v-if="(agentMetadata(agent.id)?.installation.updates) && availableUpdateVersion(agent.id)"
+                    type="primary"
+                    secondary
+                    size="small"
+                    :loading="installing[agent.id]"
+                    :disabled="agent.id === 'dsh' && dshBusy"
+                    @click="handleInstall(agent.id)"
+                  >
+                    {{ t('agentManager.updateToVersion', { version: formatVersion(availableUpdateVersion(agent.id)) }) }}
+                  </NButton>
+                  <NButton
+                    v-if="(agentMetadata(agent.id)?.installation.updates) && !availableUpdateVersion(agent.id)"
+                    secondary
+                    size="small"
+                    :loading="checkingUpdate[agent.id]"
+                    :disabled="installing[agent.id] || deleting[agent.id] || (agent.id === 'dsh' && dshBusy)"
+                    @click="handleCheckUpdate(agent.id)"
+                  >
+                    {{ t('codingAgents.checkUpdate') }}
+                  </NButton>
+
+                  <NButton
+                    v-if="agent.id === 'dsh'"
+                    secondary
+                    size="small"
+                    data-testid="dsh-version-manager-open"
+                    @click="dshVersionsVisible = true"
+                  >
+                    {{ t('dshVersions.manage') }}
+                  </NButton>
+                  <NDropdown
+                    v-if="agent.id === 'dsh'"
+                    v-model:show="dshMoreVisible"
+                    trigger="click"
+                    :disabled="dshBusy"
+                    :menu-props="() => ({ role: 'menu' })"
+                    :node-props="() => ({ role: 'menuitem' })"
+                    :options="[{ key: 'delete', label: t('codingAgents.deleteNow') }]"
+                    @select="confirmDshDelete"
+                  >
+                    <NButton secondary size="small" :disabled="dshBusy" aria-haspopup="menu" :aria-expanded="dshMoreVisible">
+                      {{ t('dshVersions.more') }}
                     </NButton>
-                  </template>
-                  {{ t('agentManager.deleteConfirm', { name: agent.name }) }}
-                </NPopconfirm>
+                  </NDropdown>
+                  <NPopconfirm
+                    v-if="agent.id !== 'dsh' && (agentMetadata(agent.id)?.installation.updates)"
+                    @positive-click="handleDelete(agent.id)"
+                  >
+                    <template #trigger>
+                      <NButton
+                        type="error"
+                        quaternary
+                        size="small"
+                        :loading="deleting[agent.id]"
+                        :disabled="installing[agent.id] || checkingUpdate[agent.id]"
+                      >
+                        {{ t('codingAgents.deleteNow') }}
+                      </NButton>
+                    </template>
+                    {{ t('agentManager.deleteConfirm', { name: agent.name }) }}
+                  </NPopconfirm>
+                </template>
+
+                <DshManagementStatus
+                  v-if="agent.id === 'dsh'"
+                  compact
+                  :operation="dshOperation"
+                  :error="dshError"
+                  :state="updatePolicies.dsh"
+                />
+              </AgentManagerCard>
+            </div>
+          </section>
+
+          <PluginAgentsPanel
+            :filter="statusFilter"
+            :query="searchQuery"
+            show-section-header
+            @counts="pluginCounts = $event"
+          />
+
+          <section v-if="showUninstalledSection" class="agent-section" data-testid="agent-section-available">
+            <div class="agent-section-head">
+              <button
+                v-if="statusFilter === 'all'"
+                type="button"
+                class="agent-section-toggle"
+                :aria-expanded="!availableCollapsed"
+                data-testid="agent-available-toggle"
+                @click="availableCollapsed = !availableCollapsed"
+              >
+                <svg
+                  class="agent-section-chevron"
+                  :class="{ 'agent-section-chevron--collapsed': availableCollapsed }"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+                <span class="agent-section-title">{{ t('agentManager.sectionAvailable') }}</span>
+                <span class="agent-section-count">{{ uninstalledBuiltinVisibleCount }}</span>
+              </button>
+              <template v-else>
+                <h3 class="agent-section-title">{{ t('agentManager.sectionAvailable') }}</h3>
+                <span class="agent-section-count">{{ uninstalledBuiltinVisibleCount }}</span>
               </template>
-              <DshManagementStatus v-if="agent.id === 'dsh'" compact :operation="dshOperation" :error="dshError" :state="toolStatus('dsh')?.installed ? updatePolicies.dsh : undefined" />
-              <AgentAutoUpdateControl v-if="toolStatus(agent.id)?.installed && updatePolicies[agent.id]" :state="updatePolicies[agent.id]!" :disabled="agent.id === 'dsh' && dshBusy" @change="toggleAutoUpdate(agent.id, $event)" />
-            </AgentManagerCard>
-            <PluginAgentsPanel />
+            </div>
+
+            <div
+              v-show="!availableCollapsed || statusFilter === 'uninstalled'"
+              class="agent-list-surface"
+              data-theme-surface="card"
+            >
+              <AgentManagerCard
+                v-if="!hermesDetected && hermesMatches"
+                name="Hermes"
+                :logo="deploymentUrl('/coding-agents/hermes.png')"
+                :description="t('agentManager.hermesDescription')"
+                data-testid="agent-card-hermes"
+              >
+                <template #badges>
+                  <NTag type="warning" size="small" :bordered="false">
+                    {{ t('codingAgents.notInstalled') }}
+                  </NTag>
+                </template>
+                <template #actions>
+                  <NButton
+                    type="primary"
+                    secondary
+                    size="small"
+                    @click="runtimeManagerVisible = true"
+                  >
+                    {{ t('codingAgents.installNow') }}
+                  </NButton>
+                </template>
+              </AgentManagerCard>
+
+              <AgentManagerCard
+                v-for="agent in uninstalledCodingAgents"
+                :key="agent.id"
+                :name="agent.name"
+                :vendor="agent.provider"
+                :logo="agent.logo"
+                :description="codingAgentDescription(agent)"
+                :data-testid="`agent-card-${agent.id}`"
+              >
+                <template #badges>
+                  <NTag type="warning" size="small" :bordered="false">
+                    {{ t('codingAgents.notInstalled') }}
+                  </NTag>
+                </template>
+
+                <template v-if="agent.id === 'dsh'" #summary>
+                  <div class="dsh-version-summary" data-testid="dsh-version-summary">
+                    <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
+                    <span :title="t('dshVersions.verified', { version: toolStatus('dsh')?.compatibility?.verifiedVersion || '—' })">{{ t(dshVerified ? 'dshVersions.verifiedSummary' : 'dshVersions.unverified') }}</span>
+                  </div>
+                </template>
+
+                <template #actions>
+                  <NButton
+                    v-if="agentMetadata(agent.id)?.config.mcp || agentMetadata(agent.id)?.config.settings"
+                    secondary
+                    size="small"
+                    :data-testid="`agent-settings-${agent.id}`"
+                    @click="openAgentSettings(agent.id)"
+                  >
+                    {{ t('sidebar.settings') }}
+                  </NButton>
+                  <NButton
+                    type="primary"
+                    secondary
+                    size="small"
+                    :loading="installing[agent.id]"
+                    :disabled="agent.id === 'dsh' && dshBusy"
+                    @click="handleInstall(agent.id)"
+                  >
+                    {{ (agentMetadata(agent.id)?.installation.method === 'manual') ? t('codingAgents.cursorInstallGuide') : t('codingAgents.installNow') }}
+                  </NButton>
+                  <NButton
+                    v-if="agent.id === 'dsh'"
+                    secondary
+                    size="small"
+                    data-testid="dsh-version-manager-open"
+                    @click="dshVersionsVisible = true"
+                  >
+                    {{ t('dshVersions.manage') }}
+                  </NButton>
+                </template>
+
+                <DshManagementStatus
+                  v-if="agent.id === 'dsh'"
+                  compact
+                  :operation="dshOperation"
+                  :error="dshError"
+                />
+              </AgentManagerCard>
+            </div>
+          </section>
+
+          <div v-if="isEmptyFilterResult" class="agent-empty-state" data-theme-surface="card">
+            <p>{{ t('agentManager.emptyFilter') }}</p>
           </div>
         </div>
       </div>
@@ -952,48 +1223,219 @@ onUnmounted(() => {
 
 .agent-manager-content {
   container: agent-manager / inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1080px;
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: calc(16px * var(--spacing-scale, 1));
+  gap: calc(20px * var(--spacing-scale, 1));
   margin: 0 auto;
-  padding: calc(24px * var(--spacing-scale, 1));
+  padding: calc(20px * var(--spacing-scale, 1)) calc(24px * var(--spacing-scale, 1)) calc(32px * var(--spacing-scale, 1));
 }
 
-.coding-agent-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  // Equal implicit rows keep every Agent card aligned, including across rows.
-  grid-auto-rows: 1fr;
-  align-items: stretch;
-  gap: calc(16px * var(--spacing-scale, 1));
+.agent-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(10px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
 }
 
-.dsh-version-summary { display: flex; flex-wrap: wrap; column-gap: calc(10px * var(--spacing-scale, 1)); margin-top: 5px; font-size: calc(var(--font-size-base, 14px) * 12 / 14); color: $text-secondary; overflow-wrap: anywhere; }
-.dsh-version-manager { display: flex; flex-direction: column; gap: calc(16px * var(--spacing-scale, 1)); min-width: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
-.dsh-version-drawer { max-height: 100dvh; }
+.agent-filter-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: var(--border-width, 1px) solid $border-light;
+  border-radius: var(--radius-component, 10px);
+  background: $bg-input;
+}
 
-// Keep cards at least 340px wide when showing multiple columns, including 16px gaps.
-@container agent-manager (min-width: 696px) {
-  .coding-agent-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.agent-filter-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: $text-secondary;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--spacing-scale, 1));
+  padding: calc(5px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
+  border-radius: calc(var(--radius-component, 10px) - 3px);
+  font-family: inherit;
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+
+  &:hover {
+    color: $text-primary;
+    background: rgba(var(--text-primary-rgb), 0.04);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 1px;
   }
 }
 
-@container agent-manager (min-width: 1052px) {
-  .coding-agent-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+.agent-filter-btn--active {
+  color: $text-primary;
+  font-weight: 600;
+  background: rgba(var(--accent-primary-rgb), 0.12);
+
+  .agent-filter-count {
+    color: $text-primary;
+  }
+}
+
+.agent-filter-count {
+  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+  font-variant-numeric: tabular-nums;
+  color: $text-muted;
+}
+
+.agent-search-input {
+  width: 240px;
+  max-width: 100%;
+}
+
+.agent-section {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--spacing-scale, 1));
+  min-width: 0;
+}
+
+.agent-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8px * var(--spacing-scale, 1));
+  padding: 0 calc(2px * var(--spacing-scale, 1));
+}
+
+.agent-section-title {
+  margin: 0;
+  font-size: calc(var(--font-size-base, 14px) * 13 / 14);
+  font-weight: 600;
+  color: $text-secondary;
+  letter-spacing: -0.01em;
+}
+
+.agent-section-count {
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  font-variant-numeric: tabular-nums;
+  color: $text-muted;
+}
+
+.agent-section-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: calc(2px * var(--spacing-scale, 1)) 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--spacing-scale, 1));
+  color: $text-secondary;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: calc(var(--radius-component, 6px) * 0.6);
+
+  &:hover {
+    color: $text-primary;
+
+    .agent-section-title {
+      color: $text-primary;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 2px;
+  }
+}
+
+.agent-section-chevron {
+  transition: transform 180ms ease;
+}
+
+.agent-section-chevron--collapsed {
+  transform: rotate(-90deg);
+}
+
+.agent-list-surface {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--border-width, 1px) solid $border-light;
+  border-radius: var(--radius-component, 14px);
+  background: $bg-card;
+
+  > :deep(.agent-card + .agent-card) {
+    border-top: var(--border-width, 1px) solid $border-light;
+  }
+}
+
+.agent-empty-state {
+  padding: calc(32px * var(--spacing-scale, 1)) calc(20px * var(--spacing-scale, 1));
+  text-align: center;
+  border: var(--border-width, 1px) solid $border-light;
+  border-radius: var(--radius-component, 14px);
+  background: $bg-card;
+  color: $text-secondary;
+
+  p {
+    margin: 0;
+    font-size: calc(var(--font-size-base, 14px) * 13 / 14);
+  }
+}
+
+.dsh-version-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: calc(8px * var(--spacing-scale, 1));
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  color: $text-muted;
+  overflow-wrap: anywhere;
+}
+
+.dsh-version-manager {
+  display: flex;
+  flex-direction: column;
+  gap: calc(16px * var(--spacing-scale, 1));
+  min-width: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dsh-version-drawer {
+  max-height: 100dvh;
+}
+
+@container agent-manager (max-width: 600px) {
+  .agent-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .agent-filter-group {
+    width: 100%;
+  }
+
+  .agent-filter-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .agent-search-input {
+    width: 100%;
   }
 }
 
 @media (max-width: $breakpoint-mobile) {
   .agent-manager-content {
-    padding: calc(16px * var(--spacing-scale, 1));
+    padding: calc(14px * var(--spacing-scale, 1)) calc(14px * var(--spacing-scale, 1)) calc(24px * var(--spacing-scale, 1));
   }
-
-  .coding-agent-grid {
-    grid-template-columns: 1fr;
-  }
-
 }
 </style>

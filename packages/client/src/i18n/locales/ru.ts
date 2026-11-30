@@ -673,6 +673,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "Все",
+    filterInstalled: "Установленные",
+    filterAvailable: "Не установленные",
+    searchPlaceholder: "Поиск агентов…",
+    sectionInstalled: "Установленные",
+    sectionPlugins: "Агенты плагинов",
+    sectionAvailable: "Не установленные",
+    emptyFilter: "Подходящих агентов не найдено",
+    accountNotSignedIn: "Вход не выполнен",
+    accountSignIn: "Войти",
+    accountExpired: "Сессия истекла",
     title: 'Управление агентами',
     subtitle: 'Обнаружение и управление агентами, доступными на этом устройстве.',
     refresh: 'Обновить',

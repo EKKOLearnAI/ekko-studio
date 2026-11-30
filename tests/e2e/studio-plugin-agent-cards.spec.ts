@@ -38,36 +38,43 @@ test('appends plugin Agents to the shared manager grid without description text'
   await expect(absent.getByRole('button', { name: '一键安装', exact: true })).toBeVisible()
   await expect(installed).not.toContainText(plugins[0].description)
   await expect(absent).not.toContainText(plugins[1].description)
-  const ids = await page.locator('.coding-agent-grid > [data-testid]').evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')))
-  expect(ids.slice(0, 2)).toEqual(['agent-card-ekko', 'agent-card-hermes'])
-  expect(ids.slice(-3)).toEqual(['agent-card-zcode', ...plugins.map(agent => `agent-card-${agent.id}`)])
-  expect(ids.filter(id => id === 'agent-card-codex')).toHaveLength(1)
-  const heights = await page.locator('.coding-agent-grid > .agent-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().height))
-  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1)
+  const installedIds = await page.getByTestId('agent-section-installed').locator('.agent-list-surface > [data-testid]').evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')))
+  expect(installedIds.slice(0, 2)).toEqual(['agent-card-ekko', 'agent-card-hermes'])
+  expect(installedIds).toContain('agent-card-codex')
+  expect(installedIds).toContain('agent-card-zcode')
+  const pluginIds = await page.getByTestId('agent-section-plugins').locator('.agent-list-surface > [data-testid]').evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')))
+  expect(pluginIds).toEqual(plugins.map(agent => `agent-card-${agent.id}`))
+  expect(await page.getByTestId('agent-card-codex').count()).toBe(1)
   const codex = page.getByTestId('agent-card-codex')
   await expect(codex).toBeVisible()
   const appearance = (card: Element) => {
     const style = getComputedStyle(card), logo = card.querySelector('img')!.getBoundingClientRect()
-    return { padding: style.padding, radius: style.borderRadius, logo: [logo.width, logo.height], font: getComputedStyle(card.querySelector('h3')!).fontSize }
+    return { padding: style.padding, logo: [logo.width, logo.height], font: getComputedStyle(card.querySelector('h3')!).fontSize }
   }
   expect(await installed.evaluate(appearance)).toEqual(await codex.evaluate(appearance))
+  await page.getByTestId('agent-filter-installed').click()
+  await expect(installed).toBeVisible()
+  await expect(absent).toHaveCount(0)
+  await page.getByTestId('agent-filter-all').click()
+  await expect(absent).toBeVisible()
   await installed.scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('agent-cards-light.png') })
   await page.evaluate(async () => { await (window as any).agentFixture.theme(true) })
   await expect.poll(() => installed.getByRole('button', { name: '设置', exact: true }).evaluate(button => Number(getComputedStyle(button).color.match(/[\d.]+/)?.[0]))).toBeGreaterThan(150)
   await page.screenshot({ path: testInfo.outputPath('agent-cards-dark.png') })
+  const pluginSurface = page.getByTestId('agent-section-plugins').locator('.agent-list-surface')
   await page.evaluate(() => {
     (window as any).agentFixture.background('/logo.png');
     (window as any).agentFixture.appearance({ brightness: 'dark', appearance: { global: { opacity: 0.7 }, regions: { card: { opacity: 0, blur: 4, radius: 12 } } } })
   })
-  await expect.poll(() => installed.evaluate(card => getComputedStyle(card).backgroundColor)).toMatch(/rgba\(.*0\)/)
+  await expect.poll(() => pluginSurface.evaluate(card => getComputedStyle(card).backgroundColor)).toMatch(/rgba\(.*0\)/)
   await page.screenshot({ path: testInfo.outputPath('agent-cards-transparent.png') })
   await page.evaluate(async () => {
     (window as any).agentFixture.background(null);
     (window as any).agentFixture.appearance({ appearance: { global: {}, regions: {} } });
     await (window as any).agentFixture.theme(false)
   })
-  await expect.poll(() => installed.evaluate(card => getComputedStyle(card).backgroundColor)).not.toMatch(/rgba\(.*0\)/)
+  await expect.poll(() => pluginSurface.evaluate(card => getComputedStyle(card).backgroundColor)).not.toMatch(/rgba\(.*0\)/)
   await page.setViewportSize({ width: 390, height: 844 })
   await absent.scrollIntoViewIfNeeded()
   await expect(absent.getByRole('button', { name: '一键安装', exact: true })).toBeVisible()

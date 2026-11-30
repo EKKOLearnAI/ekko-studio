@@ -750,6 +750,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "الكل",
+    filterInstalled: "مثبت",
+    filterAvailable: "غير مثبت",
+    searchPlaceholder: "ابحث عن الوكلاء…",
+    sectionInstalled: "مثبت",
+    sectionPlugins: "وكلاء الإضافات",
+    sectionAvailable: "غير مثبت",
+    emptyFilter: "لا يوجد وكلاء مطابقون",
+    accountNotSignedIn: "غير مسجل الدخول",
+    accountSignIn: "تسجيل الدخول",
+    accountExpired: "انتهت صلاحية الجلسة",
     title: 'إدارة الوكلاء',
     subtitle: 'اكتشاف الوكلاء المتاحين على هذا الجهاز وإدارتهم.',
     refresh: 'تحديث',

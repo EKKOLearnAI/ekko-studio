@@ -762,6 +762,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "Tous",
+    filterInstalled: "Installés",
+    filterAvailable: "Non installés",
+    searchPlaceholder: "Rechercher des agents…",
+    sectionInstalled: "Installés",
+    sectionPlugins: "Agents de plugins",
+    sectionAvailable: "Non installés",
+    emptyFilter: "Aucun agent correspondant",
+    accountNotSignedIn: "Non connecté",
+    accountSignIn: "Se connecter",
+    accountExpired: "Session expirée",
     title: 'Gestion des agents',
     subtitle: 'Détectez et gérez les agents disponibles sur cet appareil.',
     refresh: 'Actualiser',

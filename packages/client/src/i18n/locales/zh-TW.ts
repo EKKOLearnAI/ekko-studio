@@ -750,6 +750,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "全部",
+    filterInstalled: "已安裝",
+    filterAvailable: "未安裝",
+    searchPlaceholder: "搜尋 Agent…",
+    sectionInstalled: "已安裝",
+    sectionPlugins: "外掛 Agent",
+    sectionAvailable: "未安裝",
+    emptyFilter: "沒有符合條件的 Agent",
+    accountNotSignedIn: "未登入",
+    accountSignIn: "登入",
+    accountExpired: "登入已過期",
     title: 'Agent 管理',
     subtitle: '統一探索及管理此裝置上的 Agent。',
     refresh: '重新整理',
