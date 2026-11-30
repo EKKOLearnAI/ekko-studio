@@ -30,6 +30,14 @@ const displayVendor = computed(() => {
   return v.toLowerCase() === props.name.trim().toLowerCase() ? '' : v
 })
 
+const IGNORED_PLAN_LABELS = new Set(['none', 'null', 'undefined', 'unknown', 'n/a', 'default'])
+
+const displayPlan = computed(() => {
+  const p = props.account?.plan?.trim()
+  if (!p) return ''
+  return IGNORED_PLAN_LABELS.has(p.toLowerCase()) ? '' : p
+})
+
 const hasTelemetry = computed(() =>
   Boolean(props.account || props.quota || slots.account || slots.quota),
 )
@@ -144,7 +152,7 @@ const showSignInButton = computed(() =>
               >
                 {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
               </span>
-              <span v-if="account.plan" class="agent-plan-chip">{{ account.plan }}</span>
+              <span v-if="displayPlan" class="agent-plan-chip">{{ displayPlan }}</span>
               <span v-if="account.expired" class="agent-account-expired">
                 {{ t('agentManager.accountExpired') }}
               </span>

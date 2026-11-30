@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NAlert, NButton, NDrawer, NDrawerContent, NPopconfirm, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NTag, useDialog, useMessage, type DropdownOption } from 'naive-ui'
 import type { RouteLocationRaw } from 'vue-router'
 import { isStoredSuperAdmin } from '@/api/client'
 import {
@@ -19,7 +19,6 @@ import {
 import { syncPluginAgentOptions } from '@/utils/agent-options'
 import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 import AgentManagerCard from '@/components/coding-agents/AgentManagerCard.vue'
-import AgentAutoUpdateControl from '@/components/coding-agents/AgentAutoUpdateControl.vue'
 import type { AgentAccountSummary, AgentFilterMode, AgentQuotaSummary } from '@/components/coding-agents/agent-manager-types'
 
 const CodingAgentLoginModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentLoginModal.vue'))
@@ -43,6 +42,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const { t } = useI18n()
 const message = useMessage()
+const dialog = useDialog()
 
 const agents = ref<StudioAgent[]>([])
 const error = ref('')
@@ -312,6 +312,80 @@ async function action(agent: StudioAgent, kind: 'settings' | 'check-update' | 'u
   }
 }
 
+function hasAvailableUpdate(agent: StudioAgent): boolean {
+  return Boolean(agent.status.installed && agent.actions.upgrade && updates.value[agent.id]?.updateAvailable && isStoredSuperAdmin())
+}
+
+function confirmPluginDelete(agent: StudioAgent) {
+  if (busy.value) return
+  dialog.warning({
+    title: t('codingAgents.deleteNow'),
+    content: t('agentManager.deleteConfirm', { name: agent.name }),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => action(agent, 'remove'),
+  })
+}
+
+function pluginMoreOptions(agent: StudioAgent): DropdownOption[] {
+  const options: DropdownOption[] = []
+  const isBusy = Boolean(busy.value)
+
+  if (agent.status.installed) {
+    if (hasAvailableUpdate(agent) && agent.actions.settings) {
+      options.push({ key: 'settings', label: t('sidebar.settings'), disabled: isBusy })
+    }
+    if (agent.actions.checkUpdate && isStoredSuperAdmin()) {
+      options.push({ key: 'check-update', label: t('codingAgents.checkUpdate'), disabled: isBusy })
+    }
+    const policy = policies.value[agent.id]
+    if (policy) {
+      options.push({
+        key: 'toggle-auto-update',
+        label: policy.autoUpdate ? t('agentManager.autoUpdateOn') : t('agentManager.autoUpdateOff'),
+        disabled: !policy.autoUpdateSupported || isBusy || policyChanging.value,
+      })
+    }
+    const account = pluginAccountSummary(agent)
+    if (account?.signedIn && account.canSignIn) {
+      options.push({ key: 're-sign-in', label: t('agentManager.accountReSignIn') })
+    }
+    if (agent.actions.remove && isStoredSuperAdmin()) {
+      if (options.length) options.push({ type: 'divider', key: 'div-delete' })
+      options.push({
+        key: 'delete',
+        label: t('codingAgents.deleteNow'),
+        disabled: isBusy,
+        props: { class: 'agent-more-danger' },
+      })
+    }
+  } else {
+    if (needsInstallGuide(agent) && agent.actions.settings) {
+      options.push({ key: 'settings', label: t('sidebar.settings'), disabled: isBusy })
+    }
+    if (agent.actions.checkUpdate && !agent.actions.upgrade && isStoredSuperAdmin()) {
+      options.push({ key: 'check-update', label: t('codingAgents.checkUpdate'), disabled: isBusy })
+    }
+  }
+
+  return options
+}
+
+function handlePluginMoreSelect(agent: StudioAgent, key: string | number) {
+  if (key === 'settings') {
+    void action(agent, 'settings')
+  } else if (key === 'check-update') {
+    void action(agent, 'check-update')
+  } else if (key === 'toggle-auto-update') {
+    const policy = policies.value[agent.id]
+    if (policy) void toggleAutoUpdate(agent, !policy.autoUpdate)
+  } else if (key === 're-sign-in') {
+    openPluginLogin(agent)
+  } else if (key === 'delete') {
+    confirmPluginDelete(agent)
+  }
+}
+
 let policyTimer: ReturnType<typeof setInterval> | undefined
 
 onMounted(() => {
@@ -344,6 +418,15 @@ onBeforeUnmount(() => {
     </NAlert>
 
     <div v-if="filteredAgents.length" class="agent-list-surface" data-theme-surface="card">
+      <div class="agent-list-header" aria-hidden="true">
+        <span>{{ t('agentManager.colAgent') }}</span>
+        <div class="agent-list-header-telemetry">
+          <span>{{ t('agentManager.colAccount') }}</span>
+          <span>{{ t('agentManager.colQuota') }}</span>
+        </div>
+        <span class="agent-list-header-actions">{{ t('agentManager.colActions') }}</span>
+      </div>
+
       <AgentManagerCard
         v-for="agent in filteredAgents"
         :key="agent.id"
@@ -351,6 +434,7 @@ onBeforeUnmount(() => {
         :vendor="agent.vendor"
         :logo="chatSessionAgentAvatar({ agent: agent.id }).src"
         :installed="agent.status.installed"
+        aligned
         :version="agent.status.installed ? formatVersion(agent.status.version) : undefined"
         :account="pluginAccountSummary(agent)"
         :quota="pluginQuotaSummary(agent)"
@@ -358,33 +442,44 @@ onBeforeUnmount(() => {
         @sign-in="openPluginLogin(agent)"
         @open-quota="openQuotaModal(agent)"
       >
-        <template #badges>
-          <NTag :type="agent.status.installed ? 'success' : 'warning'" size="small" :bordered="false">
-            {{ t(agent.status.installed ? 'codingAgents.installed' : 'codingAgents.notInstalled') }}
+        <template v-if="!agent.status.installed" #badges>
+          <NTag type="warning" size="small" :bordered="false">
+            {{ t('codingAgents.notInstalled') }}
           </NTag>
         </template>
 
-        <template v-if="agent.status.installed && policies[agent.id]" #controls>
-          <AgentAutoUpdateControl
-            inline
-            :state="policies[agent.id]!"
-            :disabled="Boolean(busy) || policyChanging"
-            @change="toggleAutoUpdate(agent, $event)"
-          />
+        <template v-if="agent.status.installed && policies[agent.id]?.autoUpdateSupported && policies[agent.id]?.error" #summary>
+          <span class="plugin-update-error" :title="policies[agent.id]?.error">
+            {{ t('codingAgents.checkUpdateFailed') }}
+          </span>
         </template>
 
         <template #actions>
-          <NButton
-            v-if="agent.actions.settings"
-            size="small"
-            secondary
-            :loading="busy === agent.id && busyAction === 'settings'"
-            :disabled="Boolean(busy)"
-            @click="action(agent, 'settings')"
-          >
-            {{ t('sidebar.settings') }}
-          </NButton>
-          <template v-if="needsInstallGuide(agent)">
+          <template v-if="agent.status.installed">
+            <NButton
+              v-if="hasAvailableUpdate(agent)"
+              size="small"
+              type="primary"
+              secondary
+              :loading="busy === agent.id && busyAction === 'upgrade'"
+              :disabled="Boolean(busy)"
+              @click="action(agent, 'upgrade')"
+            >
+              {{ t('agentManager.updateToVersion', { version: formatVersion(updates[agent.id]!.latestVersion) }) }}
+            </NButton>
+            <NButton
+              v-else-if="agent.actions.settings"
+              size="small"
+              secondary
+              :loading="busy === agent.id && busyAction === 'settings'"
+              :disabled="Boolean(busy)"
+              @click="action(agent, 'settings')"
+            >
+              {{ t('sidebar.settings') }}
+            </NButton>
+          </template>
+
+          <template v-else-if="needsInstallGuide(agent)">
             <NButton
               tag="a"
               :href="agent.installGuideUrl"
@@ -406,57 +501,57 @@ onBeforeUnmount(() => {
               {{ t('codingAgents.refresh') }}
             </NButton>
           </template>
-          <NButton
-            v-else-if="!agent.status.installed && agent.actions.upgrade && agent.actions.checkUpdate && isStoredSuperAdmin()"
-            size="small"
-            type="primary"
-            secondary
-            :loading="busy === agent.id && busyAction === 'install'"
-            :disabled="Boolean(busy)"
-            @click="action(agent, 'install')"
+
+          <template v-else>
+            <NButton
+              v-if="agent.actions.settings"
+              size="small"
+              secondary
+              :loading="busy === agent.id && busyAction === 'settings'"
+              :disabled="Boolean(busy)"
+              @click="action(agent, 'settings')"
+            >
+              {{ t('sidebar.settings') }}
+            </NButton>
+            <NButton
+              v-if="agent.actions.upgrade && agent.actions.checkUpdate && isStoredSuperAdmin()"
+              size="small"
+              type="primary"
+              secondary
+              :loading="busy === agent.id && busyAction === 'install'"
+              :disabled="Boolean(busy)"
+              @click="action(agent, 'install')"
+            >
+              {{ t('codingAgents.installNow') }}
+            </NButton>
+          </template>
+
+          <NDropdown
+            v-if="pluginMoreOptions(agent).length"
+            trigger="click"
+            placement="bottom-end"
+            :menu-props="() => ({ role: 'menu' })"
+            :node-props="(option: DropdownOption) => ({ role: 'menuitem', ...(option.disabled ? { 'aria-disabled': 'true' } : {}) })"
+            :options="pluginMoreOptions(agent)"
+            @select="handlePluginMoreSelect(agent, $event)"
           >
-            {{ t('codingAgents.installNow') }}
-          </NButton>
-          <NButton
-            v-if="agent.actions.checkUpdate && (agent.status.installed || !agent.actions.upgrade) && !(agent.actions.upgrade && updates[agent.id]?.updateAvailable) && isStoredSuperAdmin()"
-            size="small"
-            secondary
-            :loading="busy === agent.id && busyAction === 'check-update'"
-            :disabled="Boolean(busy)"
-            @click="action(agent, 'check-update')"
-          >
-            {{ t('codingAgents.checkUpdate') }}
-          </NButton>
-          <NButton
-            v-if="agent.status.installed && agent.actions.upgrade && updates[agent.id]?.updateAvailable && isStoredSuperAdmin()"
-            size="small"
-            type="primary"
-            secondary
-            :loading="busy === agent.id && busyAction === 'upgrade'"
-            :disabled="Boolean(busy)"
-            @click="action(agent, 'upgrade')"
-          >
-            {{ t('agentManager.updateToVersion', { version: formatVersion(updates[agent.id]!.latestVersion) }) }}
-          </NButton>
-          <NPopconfirm
-            v-if="agent.status.installed && agent.actions.remove && isStoredSuperAdmin()"
-            :positive-text="t('common.confirm')"
-            :negative-text="t('common.cancel')"
-            @positive-click="action(agent, 'remove')"
-          >
-            <template #trigger>
-              <NButton
-                type="error"
-                quaternary
-                size="small"
-                :loading="busy === agent.id && busyAction === 'remove'"
-                :disabled="Boolean(busy)"
-              >
-                {{ t('codingAgents.deleteNow') }}
-              </NButton>
-            </template>
-            {{ t('agentManager.deleteConfirm', { name: agent.name }) }}
-          </NPopconfirm>
+            <NButton
+              quaternary
+              size="small"
+              class="agent-more-btn"
+              :data-testid="`agent-more-${agent.id}`"
+              :aria-label="t('dshVersions.more')"
+              :loading="busy === agent.id && (busyAction === 'check-update' || busyAction === 'remove')"
+              :disabled="Boolean(busy)"
+              aria-haspopup="menu"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.75" />
+                <circle cx="12" cy="12" r="1.75" />
+                <circle cx="19" cy="12" r="1.75" />
+              </svg>
+            </NButton>
+          </NDropdown>
         </template>
 
         <NAlert v-if="agent.status.error" type="error" :bordered="false">
@@ -549,6 +644,7 @@ onBeforeUnmount(() => {
 }
 
 .agent-list-surface {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -558,6 +654,49 @@ onBeforeUnmount(() => {
 
   > :deep(.agent-card + .agent-card) {
     border-top: var(--border-width, 1px) solid $border-light;
+  }
+}
+
+.agent-list-header {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
+  align-items: center;
+  gap: calc(16px * var(--spacing-scale, 1));
+  padding: calc(8px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
+  background: rgba(var(--text-primary-rgb), 0.02);
+  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+  font-weight: 500;
+  color: $text-muted;
+}
+
+.agent-list-header-telemetry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 114px;
+  gap: calc(10px * var(--spacing-scale, 1));
+}
+
+.agent-list-header-actions {
+  text-align: right;
+}
+
+.agent-more-btn {
+  padding-inline: 6px;
+  color: $text-secondary;
+}
+
+:global(.agent-more-danger) {
+  color: $error !important;
+}
+
+.plugin-update-error {
+  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+  color: $error;
+}
+
+@container (max-width: 740px) {
+  .agent-list-header {
+    display: none;
   }
 }
 

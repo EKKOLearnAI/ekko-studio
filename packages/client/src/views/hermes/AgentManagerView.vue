@@ -1080,7 +1080,7 @@ onUnmounted(() => {
                     placement="bottom-end"
                     :disabled="agent.id === 'dsh' && dshBusy"
                     :menu-props="() => ({ role: 'menu' })"
-                    :node-props="() => ({ role: 'menuitem' })"
+                    :node-props="(option: DropdownOption) => ({ role: 'menuitem', ...(option.disabled ? { 'aria-disabled': 'true' } : {}) })"
                     :options="agentMoreOptions(agent)"
                     @select="handleAgentMoreSelect(agent, $event)"
                   >
