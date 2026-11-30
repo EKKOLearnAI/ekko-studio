@@ -207,13 +207,8 @@ describe('coding-agent account discovery', () => {
     expect(JSON.stringify(account)).not.toContain('zcode-secret')
   })
 
-  it('detects Qoder, CodeBuddy, Kimi, and Pi accounts and login modes', async () => {
+  it('detects Qoder, CodeBuddy, and Kimi accounts and leaves Pi login-free', async () => {
     const home = await makeTempHome()
-    await mkdir(join(home, '.pi', 'agent'), { recursive: true })
-    await writeFile(join(home, '.pi', 'agent', 'auth.json'), JSON.stringify({
-      anthropic: { key: 'pi-secret' },
-      openai: { key: 'pi-secret-2' },
-    }))
 
     const qoderSignedIn = await detectCodingAgentAccount('qoder', {
       home,
@@ -235,12 +230,10 @@ describe('coding-agent account discovery', () => {
     expect(kimiUnsigned.canLogin).toBe(true)
     expect(kimiUnsigned.loginMode).toBe('device')
 
-    const piSignedIn = await detectCodingAgentAccount('pi', { home, env: {} })
-    expect(piSignedIn.signedIn).toBe(true)
-    expect(piSignedIn.label).toBe('anthropic +1')
-    expect(piSignedIn.canLogin).toBe(true)
-    expect(piSignedIn.loginMode).toBe('terminal')
-    expect(JSON.stringify(piSignedIn)).not.toContain('pi-secret')
+    const piAccount = await detectCodingAgentAccount('pi', { home, env: {} })
+    expect(piAccount.supported).toBe(false)
+    expect(piAccount.signedIn).toBe(false)
+    expect(piAccount.canLogin).toBeUndefined()
   })
 
   it('formats known plan names cleanly and suppresses placeholder values', () => {

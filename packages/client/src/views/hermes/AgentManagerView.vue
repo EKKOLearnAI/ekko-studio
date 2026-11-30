@@ -781,7 +781,6 @@ function terminalLoginCommand(agent: CodingAgentCard): string {
   const quoted = /\s/.test(cmd) ? `"${cmd}"` : cmd
   switch (agent.id) {
     case 'opencode':
-    case 'pi':
       return `${quoted} auth login`
     case 'kimi':
     case 'qoder':

@@ -838,7 +838,6 @@ export const TELEMETRY_AGENT_IDS: CodingAgentRuntime[] = [
   'opencode',
   'qoder',
   'codebuddy',
-  'pi',
 ]
 
 export async function getCodingAgentsTelemetry(

@@ -854,36 +854,6 @@ async function detectCodeBuddy(env: NodeJS.ProcessEnv): Promise<DetectedCodingAg
   return { account: baseAccount }
 }
 
-async function detectPi(home: string, env: NodeJS.ProcessEnv): Promise<DetectedCodingAgentCredential> {
-  const baseAccount: CodingAgentAccountStatus = {
-    supported: true,
-    signedIn: false,
-    canLogin: true,
-    loginMode: 'terminal',
-    checkedAt: nowIso(),
-  }
-
-  const agentDir = env.PI_CODING_AGENT_DIR?.trim() || join(home, '.pi', 'agent')
-  const auth = await readJsonFile(join(agentDir, 'auth.json'))
-  if (!auth) return { account: baseAccount }
-  const providers = Object.keys(auth).filter((key) => {
-    const entry = auth[key]
-    if (!entry) return false
-    if (typeof entry === 'string') return entry.trim().length > 0
-    return typeof entry === 'object' && Object.keys(entry).length > 0
-  })
-  if (!providers.length) return { account: baseAccount }
-
-  return {
-    account: {
-      ...baseAccount,
-      signedIn: true,
-      label: providers.length === 1 ? providers[0] : `${providers[0]} +${providers.length - 1}`,
-      source: 'pi-auth',
-    },
-  }
-}
-
 export async function readCodingAgentCredential(
   id: CodingAgentRuntime,
   options: AccountDiscoveryOptions = {},
@@ -916,8 +886,6 @@ export async function readCodingAgentCredential(
       return detectQoder(env, options)
     case 'codebuddy':
       return detectCodeBuddy(env)
-    case 'pi':
-      return detectPi(home, env)
     default:
       return {
         account: {
