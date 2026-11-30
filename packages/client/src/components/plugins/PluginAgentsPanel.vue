@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NAlert, NButton, NPopconfirm, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NPopconfirm, NTag, useMessage } from 'naive-ui'
 import type { RouteLocationRaw } from 'vue-router'
 import { isStoredSuperAdmin } from '@/api/client'
 import {
+  getStudioAgentTelemetry,
   getStudioAgentUpdatePolicy,
   listStudioAgents,
   setStudioAgentUpdatePolicy,
@@ -13,12 +14,17 @@ import {
   type AgentUpdate,
   type AgentUpdatePolicyState,
   type StudioAgent,
+  type StudioAgentTelemetryEntry,
 } from '@/api/studio/agents'
 import { syncPluginAgentOptions } from '@/utils/agent-options'
 import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 import AgentManagerCard from '@/components/coding-agents/AgentManagerCard.vue'
 import AgentAutoUpdateControl from '@/components/coding-agents/AgentAutoUpdateControl.vue'
-import type { AgentFilterMode } from '@/components/coding-agents/agent-manager-types'
+import type { AgentAccountSummary, AgentFilterMode, AgentQuotaSummary } from '@/components/coding-agents/agent-manager-types'
+
+const CodingAgentLoginModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentLoginModal.vue'))
+const CodingAgentQuotaModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentQuotaModal.vue'))
+const TerminalPanel = defineAsyncComponent(() => import('@/components/hermes/chat/TerminalPanel.vue'))
 
 const props = withDefaults(defineProps<{
   filter?: AgentFilterMode
@@ -44,6 +50,12 @@ const busy = ref('')
 const busyAction = ref('')
 const updates = ref<Record<string, AgentUpdate>>({})
 const policies = ref<Record<string, AgentUpdatePolicyState>>({})
+const telemetryMap = ref<Record<string, StudioAgentTelemetryEntry>>({})
+const loginModalAgent = ref<StudioAgent | null>(null)
+const quotaModalAgent = ref<StudioAgent | null>(null)
+const refreshingQuotaId = ref('')
+const terminalLoginAgent = ref<StudioAgent | null>(null)
+const terminalLoginVisible = ref(false)
 const rechecking = ref(false)
 const policyChanging = ref(false)
 let policySequence = 0
@@ -51,6 +63,134 @@ let policySequence = 0
 function formatVersion(version: string) {
   const value = version.trim()
   return value ? (/^v(?=\d)/i.test(value) ? value : `v${value}`) : t('agentManager.unknownVersion')
+}
+
+function formatDurationCompact(ms: number): string {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000))
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+function formatResetText(resetsAt?: string): string | undefined {
+  if (!resetsAt) return undefined
+  const target = Date.parse(resetsAt)
+  if (Number.isNaN(target)) return undefined
+  const delta = target - Date.now()
+  if (delta <= 0) return undefined
+  return t('agentManager.quotaResetsIn', { time: formatDurationCompact(delta) })
+}
+
+function formatAsOfText(asOf?: string): string | undefined {
+  if (!asOf) return undefined
+  const timestamp = Date.parse(asOf)
+  if (Number.isNaN(timestamp)) return undefined
+  const delta = Math.max(60_000, Date.now() - timestamp)
+  return t('agentManager.quotaCached', { time: formatDurationCompact(delta) })
+}
+
+function pluginAccountSummary(agent: StudioAgent): AgentAccountSummary | undefined {
+  if (!agent.status.installed) return undefined
+  const entry = telemetryMap.value[agent.id]
+  if (!entry?.account?.supported) return undefined
+  const canSignIn = Boolean(entry.account.canLogin && isStoredSuperAdmin())
+  if (!entry.account.signedIn && !canSignIn) return undefined
+  return {
+    signedIn: entry.account.signedIn,
+    label: entry.account.label,
+    plan: entry.account.plan || entry.quota?.plan,
+    expired: entry.account.expired,
+    canSignIn,
+    loginMode: entry.account.loginMode,
+  }
+}
+
+function pluginQuotaSummary(agent: StudioAgent): AgentQuotaSummary | undefined {
+  if (!agent.status.installed) return undefined
+  const entry = telemetryMap.value[agent.id]
+  if (!entry?.quota?.supported) return undefined
+  if (entry.account?.supported && !entry.account.signedIn) return undefined
+  const windows = (entry.quota.windows || []).map(win => ({
+    id: win.id,
+    label: win.label,
+    usedPercent: win.usedPercent,
+    displayText: win.displayText,
+    resetText: formatResetText(win.resetsAt),
+  }))
+  if (!windows.length && !entry.quota.balanceText && !entry.quota.error) return undefined
+  return {
+    windows,
+    balanceText: entry.quota.balanceText,
+    asOfText: formatAsOfText(entry.quota.asOf),
+    error: entry.quota.error,
+  }
+}
+
+async function refreshTelemetryFor(agent: StudioAgent, refresh = false) {
+  if (!agent.status.installed) return
+  if (!agent.actions.account && !agent.actions.quota && !agent.actions.login) return
+  try {
+    const entry = await getStudioAgentTelemetry(agent.id, { refresh })
+    if (alive) telemetryMap.value = { ...telemetryMap.value, [agent.id]: entry }
+  } catch { /* ignore telemetry errors on older servers/plugins */ }
+}
+
+async function refreshAllTelemetry() {
+  await Promise.allSettled(agents.value.map(agent => refreshTelemetryFor(agent, false)))
+}
+
+function openPluginLogin(agent: StudioAgent) {
+  const entry = telemetryMap.value[agent.id]
+  if (entry?.account?.loginMode === 'terminal') {
+    terminalLoginAgent.value = agent
+    terminalLoginVisible.value = true
+    return
+  }
+  loginModalAgent.value = agent
+}
+
+function handleLoginSuccess() {
+  const agent = loginModalAgent.value
+  loginModalAgent.value = null
+  if (agent) void refreshTelemetryFor(agent, true)
+}
+
+function handleTerminalLoginClosed() {
+  const agent = terminalLoginAgent.value
+  terminalLoginAgent.value = null
+  if (agent) void refreshTelemetryFor(agent, true)
+}
+
+function openQuotaModal(agent: StudioAgent) {
+  quotaModalAgent.value = agent
+}
+
+async function handleRefreshQuotaModal() {
+  const agent = quotaModalAgent.value
+  if (!agent || refreshingQuotaId.value) return
+  refreshingQuotaId.value = agent.id
+  try {
+    await refreshTelemetryFor(agent, true)
+  } finally {
+    if (refreshingQuotaId.value === agent.id) refreshingQuotaId.value = ''
+  }
+}
+
+function handleQuotaModalSignIn() {
+  const agent = quotaModalAgent.value
+  quotaModalAgent.value = null
+  if (agent) openPluginLogin(agent)
+}
+
+function pluginTerminalCommand(agent: StudioAgent): string {
+  return telemetryMap.value[agent.id]?.account?.terminalCommand?.trim() || ''
+}
+
+function pluginTerminalHint(agent: StudioAgent): string {
+  return telemetryMap.value[agent.id]?.account?.terminalHint?.trim() || t('agentManager.terminalLoginHint')
 }
 
 const filteredAgents = computed(() => {
@@ -84,6 +224,7 @@ async function refresh() {
     agents.value = (result.agents || []).filter(agent => agent.origin === 'plugin')
     syncPluginAgentOptions(agents.value)
     if (isStoredSuperAdmin()) await refreshPolicies()
+    void refreshAllTelemetry()
     error.value = ''
   } catch (cause) {
     if (alive && current === sequence) error.value = String(cause)
@@ -211,7 +352,11 @@ onBeforeUnmount(() => {
         :logo="chatSessionAgentAvatar({ agent: agent.id }).src"
         :installed="agent.status.installed"
         :version="agent.status.installed ? formatVersion(agent.status.version) : undefined"
+        :account="pluginAccountSummary(agent)"
+        :quota="pluginQuotaSummary(agent)"
         :data-testid="`agent-card-${agent.id}`"
+        @sign-in="openPluginLogin(agent)"
+        @open-quota="openQuotaModal(agent)"
       >
         <template #badges>
           <NTag :type="agent.status.installed ? 'success' : 'warning'" size="small" :bordered="false">
@@ -319,6 +464,56 @@ onBeforeUnmount(() => {
         </NAlert>
       </AgentManagerCard>
     </div>
+
+    <CodingAgentLoginModal
+      v-if="loginModalAgent"
+      api-scope="studio"
+      :agent-id="loginModalAgent.id"
+      :agent-name="loginModalAgent.name"
+      :agent-logo="chatSessionAgentAvatar({ agent: loginModalAgent.id }).src"
+      @close="loginModalAgent = null"
+      @success="handleLoginSuccess"
+    />
+
+    <CodingAgentQuotaModal
+      v-if="quotaModalAgent"
+      :agent-name="quotaModalAgent.name"
+      :agent-logo="chatSessionAgentAvatar({ agent: quotaModalAgent.id }).src"
+      :vendor="quotaModalAgent.vendor"
+      :account="pluginAccountSummary(quotaModalAgent)"
+      :quota="pluginQuotaSummary(quotaModalAgent)"
+      :loading="refreshingQuotaId === quotaModalAgent.id"
+      @close="quotaModalAgent = null"
+      @refresh="handleRefreshQuotaModal"
+      @sign-in="handleQuotaModalSignIn"
+    />
+
+    <NDrawer
+      v-model:show="terminalLoginVisible"
+      class="plugin-terminal-login-drawer"
+      placement="right"
+      width="min(760px, 100vw)"
+      data-testid="plugin-terminal-login-drawer"
+      @after-leave="handleTerminalLoginClosed"
+    >
+      <NDrawerContent
+        v-if="terminalLoginAgent"
+        :title="t('agentManager.loginModalTitle', { name: terminalLoginAgent.name })"
+        closable
+        body-content-style="padding: 0; overflow: hidden; display: flex; flex-direction: column;"
+      >
+        <div class="plugin-terminal-login-banner" data-theme-surface="input">
+          <span>{{ pluginTerminalHint(terminalLoginAgent) }}</span>
+        </div>
+        <div class="plugin-terminal-login-stage">
+          <TerminalPanel
+            v-if="terminalLoginVisible"
+            :visible="terminalLoginVisible"
+            :initial-command="pluginTerminalCommand(terminalLoginAgent)"
+          />
+        </div>
+      </NDrawerContent>
+    </NDrawer>
   </section>
 </template>
 
@@ -368,5 +563,26 @@ onBeforeUnmount(() => {
 
 .plugin-agent-error {
   border-radius: var(--radius-component, 10px);
+}
+
+:global(.plugin-terminal-login-drawer .n-drawer-body-content-wrapper) {
+  height: 100%;
+}
+
+.plugin-terminal-login-banner {
+  flex: 0 0 auto;
+  padding: calc(10px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
+  background: $bg-input;
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
+  color: $text-secondary;
+  line-height: 1.45;
+}
+
+.plugin-terminal-login-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 </style>

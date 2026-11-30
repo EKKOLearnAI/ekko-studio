@@ -14,12 +14,15 @@ import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, watch }
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NInput, NPopconfirm, NTag, useDialog, useMessage } from 'naive-ui'
-import type { AgentFilterMode } from '@/components/coding-agents/agent-manager-types'
+import type { AgentAccountSummary, AgentFilterMode, AgentQuotaSummary } from '@/components/coding-agents/agent-manager-types'
+import { isStoredSuperAdmin } from '@/api/client'
 import {
   deleteCodingAgent,
   fetchCodingAgentsStatus,
+  fetchCodingAgentsTelemetry,
   installCodingAgent,
   type CodingAgentId,
+  type CodingAgentTelemetryEntry,
   type CodingAgentToolStatus,
   type CodingAgentUpdateResult,
 } from '@/api/coding-agents'
@@ -37,6 +40,9 @@ import { desktopBridge } from '@/utils/desktop-bridge'
 
 const DshVersions = defineAsyncComponent(() => import('@/components/coding-agents/dsh/DshVersions.vue'))
 const AiHelpChatPanel = defineAsyncComponent(async () => (await import('@/components/hermes/chat/ChatPanel.vue')).default)
+const CodingAgentLoginModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentLoginModal.vue'))
+const CodingAgentQuotaModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentQuotaModal.vue'))
+const TerminalPanel = defineAsyncComponent(() => import('@/components/hermes/chat/TerminalPanel.vue'))
 
 interface CodingAgentCard {
   id: CodingAgentId
@@ -396,6 +402,7 @@ async function refreshAll() {
   }
   if (errors.length) loadError.value = errors.join('\n')
   loading.value = false
+  void refreshTelemetry({ refresh: true })
   if (externalInstallationRefreshPending) void checkExternalCliInstallation()
 }
 
@@ -628,6 +635,153 @@ const filterTabs = computed(() => [
   { id: 'uninstalled' as const, label: t('agentManager.filterAvailable'), count: totalUninstalledCount.value },
 ])
 
+const telemetryMap = ref<Record<string, CodingAgentTelemetryEntry>>({})
+const loginModalAgent = ref<CodingAgentCard | null>(null)
+const terminalLoginAgent = ref<CodingAgentCard | null>(null)
+const terminalLoginVisible = ref(false)
+const quotaModalAgent = ref<CodingAgentCard | null>(null)
+const refreshingQuotaAgent = ref<CodingAgentId | null>(null)
+
+async function refreshTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+  try {
+    const result = await fetchCodingAgentsTelemetry(options)
+    if (!result?.agents) return
+    telemetryMap.value = options.agent
+      ? { ...telemetryMap.value, ...result.agents }
+      : result.agents
+  } catch { /* unavailable to non-admin or older server */ }
+}
+
+function formatDurationCompact(ms: number): string {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000))
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+function formatResetText(resetsAt?: string): string | undefined {
+  if (!resetsAt) return undefined
+  const target = Date.parse(resetsAt)
+  if (Number.isNaN(target)) return undefined
+  const delta = target - Date.now()
+  if (delta <= 0) return undefined
+  return t('agentManager.quotaResetsIn', { time: formatDurationCompact(delta) })
+}
+
+function formatAsOfText(asOf?: string): string | undefined {
+  if (!asOf) return undefined
+  const timestamp = Date.parse(asOf)
+  if (Number.isNaN(timestamp)) return undefined
+  const delta = Math.max(60_000, Date.now() - timestamp)
+  return t('agentManager.quotaCached', { time: formatDurationCompact(delta) })
+}
+
+function agentAccountSummary(id: CodingAgentId): AgentAccountSummary | undefined {
+  const entry = telemetryMap.value[id]
+  if (!entry?.account?.supported) return undefined
+  const canSignIn = Boolean(entry.account.canLogin && isStoredSuperAdmin())
+  if (!entry.account.signedIn && !canSignIn) return undefined
+  return {
+    signedIn: entry.account.signedIn,
+    label: entry.account.label,
+    plan: entry.account.plan || entry.quota?.plan,
+    expired: entry.account.expired,
+    canSignIn,
+    loginMode: entry.account.loginMode,
+  }
+}
+
+function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
+  const entry = telemetryMap.value[id]
+  if (!entry?.quota?.supported || !entry.account?.signedIn) return undefined
+  const windows = (entry.quota.windows || []).map(win => ({
+    id: win.id,
+    label: win.label,
+    usedPercent: win.usedPercent,
+    displayText: win.displayText,
+    resetText: formatResetText(win.resetsAt),
+  }))
+  if (!windows.length && !entry.quota.balanceText && !entry.quota.error) return undefined
+  return {
+    windows,
+    balanceText: entry.quota.balanceText,
+    asOfText: formatAsOfText(entry.quota.asOf),
+    error: entry.quota.error,
+  }
+}
+
+function terminalLoginCommand(agent: CodingAgentCard): string {
+  const cmd = toolStatus(agent.id)?.path?.trim() || agent.command
+  const quoted = /\s/.test(cmd) ? `"${cmd}"` : cmd
+  switch (agent.id) {
+    case 'opencode':
+    case 'pi':
+      return `${quoted} auth login`
+    case 'kimi':
+    case 'qoder':
+    case 'grok':
+    case 'cursor':
+      return `${quoted} login`
+    case 'claude-code':
+      return `${quoted} auth login`
+    default:
+      return quoted
+  }
+}
+
+function terminalLoginHint(agent: CodingAgentCard): string {
+  if (agent.id === 'codebuddy') return t('agentManager.terminalLoginSlashHint', { cmd: '/login' })
+  if (agent.id === 'qwen') return t('agentManager.terminalLoginSlashHint', { cmd: '/auth' })
+  return t('agentManager.terminalLoginHint')
+}
+
+function openLoginModal(agent: CodingAgentCard) {
+  const mode = telemetryMap.value[agent.id]?.account?.loginMode
+  if (mode === 'terminal') {
+    terminalLoginAgent.value = agent
+    terminalLoginVisible.value = true
+    return
+  }
+  loginModalAgent.value = agent
+}
+
+function handleTerminalLoginClosed() {
+  const agent = terminalLoginAgent.value
+  terminalLoginAgent.value = null
+  if (agent) void refreshTelemetry({ refresh: true, agent: agent.id })
+}
+
+function openQuotaModal(agent: CodingAgentCard) {
+  quotaModalAgent.value = agent
+}
+
+async function handleRefreshQuotaModal() {
+  const agent = quotaModalAgent.value
+  if (!agent || refreshingQuotaAgent.value) return
+  refreshingQuotaAgent.value = agent.id
+  try {
+    await refreshTelemetry({ refresh: true, agent: agent.id })
+  } finally {
+    if (refreshingQuotaAgent.value === agent.id) refreshingQuotaAgent.value = null
+  }
+}
+
+function handleQuotaModalSignIn() {
+  const agent = quotaModalAgent.value
+  quotaModalAgent.value = null
+  if (agent) openLoginModal(agent)
+}
+
+function handleLoginSuccess() {
+  const agent = loginModalAgent.value
+  loginModalAgent.value = null
+  if (agent) void refreshTelemetry({ refresh: true, agent: agent.id })
+  else void refreshTelemetry({ refresh: true })
+}
+
 function codingAgentDescription(agent: CodingAgentCard): string {
   if (agent.id === 'antigravity') return t('agentManager.antigravityDescription')
   if (agent.id === 'cursor') return t('agentManager.cursorDescription')
@@ -645,6 +799,7 @@ onMounted(() => {
     void router.replace({ query })
   }
   void loadCachedStatus()
+  void refreshTelemetry()
   void maybePromptLegacyWindowsDataMigration()
 })
 
@@ -803,7 +958,11 @@ onUnmounted(() => {
                 :logo="agent.logo"
                 installed
                 :version="installedVersion(agent.id)"
+                :account="agentAccountSummary(agent.id)"
+                :quota="agentQuotaSummary(agent.id)"
                 :data-testid="`agent-card-${agent.id}`"
+                @sign-in="openLoginModal(agent)"
+                @open-quota="openQuotaModal(agent)"
               >
                 <template #badges>
                   <NTag type="success" size="small" :bordered="false">
@@ -1053,6 +1212,55 @@ onUnmounted(() => {
 
     <VersionManagementModal v-model:show="runtimeManagerVisible" />
 
+    <CodingAgentLoginModal
+      v-if="loginModalAgent"
+      :agent-id="loginModalAgent.id"
+      :agent-name="loginModalAgent.name"
+      :agent-logo="loginModalAgent.logo"
+      @close="loginModalAgent = null"
+      @success="handleLoginSuccess"
+    />
+
+    <CodingAgentQuotaModal
+      v-if="quotaModalAgent"
+      :agent-name="quotaModalAgent.name"
+      :agent-logo="quotaModalAgent.logo"
+      :vendor="quotaModalAgent.provider"
+      :account="agentAccountSummary(quotaModalAgent.id)"
+      :quota="agentQuotaSummary(quotaModalAgent.id)"
+      :loading="refreshingQuotaAgent === quotaModalAgent.id"
+      @close="quotaModalAgent = null"
+      @refresh="handleRefreshQuotaModal"
+      @sign-in="handleQuotaModalSignIn"
+    />
+
+    <NDrawer
+      v-model:show="terminalLoginVisible"
+      class="agent-terminal-login-drawer"
+      placement="right"
+      width="min(760px, 100vw)"
+      data-testid="agent-terminal-login-drawer"
+      @after-leave="handleTerminalLoginClosed"
+    >
+      <NDrawerContent
+        v-if="terminalLoginAgent"
+        :title="t('agentManager.loginModalTitle', { name: terminalLoginAgent.name })"
+        closable
+        body-content-style="padding: 0; overflow: hidden; display: flex; flex-direction: column;"
+      >
+        <div class="agent-terminal-login-banner" data-theme-surface="input">
+          <span>{{ terminalLoginHint(terminalLoginAgent) }}</span>
+        </div>
+        <div class="agent-terminal-login-stage">
+          <TerminalPanel
+            v-if="terminalLoginVisible"
+            :visible="terminalLoginVisible"
+            :initial-command="terminalLoginCommand(terminalLoginAgent)"
+          />
+        </div>
+      </NDrawerContent>
+    </NDrawer>
+
     <NDrawer v-model:show="dshVersionsVisible" class="dsh-version-drawer" placement="right" width="var(--studio-drawer-width)">
       <NDrawerContent :title="`DeepSeek Harness · ${t('dshVersions.manage')}`" closable>
         <div class="dsh-version-manager" data-testid="dsh-version-manager">
@@ -1190,8 +1398,26 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
-:global(.agent-ai-help-drawer .n-drawer-body-content-wrapper) {
+:global(.agent-ai-help-drawer .n-drawer-body-content-wrapper),
+:global(.agent-terminal-login-drawer .n-drawer-body-content-wrapper) {
   height: 100%;
+}
+
+.agent-terminal-login-banner {
+  flex: 0 0 auto;
+  padding: calc(10px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
+  background: $bg-input;
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
+  color: $text-secondary;
+  line-height: 1.45;
+}
+
+.agent-terminal-login-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .agent-manager-header-left,

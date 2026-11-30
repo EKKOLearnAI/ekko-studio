@@ -12,3 +12,8 @@ studioAgentRoutes.post('/api/studio/agents/:id/upgrade', requireSuperAdmin, cont
 studioAgentRoutes.post('/api/studio/agents/:id/remove', requireSuperAdmin, controller.remove)
 studioAgentRoutes.get('/api/studio/agents/:id/update-policy', requireSuperAdmin, controller.updatePolicy)
 studioAgentRoutes.put('/api/studio/agents/:id/update-policy', requireSuperAdmin, controller.setUpdatePolicy)
+studioAgentRoutes.get('/api/studio/agents/:id/telemetry', controller.telemetry)
+studioAgentRoutes.post('/api/studio/agents/:id/login', requireSuperAdmin, controller.startLogin)
+studioAgentRoutes.get('/api/studio/agents/:id/login/:sessionId', requireSuperAdmin, controller.pollLogin)
+studioAgentRoutes.post('/api/studio/agents/:id/login/:sessionId/input', requireSuperAdmin, controller.submitLoginInput)
+studioAgentRoutes.delete('/api/studio/agents/:id/login/:sessionId', requireSuperAdmin, controller.cancelLogin)

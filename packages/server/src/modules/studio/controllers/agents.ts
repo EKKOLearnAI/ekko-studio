@@ -1,5 +1,19 @@
 import type { Context } from 'koa'
-import { agentCheckUpdate, agentModels, agentSettings, agentStatus, agentUpgrade, agentRemove, builtinAgentUpdatePolicy, isPluginAgentId } from '../services/agents/registry'
+import {
+  agentCheckUpdate,
+  agentModels,
+  agentSettings,
+  agentStatus,
+  agentUpgrade,
+  agentRemove,
+  builtinAgentUpdatePolicy,
+  isPluginAgentId,
+  pluginAgentCancelLogin,
+  pluginAgentPollLogin,
+  pluginAgentStartLogin,
+  pluginAgentSubmitLoginInput,
+  pluginAgentTelemetry,
+} from '../services/agents/registry'
 import { listAgentStatuses } from '../services/agents/inventory'
 import { getPluginAgentUpdates } from '../services/agents/plugin-update-policy'
 import { resolvePluginIdentity } from '../services/plugins/host'
@@ -44,4 +58,21 @@ export const setUpdatePolicy = (ctx: Context) => respond(ctx, () => {
   const enabled = (ctx.request.body as { autoUpdate?: unknown })?.autoUpdate
   if (typeof enabled !== 'boolean') throw new PluginError('autoUpdate must be boolean', 'AGENT_UPDATE_POLICY', 400)
   return isPluginAgentId(ctx.params.id) ? getPluginAgentUpdates().set(ctx.params.id, enabled, who) : builtinAgentUpdatePolicy(ctx.params.id, enabled, true)
+})
+export const telemetry = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentTelemetry(ctx.params.id, identity(ctx), ctx.query.refresh === 'true')
+})
+export const startLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentStartLogin(ctx.params.id, managementIdentity(ctx))
+})
+export const pollLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentPollLogin(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''))
+})
+export const submitLoginInput = (ctx: Context) => respond(ctx, () => {
+  const value = String((ctx.request.body as { value?: unknown } | undefined)?.value || '').trim()
+  if (!value) throw new PluginError('Input value is required', 'AGENT_LOGIN_INPUT', 400)
+  return pluginAgentSubmitLoginInput(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''), value)
+})
+export const cancelLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentCancelLogin(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''))
 })

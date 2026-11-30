@@ -5,6 +5,8 @@ export interface AgentAccountSummary {
   label?: string
   plan?: string
   expired?: boolean
+  canSignIn?: boolean
+  loginMode?: 'oauth' | 'device' | 'cli' | 'terminal'
   actionLabel?: string
 }
 
