@@ -144,6 +144,7 @@ test('renders compact account row with quota modal and completes device login fl
             supported: true,
             plan: 'Team',
             windows: [{ id: 'monthly', label: 'Month', usedPercent: 51, resetsAt: fourDaysLater }],
+            dashboardUrl: 'https://acme.example/usage', terminalCommand: 'fixture', terminalHint: '/usage',
             checkedAt: new Date().toISOString(),
           },
         },
@@ -265,7 +266,12 @@ test('renders compact account row with quota modal and completes device login fl
   await expect(pluginQuotaModal).toBeVisible()
   await expect(pluginQuotaModal).toContainText('Month')
   await expect(pluginQuotaModal).toContainText('51%')
+  await expect(pluginQuotaModal.getByRole('link')).toHaveAttribute('href', 'https://acme.example/usage')
+  await pluginQuotaModal.getByRole('button', { name: '在终端查看用量' }).click()
+  const pluginTerminal = page.getByTestId('plugin-terminal-login-drawer')
+  await expect(pluginTerminal).toContainText('/usage')
   await page.keyboard.press('Escape')
+  await expect(pluginTerminal).toBeHidden()
   await expect(pluginQuotaModal).toBeHidden()
 
   await page.evaluate(async () => { await (window as any).agentFixture.theme(true) })

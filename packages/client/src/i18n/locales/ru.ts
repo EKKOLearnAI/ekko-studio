@@ -699,6 +699,8 @@ export default {
     quotaResetsIn: "Сброс через {time}",
     quotaCached: "Кэш {time} назад",
     accountReSignIn: "Войти снова",
+    providerUsage: 'Посмотреть расход у провайдера',
+    nativeUsage: 'Посмотреть расход в терминале',
     quotaUsage: "Расход",
     quotaModalTitle: "Расход {name}",
     quotaBalance: "Баланс",

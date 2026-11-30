@@ -17,6 +17,7 @@ const emit = defineEmits<{
   close: []
   refresh: []
   'sign-in': []
+  'open-terminal': []
 }>()
 
 const { t } = useI18n()
@@ -123,9 +124,16 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
         <p class="agent-quota-error-text">{{ quota.error }}</p>
       </div>
 
-      <p v-else-if="!hasContent" class="agent-quota-empty">
+      <p v-else-if="!hasContent && !quota?.dashboardUrl && !quota?.hasTerminal" class="agent-quota-empty">
         {{ t('agentManager.quotaUnavailable') }}
       </p>
+
+      <NButton v-if="quota?.dashboardUrl" tag="a" :href="quota.dashboardUrl" target="_blank" rel="noopener noreferrer" secondary>
+        {{ t('agentManager.providerUsage') }}
+      </NButton>
+      <NButton v-if="quota?.hasTerminal" secondary @click="emit('open-terminal')">
+        {{ t('agentManager.nativeUsage') }}
+      </NButton>
 
       <p v-if="quota?.asOfText && hasContent" class="agent-quota-stale" :title="quota.error">
         {{ quota.asOfText }}

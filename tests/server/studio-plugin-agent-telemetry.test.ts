@@ -64,6 +64,10 @@ describe('studio plugin agent account, quota, and login contracts', () => {
       code: 'ACME-1234',
     })).toMatchObject({ id: 'sess-1', code: 'ACME-1234' })
 
+    expect(agentQuota({ windows: [], dashboardUrl: 'https://example.test/usage', terminalCommand: 'fixture', terminalHint: '/usage' }))
+      .toMatchObject({ terminalHint: '/usage' })
+    expect(() => agentQuota({ windows: [], dashboardUrl: 'javascript:void(0)' })).toThrow()
+    expect(() => agentQuota({ windows: [], dashboardUrl: 'https://name:password@example.test' })).toThrow()
     expect(() => agentQuota({ windows: [{ id: 'bad', label: '5h', usedPercent: 150 }] })).toThrow()
     expect(() => agentLoginSession({ id: 's', mode: 'oauth', state: 'waiting', url: 'javascript:alert(1)' })).toThrow()
   })

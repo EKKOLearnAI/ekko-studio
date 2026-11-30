@@ -19,6 +19,8 @@ export interface AgentQuotaWindow {
 }
 
 export interface AgentQuotaSummary {
+  dashboardUrl?: string
+  hasTerminal?: boolean
   windows?: AgentQuotaWindow[]
   balanceText?: string
   asOfText?: string

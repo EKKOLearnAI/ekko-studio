@@ -776,6 +776,8 @@ export default {
     quotaResetsIn: "{time} 后重置",
     quotaCached: "{time} 前缓存",
     accountReSignIn: "重新登录",
+    providerUsage: '前往供应商查看用量',
+    nativeUsage: '在终端查看用量',
     quotaUsage: "用量",
     quotaModalTitle: "{name} 套餐用量",
     quotaBalance: "账户余额",

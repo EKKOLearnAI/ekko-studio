@@ -788,6 +788,8 @@ export default {
     quotaResetsIn: "Se restablece en {time}",
     quotaCached: "En caché hace {time}",
     accountReSignIn: "Iniciar sesión de nuevo",
+    providerUsage: 'Ver uso en el proveedor',
+    nativeUsage: 'Ver uso en la terminal',
     quotaUsage: "Uso",
     quotaModalTitle: "Uso de {name}",
     quotaBalance: "Saldo",

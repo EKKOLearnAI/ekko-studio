@@ -776,6 +776,8 @@ export default {
     quotaResetsIn: "إعادة التعيين خلال {time}",
     quotaCached: "مخزن مؤقتاً منذ {time}",
     accountReSignIn: "إعادة تسجيل الدخول",
+    providerUsage: 'عرض استخدام المزود',
+    nativeUsage: 'عرض الاستخدام في الطرفية',
     quotaUsage: "الاستخدام",
     quotaModalTitle: "استخدام {name}",
     quotaBalance: "الرصيد",

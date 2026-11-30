@@ -44,7 +44,11 @@ export interface StudioAgentAccountStatus {
 export interface StudioAgentTelemetryEntry {
   id: string
   account: StudioAgentAccountStatus
-  quota: CodingAgentQuotaStatus
+  quota: CodingAgentQuotaStatus & {
+    dashboardUrl?: string
+    terminalCommand?: string
+    terminalHint?: string
+  }
 }
 
 export interface StudioAgentLoginSession {

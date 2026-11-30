@@ -1243,6 +1243,8 @@ export default {
     quotaResetsIn: "{time} içinde sıfırlanır",
     quotaCached: "{time} önce önbelleklendi",
     accountReSignIn: "Tekrar giriş yap",
+    providerUsage: 'Sağlayıcıda kullanımı görüntüle',
+    nativeUsage: 'Kullanımı terminalde görüntüle',
     quotaUsage: "Kullanım",
     quotaModalTitle: "{name} Kullanımı",
     quotaBalance: "Bakiye",

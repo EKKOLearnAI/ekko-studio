@@ -788,6 +788,8 @@ export default {
     quotaResetsIn: "{time} 後にリセット",
     quotaCached: "{time} 前のキャッシュ",
     accountReSignIn: "再ログイン",
+    providerUsage: 'プロバイダーで使用量を確認',
+    nativeUsage: 'ターミナルで使用量を確認',
     quotaUsage: "使用量",
     quotaModalTitle: "{name} 使用量",
     quotaBalance: "残高",

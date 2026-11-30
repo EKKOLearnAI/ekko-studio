@@ -42,7 +42,10 @@ export function agentAccount(value: unknown): AgentAccountInfo {
   }, ['signedIn']), value, 'Agent account status')
 }
 export function agentQuota(value: unknown): AgentQuotaInfo {
-  return checked(object({
+  const data = checked<AgentQuotaInfo>(object({
+    dashboardUrl: string,
+    terminalCommand: string,
+    terminalHint: string,
     windows: {
       type: 'array',
       items: object({
@@ -59,6 +62,8 @@ export function agentQuota(value: unknown): AgentQuotaInfo {
     checkedAt: string,
     error: string,
   }, ['windows']), value, 'Agent quota info')
+  if (data.dashboardUrl) validatePluginLink(data.dashboardUrl, 'usage dashboard')
+  return data
 }
 export function agentLoginSession(value: unknown): AgentLoginSession {
   const data = checked<AgentLoginSession>(object({

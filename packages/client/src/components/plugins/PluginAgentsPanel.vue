@@ -56,6 +56,8 @@ const quotaModalAgent = ref<StudioAgent | null>(null)
 const refreshingQuotaId = ref('')
 const terminalLoginAgent = ref<StudioAgent | null>(null)
 const terminalLoginVisible = ref(false)
+const terminalPurpose = ref<'login' | 'quota'>('login')
+const telemetryRequests = new Map<string, number>()
 const rechecking = ref(false)
 const policyChanging = ref(false)
 let policySequence = 0
@@ -120,9 +122,12 @@ function pluginQuotaSummary(agent: StudioAgent): AgentQuotaSummary | undefined {
     displayText: win.displayText,
     resetText: formatResetText(win.resetsAt),
   }))
-  if (!windows.length && !entry.quota.balanceText && !entry.quota.error) return undefined
+  const hasTerminal = Boolean(entry.quota.terminalCommand && isStoredSuperAdmin())
+  if (!windows.length && !entry.quota.balanceText && !entry.quota.error && !entry.quota.dashboardUrl && !hasTerminal) return undefined
   return {
     windows,
+    dashboardUrl: entry.quota.dashboardUrl,
+    hasTerminal,
     balanceText: entry.quota.balanceText,
     asOfText: formatAsOfText(entry.quota.asOf),
     error: entry.quota.error,
@@ -132,10 +137,18 @@ function pluginQuotaSummary(agent: StudioAgent): AgentQuotaSummary | undefined {
 async function refreshTelemetryFor(agent: StudioAgent, refresh = false) {
   if (!agent.status.installed) return
   if (!agent.actions.account && !agent.actions.quota && !agent.actions.login) return
+  const request = (telemetryRequests.get(agent.id) || 0) + 1
+  telemetryRequests.set(agent.id, request)
   try {
     const entry = await getStudioAgentTelemetry(agent.id, { refresh })
-    if (alive) telemetryMap.value = { ...telemetryMap.value, [agent.id]: entry }
-  } catch { /* ignore telemetry errors on older servers/plugins */ }
+    if (alive && telemetryRequests.get(agent.id) === request) telemetryMap.value = { ...telemetryMap.value, [agent.id]: entry }
+  } catch {
+    if (alive && telemetryRequests.get(agent.id) === request) {
+      const next = { ...telemetryMap.value }
+      delete next[agent.id]
+      telemetryMap.value = next
+    }
+  }
 }
 
 async function refreshAllTelemetry() {
@@ -145,6 +158,7 @@ async function refreshAllTelemetry() {
 function openPluginLogin(agent: StudioAgent) {
   const entry = telemetryMap.value[agent.id]
   if (entry?.account?.loginMode === 'terminal') {
+    terminalPurpose.value = 'login'
     terminalLoginAgent.value = agent
     terminalLoginVisible.value = true
     return
@@ -185,11 +199,22 @@ function handleQuotaModalSignIn() {
   if (agent) openPluginLogin(agent)
 }
 
+function openUsageTerminal() {
+  const agent = quotaModalAgent.value
+  if (!agent || !isStoredSuperAdmin() || !telemetryMap.value[agent.id]?.quota.terminalCommand) return
+  terminalPurpose.value = 'quota'
+  terminalLoginAgent.value = agent
+  quotaModalAgent.value = null
+  terminalLoginVisible.value = true
+}
+
 function pluginTerminalCommand(agent: StudioAgent): string {
+  if (terminalPurpose.value === 'quota') return telemetryMap.value[agent.id]?.quota.terminalCommand || ''
   return telemetryMap.value[agent.id]?.account?.terminalCommand?.trim() || ''
 }
 
 function pluginTerminalHint(agent: StudioAgent): string {
+  if (terminalPurpose.value === 'quota') return telemetryMap.value[agent.id]?.quota.terminalHint || ''
   return telemetryMap.value[agent.id]?.account?.terminalHint?.trim() || t('agentManager.terminalLoginHint')
 }
 
@@ -580,6 +605,7 @@ onBeforeUnmount(() => {
       :loading="refreshingQuotaId === quotaModalAgent.id"
       @close="quotaModalAgent = null"
       @refresh="handleRefreshQuotaModal"
+      @open-terminal="openUsageTerminal"
       @sign-in="handleQuotaModalSignIn"
     />
 
@@ -593,11 +619,11 @@ onBeforeUnmount(() => {
     >
       <NDrawerContent
         v-if="terminalLoginAgent"
-        :title="t('agentManager.loginModalTitle', { name: terminalLoginAgent.name })"
+        :title="t(terminalPurpose === 'quota' ? 'agentManager.quotaModalTitle' : 'agentManager.loginModalTitle', { name: terminalLoginAgent.name })"
         closable
         body-content-style="padding: 0; overflow: hidden; display: flex; flex-direction: column;"
       >
-        <div class="plugin-terminal-login-banner" data-theme-surface="input">
+        <div v-if="pluginTerminalHint(terminalLoginAgent)" class="plugin-terminal-login-banner" data-theme-surface="input">
           <span>{{ pluginTerminalHint(terminalLoginAgent) }}</span>
         </div>
         <div class="plugin-terminal-login-stage">

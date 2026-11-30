@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import type { AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
+import type { AgentAccountInfo, AgentQuotaInfo, AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
 import { PluginEffects } from './effects'
 import { PluginError } from './errors'
 import { validatePluginLink } from './manifest-details'
@@ -168,19 +168,7 @@ export class PluginAgentRuntime {
       const hasQuota = typeof this.definition.management.getQuota === 'function'
       const hasLogin = Boolean(this.definition.management.login)
 
-      let account: {
-        supported: boolean
-        signedIn: boolean
-        label?: string
-        plan?: string
-        expired?: boolean
-        canLogin?: boolean
-        loginMode?: 'oauth' | 'device' | 'cli' | 'terminal'
-        terminalCommand?: string
-        terminalHint?: string
-        source?: string
-        checkedAt: string
-      } = {
+      let account: AgentAccountInfo & { supported: boolean; checkedAt: string } = {
         supported: hasAccount || hasLogin,
         signedIn: false,
         canLogin: hasLogin,
@@ -197,15 +185,7 @@ export class PluginAgentRuntime {
         }
       }
 
-      let quota: {
-        supported: boolean
-        windows: Array<{ id: string; label: string; usedPercent: number; resetsAt?: string; displayText?: string }>
-        balanceText?: string
-        plan?: string
-        asOf?: string
-        checkedAt: string
-        error?: string
-      } = {
+      let quota: AgentQuotaInfo & { supported: boolean; checkedAt: string } = {
         supported: hasQuota,
         windows: [],
         checkedAt,

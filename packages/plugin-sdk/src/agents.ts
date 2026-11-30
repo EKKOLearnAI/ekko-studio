@@ -43,6 +43,9 @@ export interface AgentQuotaWindow {
   displayText?: string
 }
 export interface AgentQuotaInfo {
+  dashboardUrl?: string
+  terminalCommand?: string
+  terminalHint?: string
   windows: AgentQuotaWindow[]
   balanceText?: string
   plan?: string

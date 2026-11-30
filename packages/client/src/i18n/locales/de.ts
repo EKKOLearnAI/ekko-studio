@@ -788,6 +788,8 @@ export default {
     quotaResetsIn: "Zurücksetzen in {time}",
     quotaCached: "Vor {time} zwischengespeichert",
     accountReSignIn: "Erneut anmelden",
+    providerUsage: 'Verbrauch beim Anbieter ansehen',
+    nativeUsage: 'Verbrauch im Terminal ansehen',
     quotaUsage: "Nutzung",
     quotaModalTitle: "{name} Nutzung",
     quotaBalance: "Guthaben",
