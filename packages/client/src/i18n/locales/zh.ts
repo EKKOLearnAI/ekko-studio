@@ -750,6 +750,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "全部",
+    filterInstalled: "已安装",
+    filterAvailable: "未安装",
+    searchPlaceholder: "搜索 Agent…",
+    sectionInstalled: "已安装",
+    sectionPlugins: "插件 Agent",
+    sectionAvailable: "未安装",
+    emptyFilter: "没有匹配的 Agent",
+    accountNotSignedIn: "未登录",
+    accountSignIn: "登录",
+    accountExpired: "登录已过期",
     title: 'Agent 管理',
     subtitle: '统一发现和管理这台设备上的 Agent。',
     refresh: '刷新',

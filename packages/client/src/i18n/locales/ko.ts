@@ -762,6 +762,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "전체",
+    filterInstalled: "설치됨",
+    filterAvailable: "미설치",
+    searchPlaceholder: "에이전트 검색…",
+    sectionInstalled: "설치됨",
+    sectionPlugins: "플러그인 에이전트",
+    sectionAvailable: "미설치",
+    emptyFilter: "일치하는 에이전트가 없습니다",
+    accountNotSignedIn: "로그인되지 않음",
+    accountSignIn: "로그인",
+    accountExpired: "로그인 만료됨",
     title: '에이전트 관리',
     subtitle: '이 기기에서 사용할 수 있는 에이전트를 검색하고 관리합니다.',
     refresh: '새로고침',

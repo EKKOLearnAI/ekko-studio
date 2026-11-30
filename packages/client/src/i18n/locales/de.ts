@@ -762,6 +762,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "Alle",
+    filterInstalled: "Installiert",
+    filterAvailable: "Nicht installiert",
+    searchPlaceholder: "Agenten suchen…",
+    sectionInstalled: "Installiert",
+    sectionPlugins: "Plugin-Agenten",
+    sectionAvailable: "Nicht installiert",
+    emptyFilter: "Keine passenden Agenten",
+    accountNotSignedIn: "Nicht angemeldet",
+    accountSignIn: "Anmelden",
+    accountExpired: "Anmeldung abgelaufen",
     title: 'Agent-Verwaltung',
     subtitle: 'Verfügbare Agents auf diesem Gerät erkennen und verwalten.',
     refresh: 'Aktualisieren',

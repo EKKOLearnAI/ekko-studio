@@ -1,0 +1,24 @@
+export type AgentFilterMode = 'all' | 'installed' | 'uninstalled'
+
+export interface AgentAccountSummary {
+  signedIn: boolean
+  label?: string
+  plan?: string
+  expired?: boolean
+  actionLabel?: string
+}
+
+export interface AgentQuotaWindow {
+  id: string
+  label: string
+  usedPercent: number
+  resetText?: string
+  displayText?: string
+}
+
+export interface AgentQuotaSummary {
+  windows?: AgentQuotaWindow[]
+  balanceText?: string
+  asOfText?: string
+  error?: string
+}

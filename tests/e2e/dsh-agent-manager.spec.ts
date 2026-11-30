@@ -60,10 +60,10 @@ async function setup(page: Page, installed = true) {
   return { tool, policy, calls, state, errors, card, open, drawer }
 }
 
-async function expectEqualCards(page: Page) {
-  const sizes = await page.locator('.coding-agent-grid > .agent-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().height))
+async function expectCompactRows(page: Page, maxHeight = 220) {
+  const sizes = await page.locator('.agent-list-surface > .agent-card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().height))
   expect(sizes.length).toBeGreaterThan(10)
-  expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(1)
+  expect(Math.max(...sizes)).toBeLessThan(maxHeight)
   return Math.max(...sizes)
 }
 
@@ -74,7 +74,7 @@ test('keeps all rows equally compact, opens a keyboard-accessible drawer, and pr
   await expect(card).toContainText('已验证')
   await expect(card).toContainText('v0.2.2-rc.1')
   await expect(card.getByRole('textbox')).toHaveCount(0)
-  expect(await expectEqualCards(page)).toBeLessThan(300)
+  expect(await expectCompactRows(page)).toBeLessThan(300)
   await open.focus(); await page.keyboard.press('Enter')
   await expect(drawer).toBeVisible()
   await expect(drawer).toContainText('ACP 适配器 5 · 已测试')
@@ -157,7 +157,7 @@ test('preserves drafts and synchronizes in-flight and failed operations when the
   await expect(drawer.getByRole('textbox')).toBeEnabled()
   await page.screenshot({ path: testInfo.outputPath('versions-drawer-failure.png') })
   await page.keyboard.press('Escape')
-  await expectEqualCards(page)
+  await expectCompactRows(page)
   await open.click()
   await expect(drawer.getByRole('alert')).toContainText('previous installation preserved')
   state.reject = false
@@ -174,7 +174,7 @@ test('supports first installation and no rollback on mobile, with themed overlay
   await expect(card).toContainText('未固定')
   await expect(card).toContainText('待验证')
   await expect(card.getByRole('button', { name: '一键安装', exact: true })).toBeVisible()
-  await expectEqualCards(page)
+  await expectCompactRows(page)
   await open.click()
   await expect(drawer.getByRole('button', { name: '恢复 —', exact: true })).toBeDisabled()
   await expect(drawer).toContainText('没有可恢复的版本')

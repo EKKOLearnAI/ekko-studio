@@ -762,6 +762,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "すべて",
+    filterInstalled: "インストール済み",
+    filterAvailable: "未インストール",
+    searchPlaceholder: "エージェントを検索…",
+    sectionInstalled: "インストール済み",
+    sectionPlugins: "プラグインエージェント",
+    sectionAvailable: "未インストール",
+    emptyFilter: "一致するエージェントがありません",
+    accountNotSignedIn: "未ログイン",
+    accountSignIn: "ログイン",
+    accountExpired: "ログイン期限切れ",
     title: 'エージェント管理',
     subtitle: 'このデバイスで利用可能なエージェントを検出・管理します。',
     refresh: '更新',

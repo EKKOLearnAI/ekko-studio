@@ -750,6 +750,17 @@ export default {
   },
 
   agentManager: {
+    filterAll: "All",
+    filterInstalled: "Installed",
+    filterAvailable: "Not installed",
+    searchPlaceholder: "Search agents…",
+    sectionInstalled: "Installed",
+    sectionPlugins: "Plugin Agents",
+    sectionAvailable: "Not installed",
+    emptyFilter: "No matching agents",
+    accountNotSignedIn: "Not signed in",
+    accountSignIn: "Sign in",
+    accountExpired: "Sign-in expired",
     title: 'Agent Manager',
     subtitle: 'Discover and manage the Agents available on this device.',
     refresh: 'Refresh',
