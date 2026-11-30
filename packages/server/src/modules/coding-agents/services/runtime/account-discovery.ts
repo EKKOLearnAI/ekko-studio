@@ -51,6 +51,7 @@ export function formatPlanLabel(raw?: string | null): string | undefined {
   const value = String(raw || '').trim()
   if (!value) return undefined
   const lower = value.toLowerCase()
+  if (['none', 'null', 'undefined', 'unknown', 'n/a', 'default'].includes(lower)) return undefined
   const known: Record<string, string> = {
     free: 'Free',
     plus: 'Plus',
@@ -320,8 +321,7 @@ async function detectClaudeCode(
   const plan = formatPlanLabel(
     claudeOauth?.subscriptionType ||
     claudeOauth?.rateLimitTier ||
-    oauthAccount?.billingType ||
-    oauthAccount?.organizationRole,
+    oauthAccount?.billingType,
   )
 
   if (accessToken || email) {

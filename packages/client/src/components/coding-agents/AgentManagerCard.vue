@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NButton } from 'naive-ui'
 import type { AgentAccountSummary, AgentQuotaSummary, AgentQuotaWindow } from './agent-manager-types'
 
 const props = defineProps<{
@@ -12,6 +11,7 @@ const props = defineProps<{
   description?: string
   installed?: boolean
   builtIn?: boolean
+  aligned?: boolean
   account?: AgentAccountSummary
   quota?: AgentQuotaSummary
 }>()
@@ -23,6 +23,12 @@ defineEmits<{
 
 const slots = useSlots()
 const { t } = useI18n()
+
+const displayVendor = computed(() => {
+  const v = props.vendor?.trim()
+  if (!v) return ''
+  return v.toLowerCase() === props.name.trim().toLowerCase() ? '' : v
+})
 
 const hasTelemetry = computed(() =>
   Boolean(props.account || props.quota || slots.account || slots.quota),
@@ -72,6 +78,10 @@ const quotaTooltip = computed<string | undefined>(() => {
   if (props.quota?.error) return props.quota.error
   return undefined
 })
+
+const showSignInButton = computed(() =>
+  Boolean(props.account && props.account.canSignIn !== false && (!props.account.signedIn || props.account.expired)),
+)
 </script>
 
 <template>
@@ -80,6 +90,7 @@ const quotaTooltip = computed<string | undefined>(() => {
     :class="{
       'agent-card--installed': builtIn || installed,
       'agent-card--absent': !builtIn && !installed,
+      'agent-card--aligned': aligned,
       'agent-card--with-telemetry': hasTelemetry,
     }"
   >
@@ -89,7 +100,7 @@ const quotaTooltip = computed<string | undefined>(() => {
         <div class="agent-identity-text">
           <div class="agent-name-row">
             <h3>{{ name }}</h3>
-            <span v-if="vendor" class="agent-vendor">{{ vendor }}</span>
+            <span v-if="displayVendor" class="agent-vendor">{{ displayVendor }}</span>
             <span v-if="$slots.badges" class="agent-badges">
               <slot name="badges" />
             </span>
@@ -97,6 +108,7 @@ const quotaTooltip = computed<string | undefined>(() => {
 
           <div v-if="version || description || $slots.summary" class="agent-meta-row">
             <span
+              v-if="!builtIn && !installed"
               class="agent-status-dot"
               :class="`agent-status-dot--${statusTone}`"
               aria-hidden="true"
@@ -108,43 +120,52 @@ const quotaTooltip = computed<string | undefined>(() => {
         </div>
       </div>
 
-      <div v-if="hasTelemetry" class="agent-telemetry" data-slot="agent-telemetry">
-        <slot name="account">
-          <div v-if="account" class="agent-account-line">
-            <span
-              class="agent-account-dot"
-              :class="{
-                'agent-account-dot--signed': account.signedIn && !account.expired,
-                'agent-account-dot--expired': account.expired,
-              }"
-              aria-hidden="true"
-            />
-            <span class="agent-account-label" :title="account.label">
-              {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
-            </span>
-            <span v-if="account.plan" class="agent-plan-chip">{{ account.plan }}</span>
-            <span v-if="account.expired" class="agent-account-expired">
-              {{ t('agentManager.accountExpired') }}
-            </span>
-          </div>
-        </slot>
+      <div
+        v-if="aligned || hasTelemetry"
+        class="agent-telemetry"
+        :class="{ 'agent-telemetry--empty': !hasTelemetry }"
+        data-slot="agent-telemetry"
+      >
+        <div class="agent-col-account">
+          <slot name="account">
+            <div v-if="account" class="agent-account-line">
+              <span
+                class="agent-account-dot"
+                :class="{
+                  'agent-account-dot--signed': account.signedIn && !account.expired,
+                  'agent-account-dot--expired': account.expired,
+                }"
+                aria-hidden="true"
+              />
+              <span
+                class="agent-account-label"
+                :class="{ 'agent-account-label--muted': !account.signedIn }"
+                :title="account.label"
+              >
+                {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
+              </span>
+              <span v-if="account.plan" class="agent-plan-chip">{{ account.plan }}</span>
+              <span v-if="account.expired" class="agent-account-expired">
+                {{ t('agentManager.accountExpired') }}
+              </span>
+            </div>
+          </slot>
+        </div>
 
-        <div class="agent-telemetry-actions">
-          <NButton
-            v-if="account && account.canSignIn !== false && (!account.signedIn || account.expired)"
-            quaternary
-            size="tiny"
-            type="primary"
-            class="agent-account-action"
+        <div class="agent-col-quota">
+          <button
+            v-if="showSignInButton"
+            type="button"
+            class="agent-signin-pill"
             data-testid="agent-sign-in-btn"
             @click="$emit('sign-in')"
           >
-            {{ account.actionLabel || (account.expired ? t('agentManager.accountReSignIn') : t('agentManager.accountSignIn')) }}
-          </NButton>
+            {{ account?.actionLabel || (account?.expired ? t('agentManager.accountReSignIn') : t('agentManager.accountSignIn')) }}
+          </button>
 
           <slot name="quota">
             <button
-              v-if="quota"
+              v-if="quota && !showSignInButton"
               type="button"
               class="agent-quota-trigger"
               :class="`agent-quota-trigger--${quotaTone}`"
@@ -203,7 +224,7 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
-  padding: calc(13px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
+  padding: calc(12px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
   color: $text-primary;
   transition: background-color 150ms ease;
 
@@ -220,11 +241,15 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(12px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  gap: calc(10px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
 }
 
 .agent-card--with-telemetry .agent-row-main {
-  grid-template-columns: minmax(200px, 1fr) minmax(200px, 1.15fr) auto;
+  grid-template-columns: minmax(190px, 1.05fr) minmax(240px, 1.25fr) auto;
+}
+
+.agent-card--aligned .agent-row-main {
+  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
 }
 
 .agent-identity {
@@ -235,8 +260,8 @@ const quotaTooltip = computed<string | undefined>(() => {
 }
 
 .agent-logo {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
   padding: calc(4px * var(--spacing-scale, 1));
   border: var(--border-width, 1px) solid $border-light;
@@ -250,7 +275,7 @@ const quotaTooltip = computed<string | undefined>(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(3px * var(--spacing-scale, 1));
+  gap: calc(2px * var(--spacing-scale, 1));
 }
 
 .agent-name-row {
@@ -258,11 +283,11 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(5px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
+  gap: calc(5px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
 
   h3 {
     margin: 0;
-    font-size: calc(var(--font-size-base, 14px) * 14.5 / 14);
+    font-size: calc(var(--font-size-base, 14px) * 14 / 14);
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.3;
@@ -271,8 +296,8 @@ const quotaTooltip = computed<string | undefined>(() => {
 }
 
 .agent-status-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
 }
@@ -296,7 +321,7 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(6px * var(--spacing-scale, 1));
+  gap: calc(5px * var(--spacing-scale, 1));
 }
 
 .agent-meta-row {
@@ -306,14 +331,14 @@ const quotaTooltip = computed<string | undefined>(() => {
   flex-wrap: wrap;
   gap: calc(4px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-  color: $text-secondary;
-  line-height: 1.4;
+  color: $text-muted;
+  line-height: 1.35;
 }
 
 .agent-version {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
-  color: $text-secondary;
+  color: $text-muted;
 }
 
 .agent-description {
@@ -328,10 +353,21 @@ const quotaTooltip = computed<string | undefined>(() => {
 
 .agent-telemetry {
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 114px;
+  align-items: center;
+  gap: calc(10px * var(--spacing-scale, 1));
+}
+
+.agent-col-account {
+  min-width: 0;
+}
+
+.agent-col-quota {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: calc(8px * var(--spacing-scale, 1));
+  justify-content: flex-start;
+  min-width: 0;
 }
 
 .agent-account-line {
@@ -339,7 +375,7 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: flex;
   align-items: center;
   gap: calc(6px * var(--spacing-scale, 1));
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
   color: $text-secondary;
 }
 
@@ -349,14 +385,17 @@ const quotaTooltip = computed<string | undefined>(() => {
   flex: 0 0 auto;
   border-radius: 50%;
   background: $text-muted;
+  opacity: 0.55;
 }
 
 .agent-account-dot--signed {
   background: $success;
+  opacity: 1;
 }
 
 .agent-account-dot--expired {
   background: $warning;
+  opacity: 1;
 }
 
 .agent-account-label {
@@ -366,6 +405,11 @@ const quotaTooltip = computed<string | undefined>(() => {
   white-space: nowrap;
   color: $text-primary;
   font-weight: 500;
+}
+
+.agent-account-label--muted {
+  color: $text-muted;
+  font-weight: 400;
 }
 
 .agent-plan-chip {
@@ -385,11 +429,33 @@ const quotaTooltip = computed<string | undefined>(() => {
   color: $warning;
 }
 
-.agent-telemetry-actions {
-  flex: 0 0 auto;
+.agent-signin-pill {
+  appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: calc(6px * var(--spacing-scale, 1));
+  justify-content: center;
+  padding: calc(3px * var(--spacing-scale, 1)) calc(11px * var(--spacing-scale, 1));
+  border: var(--border-width, 1px) solid $border-color;
+  border-radius: 999px;
+  background: transparent;
+  color: $text-primary;
+  font-family: inherit;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+
+  &:hover {
+    border-color: $accent-primary;
+    background: rgba(var(--text-primary-rgb), 0.05);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 1px;
+  }
 }
 
 .agent-quota-trigger {
@@ -473,8 +539,8 @@ const quotaTooltip = computed<string | undefined>(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
+  flex-wrap: nowrap;
+  gap: calc(6px * var(--spacing-scale, 1));
 
   &:not(:has(button, a, .n-switch)) {
     display: none;
@@ -490,12 +556,12 @@ const quotaTooltip = computed<string | undefined>(() => {
 .agent-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: calc(6px * var(--spacing-scale, 1));
 }
 
 .agent-row-extra {
-  padding-left: calc(48px * var(--spacing-scale, 1));
+  padding-left: calc(46px * var(--spacing-scale, 1));
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
@@ -505,18 +571,31 @@ const quotaTooltip = computed<string | undefined>(() => {
   }
 }
 
-@container (max-width: 720px) {
+@container (max-width: 740px) {
   .agent-row-main,
-  .agent-card--with-telemetry .agent-row-main {
+  .agent-card--with-telemetry .agent-row-main,
+  .agent-card--aligned .agent-row-main {
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
     gap: calc(10px * var(--spacing-scale, 1));
   }
 
   .agent-telemetry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     padding: calc(6px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
     border-radius: calc(var(--radius-component, 10px) * 0.8);
     background: rgba(var(--text-primary-rgb), 0.03);
+  }
+
+  .agent-telemetry--empty {
+    display: none;
+  }
+
+  .agent-col-quota {
+    flex: 0 0 auto;
+    justify-content: flex-end;
   }
 
   .agent-description {
@@ -525,12 +604,17 @@ const quotaTooltip = computed<string | undefined>(() => {
 
   .agent-row-end {
     justify-content: space-between;
+    flex-wrap: wrap;
     padding-top: calc(6px * var(--spacing-scale, 1));
     border-top: var(--border-width, 1px) solid $border-light;
   }
 
   .agent-controls {
     padding-right: 0;
+  }
+
+  .agent-actions {
+    flex-wrap: wrap;
   }
 
   .agent-row-extra {

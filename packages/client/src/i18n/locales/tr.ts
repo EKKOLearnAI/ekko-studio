@@ -1248,5 +1248,11 @@ export default {
     quotaUnavailable: "Kullanılabilir kota verisi yok",
     terminalLoginHint: "Aşağıdaki terminalde oturum açın; bu çekmeceyi kapattığınızda durum otomatik yenilenir.",
     terminalLoginSlashHint: "Oturum açmak için aşağıdaki terminalde {cmd} komutunu çalıştırın; kapattığınızda durum otomatik yenilenir.",
+    colAgent: "Agent",
+    colAccount: "Hesap",
+    colQuota: "Kullanım",
+    colActions: "İşlemler",
+    autoUpdateOn: "Otomatik güncelleme: Açık",
+    autoUpdateOff: "Otomatik güncelleme: Kapalı",
   },
 }

@@ -243,11 +243,14 @@ describe('coding-agent account discovery', () => {
     expect(JSON.stringify(piSignedIn)).not.toContain('pi-secret')
   })
 
-  it('formats known plan names cleanly', () => {
+  it('formats known plan names cleanly and suppresses placeholder values', () => {
     expect(formatPlanLabel('individual_pro')).toBe('Pro+')
     expect(formatPlanLabel('claude_max_5x')).toBe('Max 5x')
     expect(formatPlanLabel('g1-pro-tier')).toBe('Google AI Pro')
     expect(formatPlanLabel('team')).toBe('Team')
+    expect(formatPlanLabel('none')).toBeUndefined()
+    expect(formatPlanLabel('None')).toBeUndefined()
+    expect(formatPlanLabel('unknown')).toBeUndefined()
   })
 })
 
