@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { terminalCommand } from '../../packages/plugin-sdk/harness/agent-account.mjs'
 import {
   agentAccount,
   agentLoginSession,
@@ -140,4 +141,12 @@ describe('studio plugin agent account, quota, and login contracts', () => {
     await runtime.cancelLogin(identity, 'plg-login-1')
     expect(canceled).toBe(true)
   })
+})
+
+it('quotes executable paths and profile names for the native terminal', () => {
+  const path = "Agent tools/O’Neil's CLI"
+  expect(terminalCommand([path, 'login'], { PROFILE: "Liv’s" }, 'win32'))
+    .toBe("$env:PROFILE = 'Liv’’s'; & 'Agent tools/O’’Neil''s CLI' 'login'")
+  expect(terminalCommand([path, 'login'], {}, 'darwin'))
+    .toBe(`'Agent tools/O’Neil'"'"'s CLI' 'login'`)
 })

@@ -11,7 +11,9 @@ export function terminalCommand(args, env = {}, platform = process.platform) {
   const windows = platform === 'win32'
   const quote = value => {
     if (typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) throw new Error('Invalid terminal argument')
-    return "'" + value.replaceAll("'", windows ? "''" : "'\"'\"'") + "'"
+    // PowerShell treats curly apostrophes in profile and executable paths as quote characters.
+    const escaped = windows ? value.replace(/['\u2018-\u201b]/g, "$&$&") : value.replaceAll("'", "'\"'\"'")
+    return "'" + escaped + "'"
   }
   const vars = Object.entries(env).map(([key, value]) => {
     if (!/^[A-Z_][A-Z0-9_]*$/.test(key)) throw new Error('Invalid terminal environment variable')
