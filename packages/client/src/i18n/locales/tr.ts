@@ -1231,6 +1231,7 @@ export default {
     loginModalTitle: "{name} oturum aç",
     loginDeviceHint: "Tek kullanımlık kodu kopyalayıp yetkilendirme sayfasına girin.",
     loginBrowserHint: "Tarayıcıda yetkilendirmeyi tamamlayın; Studio otomatik algılar.",
+    loginSessionEnded: 'Oturum açma süresi sona erdi. Tekrar deneyin.',
     loginStarting: "Oturum açma başlatılıyor…",
     loginOpenPage: "Yetkilendirme sayfasını aç",
     loginWaiting: "Yetkilendirme bekleniyor…",

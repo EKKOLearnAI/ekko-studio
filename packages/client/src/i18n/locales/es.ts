@@ -776,6 +776,7 @@ export default {
     loginModalTitle: "Iniciar sesión en {name}",
     loginDeviceHint: "Copia el código único e introdúcelo en la página de autorización.",
     loginBrowserHint: "Completa la autorización en el navegador; Studio la detectará automáticamente.",
+    loginSessionEnded: 'La sesión de inicio de sesión ha terminado. Vuelve a intentarlo.',
     loginStarting: "Iniciando sesión…",
     loginOpenPage: "Abrir página de acceso",
     loginWaiting: "Esperando autorización…",

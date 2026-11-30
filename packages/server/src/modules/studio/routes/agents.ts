@@ -1,5 +1,5 @@
 import Router from '@koa/router'
-import { requireSuperAdmin } from '../public/auth'
+import { requireInteractiveSuperAdmin, requireSuperAdmin } from '../public/auth'
 import * as controller from '../controllers/agents'
 
 export const studioAgentRoutes = new Router()
@@ -13,7 +13,7 @@ studioAgentRoutes.post('/api/studio/agents/:id/remove', requireSuperAdmin, contr
 studioAgentRoutes.get('/api/studio/agents/:id/update-policy', requireSuperAdmin, controller.updatePolicy)
 studioAgentRoutes.put('/api/studio/agents/:id/update-policy', requireSuperAdmin, controller.setUpdatePolicy)
 studioAgentRoutes.get('/api/studio/agents/:id/telemetry', controller.telemetry)
-studioAgentRoutes.post('/api/studio/agents/:id/login', requireSuperAdmin, controller.startLogin)
-studioAgentRoutes.get('/api/studio/agents/:id/login/:sessionId', requireSuperAdmin, controller.pollLogin)
-studioAgentRoutes.post('/api/studio/agents/:id/login/:sessionId/input', requireSuperAdmin, controller.submitLoginInput)
-studioAgentRoutes.delete('/api/studio/agents/:id/login/:sessionId', requireSuperAdmin, controller.cancelLogin)
+studioAgentRoutes.post('/api/studio/agents/:id/login', requireInteractiveSuperAdmin, controller.startLogin)
+studioAgentRoutes.get('/api/studio/agents/:id/login/:sessionId', requireInteractiveSuperAdmin, controller.pollLogin)
+studioAgentRoutes.post('/api/studio/agents/:id/login/:sessionId/input', requireInteractiveSuperAdmin, controller.submitLoginInput)
+studioAgentRoutes.delete('/api/studio/agents/:id/login/:sessionId', requireInteractiveSuperAdmin, controller.cancelLogin)

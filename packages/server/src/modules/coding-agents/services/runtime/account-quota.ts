@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { commandExecution } from '../../../studio/public/windows-command'
+import { accountRpc, withCopilotAccountRpc } from './account-cli'
 import { promisify } from 'node:util'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
 import type {
@@ -8,6 +11,7 @@ import type {
 } from '../../contracts/telemetry'
 import {
   formatPlanLabel,
+  kimiQuotaBaseUrl,
   readCodingAgentCredential,
   type AccountDiscoveryOptions,
   type DetectedCodingAgentCredential,
@@ -25,14 +29,8 @@ const CODE_ASSIST_PROD = 'https://cloudcode-pa.googleapis.com'
 const CODE_ASSIST_DAILY = 'https://daily-cloudcode-pa.googleapis.com'
 const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/zen/go/v1/usage'
 
-const COPILOT_HEADERS = {
-  'Editor-Version': 'vscode/1.104.1',
-  'Editor-Plugin-Version': 'copilot-chat/0.20.0',
-  'User-Agent': 'GithubCopilot/1.155.0',
-  Accept: 'application/json',
-}
-
 interface QuotaCacheEntry {
+  identity: string
   quota: CodingAgentQuotaStatus
   fetchedAt: number
 }
@@ -143,10 +141,7 @@ export function parseCopilotUsagePayload(data: any, now = new Date()): CodingAge
     return { supported: true, windows: [], checkedAt, error: 'Empty Copilot usage response' }
   }
 
-  const resetsAt = parseIsoDate(data.quota_reset_date_utc) || parseIsoDate(data.quota_reset_date)
-  const snapshots = data.quota_snapshots && typeof data.quota_snapshots === 'object'
-    ? data.quota_snapshots as Record<string, any>
-    : {}
+  const snapshots = data.quotaSnapshots || {}
 
   const windows: CodingAgentQuotaWindow[] = []
   const priorityKeys: Array<[string, string]> = [
@@ -157,25 +152,17 @@ export function parseCopilotUsagePayload(data: any, now = new Date()): CodingAge
 
   for (const [key, label] of priorityKeys) {
     const snap = snapshots[key]
-    if (!snap || typeof snap !== 'object' || snap.unlimited === true) continue
-    const remainingPct = Number(snap.percent_remaining)
-    const entitlement = Number(snap.entitlement)
-    const remaining = Number(snap.remaining)
-    let usedPercent: number | null = null
-    if (Number.isFinite(remainingPct)) {
-      usedPercent = clampPercent(100 - remainingPct)
-    } else if (Number.isFinite(entitlement) && entitlement > 0 && Number.isFinite(remaining)) {
-      usedPercent = clampPercent(((entitlement - remaining) / entitlement) * 100)
-    }
-    if (usedPercent === null) continue
-    const displayText = Number.isFinite(entitlement) && entitlement > 0 && Number.isFinite(remaining)
-      ? `${Math.max(0, entitlement - remaining)} / ${entitlement}`
-      : undefined
+    if (!snap || snap.isUnlimitedEntitlement) continue
+    const { remainingPercentage, entitlementRequests, usedRequests } = snap
+    if (!Number.isFinite(remainingPercentage)) continue
+    const usedPercent = clampPercent(100 - remainingPercentage)
+    const displayText = Number.isFinite(usedRequests) && entitlementRequests > 0
+      ? `${usedRequests} / ${entitlementRequests}` : undefined
     windows.push({
       id: key,
       label,
       usedPercent,
-      resetsAt,
+      resetsAt: parseIsoDate(snap.resetDate),
       displayText,
     })
   }
@@ -183,7 +170,6 @@ export function parseCopilotUsagePayload(data: any, now = new Date()): CodingAge
   return {
     supported: true,
     windows,
-    plan: formatPlanLabel(data.copilot_plan || data.access_type_sku),
     checkedAt,
   }
 }
@@ -519,7 +505,9 @@ export function parseKimiUsagePayload(data: any, now = new Date()): CodingAgentQ
 }
 
 async function defaultRunClaudeUsage(command: string, env: NodeJS.ProcessEnv): Promise<string> {
-  const { stdout, stderr } = await execFileAsync(command, ['-p', '/usage'], {
+  const execution = commandExecution(command, ['-p', '/usage'])
+  const { stdout, stderr } = await execFileAsync(execution.command, execution.args, {
+    windowsVerbatimArguments: execution.windowsVerbatimArguments,
     env,
     timeout: CLAUDE_USAGE_TIMEOUT_MS,
     maxBuffer: 512 * 1024,
@@ -529,7 +517,9 @@ async function defaultRunClaudeUsage(command: string, env: NodeJS.ProcessEnv): P
 
 async function defaultRunGrokUsage(command: string, env: NodeJS.ProcessEnv): Promise<string> {
   try {
-    const { stdout, stderr } = await execFileAsync(command, ['usage', '--json'], {
+    const execution = commandExecution(command, ['usage', '--json'])
+    const { stdout, stderr } = await execFileAsync(execution.command, execution.args, {
+      windowsVerbatimArguments: execution.windowsVerbatimArguments,
       env,
       timeout: GROK_USAGE_TIMEOUT_MS,
       maxBuffer: 256 * 1024,
@@ -544,10 +534,11 @@ async function fetchJsonWithTimeout(
   url: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
-  options: { method?: 'GET' | 'POST'; body?: string } = {},
+  options: { method?: 'GET' | 'POST'; body?: string; redirect?: RequestRedirect } = {},
 ): Promise<any> {
   const response = await fetchImpl(url, {
     method: options.method || 'GET',
+    redirect: options.redirect,
     headers,
     body: options.body,
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -673,24 +664,16 @@ async function fetchLiveQuota(
   }
 
   if (id === 'copilot') {
-    if (!credential.accessToken) return { supported: true, windows: [], checkedAt }
-    const host = credential.githubHost && credential.githubHost !== 'github.com'
-      ? `https://api.${credential.githubHost}`
-      : 'https://api.github.com'
-    const data = await fetchJsonWithTimeout(
-      `${host}/copilot_internal/user`,
-      { ...COPILOT_HEADERS, Authorization: `token ${credential.accessToken}` },
-      fetchImpl,
-    )
+    const data = await accountRpc(discoveryOptions, 'account.getQuota')
     return parseCopilotUsagePayload(data, now)
   }
 
   if (id === 'claude-code') {
-    if (!discoveryOptions.claudeCommand) {
+    if (!discoveryOptions.command) {
       return { supported: true, windows: [], checkedAt }
     }
     const runner = deps.runClaudeUsage || defaultRunClaudeUsage
-    const output = await runner(discoveryOptions.claudeCommand, discoveryOptions.env || process.env)
+    const output = await runner(discoveryOptions.command, discoveryOptions.env || process.env)
     return parseClaudeUsageOutput(output, now)
   }
 
@@ -713,12 +696,12 @@ async function fetchLiveQuota(
   if (id === 'kimi') {
     const key = credential.apiKey || credential.accessToken
     if (!key) return { supported: false, windows: [], checkedAt }
-    const base = (credential.baseUrl || 'https://api.kimi.com/coding/v1').replace(/\/$/, '')
-    if (!base.includes('/coding')) return { supported: false, windows: [], checkedAt }
+    const base = kimiQuotaBaseUrl(credential.baseUrl)
+    if (!base) return { supported: false, windows: [], checkedAt }
     const data = await fetchJsonWithTimeout(
       `${base}/usages`,
       { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-      fetchImpl,
+      fetchImpl, { redirect: 'error' },
     )
     return parseKimiUsagePayload(data, now)
   }
@@ -734,9 +717,9 @@ async function fetchLiveQuota(
   }
 
   if (id === 'grok') {
-    if (!discoveryOptions.grokCommand) return { supported: false, windows: [], checkedAt }
+    if (!discoveryOptions.command) return { supported: false, windows: [], checkedAt }
     const runner = deps.runGrokUsage || defaultRunGrokUsage
-    const output = await runner(discoveryOptions.grokCommand, discoveryOptions.env || process.env)
+    const output = await runner(discoveryOptions.command, discoveryOptions.env || process.env)
     return parseGrokUsageOutput(output, now)
   }
 
@@ -748,13 +731,26 @@ export function invalidateCodingAgentTelemetryCache(id?: CodingAgentRuntime): vo
   else quotaCache.clear()
 }
 
-export async function getCodingAgentTelemetry(
-  id: CodingAgentRuntime,
-  options: AccountDiscoveryOptions & QuotaFetchDependencies & { refresh?: boolean } = {},
-): Promise<CodingAgentTelemetryEntry> {
+type TelemetryOptions = AccountDiscoveryOptions & QuotaFetchDependencies & { refresh?: boolean }
+
+export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}): Promise<CodingAgentTelemetryEntry> {
+  // Keep identity and quota on the same native CLI connection across a desktop account switch.
+  if (id === 'copilot' && options.command && !options.accountRpc) {
+    return withCopilotAccountRpc(options, read => collectTelemetry(id, { ...options, accountRpc: read }))
+  }
+  return collectTelemetry(id, options)
+}
+
+async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOptions): Promise<CodingAgentTelemetryEntry> {
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
-  const cached = quotaCache.get(id)
+  // Keep at most one digest per runtime; never retain raw credentials in the quota cache.
+  const key = credential.accessToken || credential.apiKey || credential.accountId ||
+    (id === 'claude-code' && credential.account.label?.includes('@') ? credential.account.label : undefined)
+  const identity = key && createHash('sha256')
+    .update(JSON.stringify([credential.account.source, credential.baseUrl, credential.accountId, key, credential.account.label])).digest('hex')
+  const previous = quotaCache.get(id)
+  const cached = identity && previous?.identity === identity ? previous : undefined
 
   if (!credential.account.signedIn) {
     quotaCache.delete(id)
@@ -779,7 +775,7 @@ export async function getCodingAgentTelemetry(
   try {
     const quota = await fetchLiveQuota(id, credential, options, options)
     if (!quota.error) {
-      quotaCache.set(id, { quota, fetchedAt: now.getTime() })
+      if (identity) quotaCache.set(id, { identity, quota, fetchedAt: now.getTime() })
     } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
@@ -839,14 +835,3 @@ export const TELEMETRY_AGENT_IDS: CodingAgentRuntime[] = [
   'qoder',
   'codebuddy',
 ]
-
-export async function getCodingAgentsTelemetry(
-  options: AccountDiscoveryOptions & QuotaFetchDependencies & {
-    ids?: CodingAgentRuntime[]
-    refresh?: boolean
-  } = {},
-): Promise<Record<string, CodingAgentTelemetryEntry>> {
-  const targets = options.ids && options.ids.length ? options.ids : TELEMETRY_AGENT_IDS
-  const entries = await Promise.all(targets.map(id => getCodingAgentTelemetry(id, options)))
-  return Object.fromEntries(entries.map(entry => [entry.id, entry]))
-}

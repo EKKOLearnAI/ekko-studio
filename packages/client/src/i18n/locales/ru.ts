@@ -687,6 +687,7 @@ export default {
     loginModalTitle: "Вход в {name}",
     loginDeviceHint: "Скопируйте одноразовый код и введите его на странице авторизации.",
     loginBrowserHint: "Завершите авторизацию в браузере; Studio определит вход автоматически.",
+    loginSessionEnded: 'Сеанс входа завершён. Попробуйте ещё раз.',
     loginStarting: "Запуск сеанса входа…",
     loginOpenPage: "Открыть страницу входа",
     loginWaiting: "Ожидание авторизации…",

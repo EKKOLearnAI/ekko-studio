@@ -1,8 +1,9 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { commandExecution } from '../../packages/server/src/modules/studio/public/windows-command'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   detectCodingAgentAccount,
   formatPlanLabel,
@@ -104,7 +105,7 @@ describe('coding-agent account discovery', () => {
       home,
       env: {},
       platform: 'linux',
-      claudeCommand: 'claude',
+      command: 'claude',
     })
     expect(account.signedIn).toBe(true)
     expect(account.label).toBe('claude@example.com')
@@ -113,21 +114,74 @@ describe('coding-agent account discovery', () => {
     expect(JSON.stringify(account)).not.toContain('claude-secret')
   })
 
-  it('detects Copilot login from apps.json', async () => {
+  it('uses the Copilot CLI active account and native quota snapshots', async () => {
     const home = await makeTempHome()
-    await mkdir(join(home, '.config', 'github-copilot'), { recursive: true })
-    await writeFile(join(home, '.config', 'github-copilot', 'apps.json'), JSON.stringify({
-      'github.com:Iv1.b507a08c87ecfe98': {
-        user: 'octocat',
-        oauth_token: 'ghu_secret_token',
-      },
-    }))
+    const accountRpc = vi.fn(async (method: string) => method === 'auth.getStatus'
+      ? { isAuthenticated: true, login: 'octocat', host: 'https://github.com' }
+      : { quotaSnapshots: { premium_interactions: { remainingPercentage: 60, usedRequests: 120, entitlementRequests: 300 } } })
+    const result = await getCodingAgentTelemetry('copilot', { home, env: {}, command: 'copilot', accountRpc })
+    expect(result.account).toMatchObject({ signedIn: true, label: 'octocat', canLogin: true })
+    expect(result.quota.windows[0]).toMatchObject({ usedPercent: 40, displayText: '120 / 300' })
+    expect(accountRpc.mock.calls.map(([method]) => method)).toEqual(['auth.getStatus', 'account.getQuota'])
+  })
 
-    const account = await detectCodingAgentAccount('copilot', { home, env: {} })
-    expect(account.signedIn).toBe(true)
-    expect(account.label).toBe('octocat')
-    expect(account.canLogin).toBe(true)
-    expect(JSON.stringify(account)).not.toContain('ghu_secret_token')
+  it('recognizes a CodeBuddy terminal login through ACP without environment keys', async () => {
+    const accountRpc = vi.fn(async () => ({ userInfo: { userId: '42', userNickname: 'Buddy' } }))
+    const account = await detectCodingAgentAccount('codebuddy', { env: {}, accountRpc })
+    expect(account).toMatchObject({ signedIn: true, label: 'Buddy', loginMode: 'terminal' })
+    expect(accountRpc).toHaveBeenCalledWith('_codebuddy.ai/getUserInfo')
+  })
+
+  it('uses the selected Kimi provider and its regional OAuth slot in the configured home', async () => {
+    const home = await makeTempHome()
+    const root = join(home, 'kimi-data')
+    await mkdir(join(root, 'credentials'), { recursive: true })
+    await writeFile(join(root, 'credentials', 'kimi-code-env-0123456789abcdef.json'), JSON.stringify({ access_token: 'fixture' }))
+    const config = `
+[providers.unrelated]
+api_key = "another-fixture"
+base_url = "https://example.invalid/v1"
+[providers."managed:kimi-code"]
+base_url = "https://api.kimi.ai/coding/v1"
+[providers."managed:kimi-code".oauth]
+storage = "file"
+key = "oauth/kimi-code-env-0123456789abcdef"
+[models.kimi]
+provider = "managed:kimi-code"
+[models.other]
+provider = "unrelated"
+`
+    const fetchImpl = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json({ usages: [] }))
+    const options = { home, env: { KIMI_CODE_HOME: root }, fetchImpl, refresh: true }
+    const configFile = join(root, 'config.toml')
+    await writeFile(configFile, 'default_model = "kimi"\n' + config)
+    const active = await getCodingAgentTelemetry('kimi', options)
+    expect(active.account.signedIn).toBe(true)
+    expect(fetchImpl).toHaveBeenCalledWith('https://api.kimi.ai/coding/v1/usages', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer fixture' }), redirect: 'error',
+    }))
+    await writeFile(configFile, 'default_model = "other"\n' + config)
+    expect((await getCodingAgentTelemetry('kimi', options)).quota.supported).toBe(false)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('pairs a Kimi API key with the selected provider at the default CLI home', async () => {
+    const home = await makeTempHome()
+    const root = join(home, '.kimi-code')
+    await mkdir(root)
+    await writeFile(join(root, 'config.toml'), `default_model = "active"
+[providers.first]
+api_key = "first"
+[providers.second]
+base_url = "https://api.kimi.com/coding/v1"
+api_key = "second"
+[models.active]
+provider = "second"
+`)
+    const fetchImpl = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json({ usages: [] }))
+    const result = await getCodingAgentTelemetry('kimi', { home, env: {}, fetchImpl })
+    expect(result.account.signedIn).toBe(true)
+    expect(fetchImpl.mock.calls[0]?.[1]?.headers).toMatchObject({ Authorization: 'Bearer second' })
   })
 
   it('detects Antigravity login from go-keyring base64 macOS keychain entry', async () => {
@@ -167,7 +221,7 @@ describe('coding-agent account discovery', () => {
       },
     }))
 
-    const account = await detectCodingAgentAccount('grok', { home, env: {}, grokCommand: 'grok' })
+    const account = await detectCodingAgentAccount('grok', { home, env: {}, command: 'grok' })
     expect(account.signedIn).toBe(true)
     expect(account.label).toBe('dev@x.ai')
     expect(account.canLogin).toBe(true)
@@ -180,7 +234,7 @@ describe('coding-agent account discovery', () => {
     const account = await detectCodingAgentAccount('cursor', {
       home,
       env: {},
-      cursorCommand: 'agent',
+      command: 'agent',
       execJson: async () => ({ userEmail: 'cursor@dev.io', subscriptionTier: 'pro_plus' }),
     })
     expect(account.signedIn).toBe(true)
@@ -213,7 +267,7 @@ describe('coding-agent account discovery', () => {
     const qoderSignedIn = await detectCodingAgentAccount('qoder', {
       home,
       env: {},
-      qoderCommand: 'qoder',
+      command: 'qoder',
       execJson: async () => ({ logged_in: true, email: 'qoder@dev.io', plan: 'pro' }),
     })
     expect(qoderSignedIn.signedIn).toBe(true)
@@ -226,7 +280,7 @@ describe('coding-agent account discovery', () => {
     expect(codebuddyUnsigned.canLogin).toBe(true)
     expect(codebuddyUnsigned.loginMode).toBe('terminal')
 
-    const kimiUnsigned = await detectCodingAgentAccount('kimi', { home, env: {}, kimiCommand: 'kimi' })
+    const kimiUnsigned = await detectCodingAgentAccount('kimi', { home, env: {}, command: 'kimi' })
     expect(kimiUnsigned.canLogin).toBe(true)
     expect(kimiUnsigned.loginMode).toBe('device')
 
@@ -328,13 +382,10 @@ describe('coding-agent quota parsers and cache fallback', () => {
 
   it('parses Copilot, Kimi, ZCode, OpenCode Go, and Grok quota payloads', () => {
     const copilot = parseCopilotUsagePayload({
-      copilot_plan: 'individual_pro',
-      quota_reset_date_utc: '2026-12-01T00:00:00Z',
-      quota_snapshots: {
-        premium_interactions: { percent_remaining: 60, entitlement: 300, remaining: 180 },
+      quotaSnapshots: {
+        premium_interactions: { remainingPercentage: 60, entitlementRequests: 300, usedRequests: 120, resetDate: '2026-12-01T00:00:00Z' },
       },
     })
-    expect(copilot.plan).toBe('Pro+')
     expect(copilot.windows[0]).toMatchObject({
       id: 'premium_interactions',
       label: 'Premium',
@@ -429,6 +480,29 @@ describe('coding-agent quota parsers and cache fallback', () => {
     expect(entry.quota.windows[0]).toMatchObject({ usedPercent: 20 })
   })
 
+  it('refetches after a native account switch and never falls back to the previous account', async () => {
+    const home = await makeTempHome()
+    await mkdir(join(home, '.codex'))
+    const select = async (email: string) => {
+      const token = makeJwt({ email })
+      await writeFile(join(home, '.codex', 'auth.json'), JSON.stringify({ tokens: { access_token: token } }))
+    }
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ rate_limit: { primary_window: { used_percent: 18 } } }))
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ rate_limit: { primary_window: { used_percent: 92 } } }))
+    const options = { home, env: {}, fetchImpl }
+    await select('A')
+    await getCodingAgentTelemetry('codex', options)
+    await select('B')
+    const failed = await getCodingAgentTelemetry('codex', options)
+    expect(failed.quota).toMatchObject({ windows: [], error: 'HTTP 503' })
+    expect(failed.quota.asOf).toBeUndefined()
+    expect((await getCodingAgentTelemetry('codex', options)).quota.windows[0].usedPercent).toBe(92)
+    expect((await getCodingAgentTelemetry('codex', options)).quota.windows[0].usedPercent).toBe(92)
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
   it('preserves cached windows with asOf when live refresh fails', async () => {
     const home = await makeTempHome()
     await mkdir(join(home, '.codex'), { recursive: true })
@@ -509,19 +583,35 @@ describe('coding-agent interactive login flows', () => {
     expect(saved.tokens.account_id).toBe('acct_999')
   })
 
-  it('supports canceling an active Copilot device login session', async () => {
-    const home = await makeTempHome()
-    const fetchImpl = (async (input: string | URL) => {
-      const url = String(input)
-      if (url.includes('/device/code')) {
-        return new Response(JSON.stringify({ device_code: 'dc_1', user_code: 'GH-1234', verification_uri: 'https://github.com/login/device', interval: 60 }), { status: 200 })
-      }
-      return new Response(JSON.stringify({ error: 'authorization_pending' }), { status: 200 })
-    }) as typeof fetch
+  it('launches npm shims through the Windows command processor and native binaries directly', () => {
+    const shim = commandExecution('C:\\Program Files\\copilot.cmd', ['login', '--device-code'], 'win32')
+    expect(shim.command).toBe(process.env.comspec || 'cmd.exe')
+    expect(shim.windowsVerbatimArguments).toBe(true)
+    expect(shim.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
+    expect(commandExecution('/usr/local/bin/copilot', ['login'], 'darwin')).toEqual({
+      command: '/usr/local/bin/copilot', args: ['login'],
+    })
+  })
 
-    const started = await startCodingAgentLogin('copilot', { home, env: {}, fetchImpl, pollFloorMs: 5000 })
-    expect(started.code).toBe('GH-1234')
-    expect(cancelCodingAgentLogin(started.id)).toEqual({ canceled: true })
+  it('starts and cancels the native Copilot device-code command', async () => {
+    const home = await makeTempHome()
+    const windows = process.platform === 'win32'
+    const command = join(home, windows ? 'copilot.cmd' : 'copilot')
+    const fixture = join(home, 'copilot.cjs')
+    await writeFile(fixture, `if (process.argv.slice(2).join(' ') !== 'login --device-code') process.exit(2)
+console.log('Enter one-time code: GH12-3456 at https://github.com/login/device')
+setInterval(() => {}, 10_000)
+`)
+    await writeFile(command, windows
+      ? `@echo off\r\n"${process.execPath}" "${fixture}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`)
+    await chmod(command, 0o700)
+    const started = await startCodingAgentLogin('copilot', { home, command, env: {} })
+    try {
+      expect(started).toMatchObject({ state: 'waiting', mode: 'device', code: 'GH12-3456', url: 'https://github.com/login/device' })
+    } finally {
+      expect(cancelCodingAgentLogin(started.id)).toEqual({ canceled: true })
+    }
     expect(getCodingAgentLoginSession(started.id)).toBeNull()
   })
 })

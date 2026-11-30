@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const fixture = vi.hoisted(() => ({ active: true, access: true, internal: true, sessionId: undefined as string | undefined, handled: vi.fn(), touched: vi.fn() }))
+const fixture = vi.hoisted(() => ({ role: 'user', active: true, access: true, internal: true, sessionId: undefined as string | undefined, handled: vi.fn(), touched: vi.fn() }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/token-auth', () => ({ getToken: async () => 'fixture-jwt-secret' }))
 vi.mock('../../packages/server/src/modules/studio/services/session-shares/http-access', () => ({ handleSessionShareHttp: async () => false }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: { recognizes: () => false } }))
 vi.mock('../../packages/server/src/modules/studio/repositories/users-store', () => ({
-  findUserById: () => ({ id: 1, username: 'fixture', role: 'user', status: fixture.active ? 'active' : 'disabled' }),
+  findUserById: () => ({ id: 1, username: 'fixture', role: fixture.role, status: fixture.active ? 'active' : 'disabled' }),
+  touchUserLogin: vi.fn(),
   listUserProfiles: () => [{ profile_name: 'work' }], userCanAccessProfile: () => fixture.access,
 }))
 vi.mock('../../packages/server/src/modules/studio/public/provider-account', () => ({
@@ -17,7 +18,7 @@ vi.mock('../../packages/server/src/modules/studio/services/model-api/keys', () =
   touchModelApiKey: fixture.touched,
 }))
 
-import { requireUserJwt, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
+import { issueUserJwt, issueModelRunJwt, requireUserJwt, requireInteractiveSuperAdmin, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
 import { configureModelGatewayAdapters } from '../../packages/server/src/modules/studio/public/model-gateway-adapters'
 import { modelGatewayMiddleware } from '../../packages/server/src/modules/studio/middleware/model-gateway'
 import { LEGACY_PROVIDER_CREDENTIAL } from '../../packages/server/src/modules/studio/contracts/legacy-provider-credential'
@@ -29,11 +30,34 @@ const ctx = (path: string, token: string, header = 'authorization', method = 'PO
 beforeEach(() => {
   vi.clearAllMocks()
   fixture.active = fixture.access = fixture.internal = true
+  fixture.role = 'user'
   fixture.sessionId = undefined
   configureModelGatewayAdapters({
     authenticate: token => token === 'hwui_run' ? { userId: 1, profile: 'work', model: 'model', provider: 'deepseek' } : null,
     handle: fixture.handled, register: () => { throw new Error('not used') },
   })
+})
+
+it('allows only an interactive super-admin login to manage agent accounts', async () => {
+  const user = { id: 1, username: 'fixture', role: 'super_admin' as const }
+  fixture.role = user.role
+  const next = vi.fn()
+  const path = '/api/coding-agents/copilot/login'
+  for (const [token, permitted] of [
+    [await issueUserJwt(user), true],
+    [await issueModelRunJwt(user), false],
+  ] as const) {
+    next.mockClear()
+    const request = ctx(path, token)
+    await requireUserJwt(request, () => requireInteractiveSuperAdmin(request, next))
+    expect(next).toHaveBeenCalledTimes(permitted ? 1 : 0)
+    if (!permitted) expect(request.status).toBe(403)
+  }
+  const runBound = ctx(path, '')
+  runBound.state.user = user
+  await requireInteractiveSuperAdmin(runBound, next)
+  expect(runBound.status).toBe(403)
+  expect(next).not.toHaveBeenCalled()
 })
 
 it('never authenticates the non-secret legacy readiness marker', async () => {

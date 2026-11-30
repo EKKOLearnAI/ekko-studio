@@ -705,13 +705,18 @@ const terminalLoginVisible = ref(false)
 const quotaModalAgent = ref<CodingAgentCard | null>(null)
 const refreshingQuotaAgent = ref<CodingAgentId | null>(null)
 
+let telemetryRequest = 0
+const appliedTelemetryRequest = new Map<string, number>()
+
 async function refreshTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+  const request = ++telemetryRequest
   try {
     const result = await fetchCodingAgentsTelemetry(options)
-    if (!result?.agents) return
-    telemetryMap.value = options.agent
-      ? { ...telemetryMap.value, ...result.agents }
-      : result.agents
+    for (const [id, entry] of Object.entries(result.agents)) {
+      if (request < (appliedTelemetryRequest.get(id) || 0)) continue
+      appliedTelemetryRequest.set(id, request)
+      telemetryMap.value[id] = entry
+    }
   } catch { /* unavailable to non-admin or older server */ }
 }
 

@@ -764,6 +764,7 @@ export default {
     loginModalTitle: "تسجيل الدخول إلى {name}",
     loginDeviceHint: "انسخ الرمز لمرة واحدة وأدخله في صفحة التفويض.",
     loginBrowserHint: "أكمل التفويض في المتصفح وسيكتشف Studio إتمام الدخول تلقائياً.",
+    loginSessionEnded: 'انتهت جلسة تسجيل الدخول. حاول مجددًا.',
     loginStarting: "جارٍ بدء جلسة تسجيل الدخول…",
     loginOpenPage: "فتح صفحة تسجيل الدخول",
     loginWaiting: "بانتظار التفويض…",

@@ -776,6 +776,7 @@ export default {
     loginModalTitle: "{name} にログイン",
     loginDeviceHint: "ワンタイムコードをコピーして認証ページで入力してください。",
     loginBrowserHint: "ブラウザで認証を完了すると自動的にログイン状態が反映されます。",
+    loginSessionEnded: 'ログインセッションが終了しました。もう一度お試しください。',
     loginStarting: "ログインセッションを準備中…",
     loginOpenPage: "認証ページを開く",
     loginWaiting: "認証の完了を待機中…",

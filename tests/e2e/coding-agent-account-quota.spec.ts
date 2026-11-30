@@ -5,6 +5,7 @@ test('renders compact account row with quota modal and completes device login fl
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
 
+  let expiredSession = true
   let copilotSignedIn = false
   let claudeSessionPercent = 34
   let pollCount = 0
@@ -179,6 +180,10 @@ test('renders compact account row with quota modal and completes device login fl
       })
     }
     if (path === '/api/coding-agents/login/login_copilot_1' && request.method() === 'GET') {
+      if (expiredSession) {
+        expiredSession = false
+        return route.fulfill({ status: 404, json: { error: 'Login session not found' } })
+      }
       pollCount++
       if (pollCount >= 1) {
         copilotSignedIn = true
@@ -237,6 +242,8 @@ test('renders compact account row with quota modal and completes device login fl
   const loginModal = page.getByTestId('agent-login-modal')
   await expect(loginModal).toBeVisible()
   await expect(loginModal.getByTestId('agent-login-code')).toContainText('ABCD-1234')
+  await expect(loginModal.getByRole('alert')).toContainText('登录会话已结束')
+  await loginModal.getByRole('button', { name: '重试' }).click()
   await expect(copilotCard).toContainText('octocat', { timeout: 10_000 })
   await expect(copilotCard.getByTestId('agent-quota-btn')).toContainText('84 / 300')
 

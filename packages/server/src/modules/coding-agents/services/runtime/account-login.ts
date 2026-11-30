@@ -1,20 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { commandExecution } from '../../../studio/public/windows-command'
+import { killOwnedProcessTree } from '../../../studio/public/process-tree'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
 import { getCodingAgentGlobalHome } from '../../../studio/public/coding-agent-global-home'
 import type { CodingAgentLoginSession } from '../../contracts/telemetry'
-import { decodeJwtPayload, detectCodingAgentAccount, formatPlanLabel } from './account-discovery'
+import { decodeJwtPayload, detectCodingAgentAccount, formatPlanLabel, type AccountDiscoveryOptions } from './account-discovery'
 import { invalidateCodingAgentTelemetryCache } from './account-quota'
 
 const CODEX_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
 const CODEX_ISSUER = 'https://auth.openai.com'
-const COPILOT_CLIENT_ID = 'Iv1.b507a08c87ecfe98'
-const GITHUB_DEVICE_URL = 'https://github.com/login/device/code'
-const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token'
-const GITHUB_USER_URL = 'https://api.github.com/user'
 const LOGIN_TIMEOUT_MS = 10 * 60_000
 const CLI_URL_WAIT_MS = 6_000
 
@@ -28,14 +26,7 @@ interface ManagedLoginFlow {
 
 const activeFlows = new Map<string, ManagedLoginFlow>()
 
-export interface LoginFlowOptions {
-  home?: string
-  env?: NodeJS.ProcessEnv
-  claudeCommand?: string
-  grokCommand?: string
-  cursorCommand?: string
-  qoderCommand?: string
-  kimiCommand?: string
+export interface LoginFlowOptions extends AccountDiscoveryOptions {
   fetchImpl?: typeof fetch
   pollFloorMs?: number
 }
@@ -235,121 +226,6 @@ async function startCodexDeviceLogin(options: LoginFlowOptions): Promise<CodingA
   return { ...flow.session }
 }
 
-async function startCopilotDeviceLogin(options: LoginFlowOptions): Promise<CodingAgentLoginSession> {
-  const fetchImpl = options.fetchImpl || fetch
-  const home = options.home || getCodingAgentGlobalHome()
-  const env = options.env || process.env
-  const controller = new AbortController()
-
-  const deviceRes = await fetchImpl(GITHUB_DEVICE_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: new URLSearchParams({ client_id: COPILOT_CLIENT_ID, scope: 'read:user' }).toString(),
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (!deviceRes.ok) {
-    throw new Error(`GitHub device login unavailable (${deviceRes.status})`)
-  }
-  const dc = await deviceRes.json() as {
-    device_code?: string
-    user_code?: string
-    verification_uri?: string
-    interval?: number
-  }
-  if (!dc.device_code || !dc.user_code) throw new Error('GitHub returned no device code')
-
-  const serverIntervalMs = dc.interval !== undefined && Number.isFinite(Number(dc.interval))
-    ? Number(dc.interval) * 1000
-    : 5_000
-  let pollIntervalMs = Math.max(options.pollFloorMs ?? 5_000, serverIntervalMs)
-  const flow = registerFlow('copilot', 'device', () => controller.abort())
-  flow.session.url = dc.verification_uri || 'https://github.com/login/device'
-  flow.session.code = dc.user_code
-
-  void (async () => {
-    let misses = 0
-    while (!flow.finished && !controller.signal.aborted) {
-      const ok = await sleep(pollIntervalMs, controller.signal)
-      if (!ok || flow.finished) return
-      try {
-        const tokenRes = await fetchImpl(GITHUB_TOKEN_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body: new URLSearchParams({
-            client_id: COPILOT_CLIENT_ID,
-            device_code: dc.device_code!,
-            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          }).toString(),
-          signal: controller.signal,
-        })
-        if (!tokenRes.ok) {
-          if (++misses >= 5) {
-            finishFlow(flow, { state: 'failed', error: `GitHub token polling failed (${tokenRes.status})` })
-            return
-          }
-          continue
-        }
-        misses = 0
-        const tok = await tokenRes.json() as { access_token?: string; error?: string; error_description?: string }
-        if (tok.error === 'authorization_pending') continue
-        if (tok.error === 'slow_down') {
-          pollIntervalMs += 5_000
-          continue
-        }
-        if (tok.error === 'expired_token') {
-          finishFlow(flow, { state: 'failed', error: 'Device code expired; please try again.' })
-          return
-        }
-        if (tok.error === 'access_denied') {
-          finishFlow(flow, { state: 'failed', error: 'GitHub sign-in was declined.' })
-          return
-        }
-        if (tok.error || !tok.access_token) {
-          finishFlow(flow, { state: 'failed', error: tok.error_description || tok.error || 'GitHub returned no token' })
-          return
-        }
-
-        let username = 'GitHub Copilot'
-        try {
-          const userRes = await fetchImpl(GITHUB_USER_URL, {
-            headers: { Authorization: `token ${tok.access_token}`, Accept: 'application/json', 'User-Agent': 'Ekko-Studio' },
-            signal: AbortSignal.timeout(10_000),
-          })
-          if (userRes.ok) {
-            const userJson = await userRes.json() as { login?: string }
-            if (userJson.login) username = userJson.login
-          }
-        } catch { /* fallback to generic label */ }
-
-        const configBase = env.XDG_CONFIG_HOME?.trim() || join(home, '.config')
-        const appsPath = join(configBase, 'github-copilot', 'apps.json')
-        let existing: Record<string, any> = {}
-        try {
-          existing = JSON.parse(await readFile(appsPath, 'utf8'))
-        } catch { /* start clean */ }
-
-        existing[`github.com:${COPILOT_CLIENT_ID}`] = {
-          user: username,
-          oauth_token: tok.access_token,
-          githubAppId: COPILOT_CLIENT_ID,
-        }
-        await atomicWriteJson(appsPath, existing)
-        invalidateCodingAgentTelemetryCache('copilot')
-        finishFlow(flow, { state: 'done', user: username })
-        return
-      } catch (error) {
-        if (controller.signal.aborted || flow.finished) return
-        if (++misses >= 5) {
-          finishFlow(flow, { state: 'failed', error: error instanceof Error ? error.message : String(error) })
-          return
-        }
-      }
-    }
-  })()
-
-  return { ...flow.session }
-}
-
 interface CliLoginSpec {
   agentId: CodingAgentRuntime
   mode: CodingAgentLoginSession['mode']
@@ -382,7 +258,9 @@ async function startManagedCliLogin(
 
   let child: ChildProcessWithoutNullStreams | null = null
   const cleanup = () => {
-    try { child?.kill('SIGTERM') } catch { /* already exited */ }
+    if (child && child.exitCode === null && child.signalCode === null) {
+      killOwnedProcessTree(child.pid, () => { child?.kill('SIGTERM') })
+    }
     void rm(tempDir, { recursive: true, force: true }).catch(() => {})
   }
 
@@ -400,7 +278,11 @@ async function startManagedCliLogin(
   )
   if (spec.pasteCallback) flow.session.pasteCallback = true
 
-  child = spawn(spec.command, spec.args, {
+  const execution = commandExecution(spec.command, spec.args)
+  child = spawn(execution.command, execution.args, {
+    cwd: tempDir,
+    windowsHide: true,
+    windowsVerbatimArguments: execution.windowsVerbatimArguments,
     env: {
       ...env,
       ...spec.extraEnv,
@@ -472,15 +354,11 @@ async function startManagedCliLogin(
     if (flow.finished) return
     if (code === 0) {
       invalidateCodingAgentTelemetryCache(spec.agentId)
-      const detected = await detectCodingAgentAccount(spec.agentId, {
-        home,
-        env,
-        claudeCommand: options.claudeCommand,
-        cursorCommand: options.cursorCommand,
-        grokCommand: options.grokCommand,
-        qoderCommand: options.qoderCommand,
-        kimiCommand: options.kimiCommand,
-      }).catch(() => null)
+      const detected = await detectCodingAgentAccount(spec.agentId, { ...options, env, home }).catch(() => null)
+      if ((spec.agentId === 'copilot' || spec.agentId === 'kimi') && !detected?.signedIn) {
+        finishFlow(flow, { state: 'failed', error: 'Sign-in finished without an active CLI account.' })
+        return
+      }
       finishFlow(flow, {
         state: 'done',
         user: detected?.label || spec.defaultLabel,
@@ -507,10 +385,17 @@ export async function startCodingAgentLogin(
   switch (agentId) {
     case 'codex':
       return startCodexDeviceLogin(options)
-    case 'copilot':
-      return startCopilotDeviceLogin(options)
+    case 'copilot': {
+      if (!options.command) throw new Error('GitHub Copilot CLI is not installed')
+      return startManagedCliLogin({
+        agentId, mode: 'device', command: options.command, args: ['login', '--device-code'],
+        urlRegex: /https:\/\/github\.com\/login\/device\b/i,
+        codeRegex: /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/,
+        defaultLabel: 'GitHub Copilot',
+      }, options)
+    }
     case 'claude-code': {
-      const command = options.claudeCommand?.trim()
+      const command = options.command?.trim()
       if (!command) throw new Error('Claude Code CLI is not installed')
       return startManagedCliLogin({
         agentId: 'claude-code',
@@ -523,7 +408,7 @@ export async function startCodingAgentLogin(
       }, options)
     }
     case 'grok': {
-      const command = options.grokCommand?.trim()
+      const command = options.command?.trim()
       if (!command) throw new Error('Grok CLI is not installed')
       return startManagedCliLogin({
         agentId: 'grok',
@@ -536,7 +421,7 @@ export async function startCodingAgentLogin(
       }, options)
     }
     case 'cursor': {
-      const command = options.cursorCommand?.trim()
+      const command = options.command?.trim()
       if (!command) throw new Error('Cursor CLI is not installed')
       return startManagedCliLogin({
         agentId: 'cursor',
@@ -549,7 +434,7 @@ export async function startCodingAgentLogin(
       }, options)
     }
     case 'qoder': {
-      const command = options.qoderCommand?.trim()
+      const command = options.command?.trim()
       if (!command) throw new Error('Qoder CLI is not installed')
       return startManagedCliLogin({
         agentId: 'qoder',
@@ -561,7 +446,7 @@ export async function startCodingAgentLogin(
       }, options)
     }
     case 'kimi': {
-      const command = options.kimiCommand?.trim()
+      const command = options.command?.trim()
       if (!command) throw new Error('Kimi Code CLI is not installed')
       return startManagedCliLogin({
         agentId: 'kimi',

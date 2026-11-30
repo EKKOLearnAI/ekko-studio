@@ -140,8 +140,15 @@ function schedulePoll(sessionId: string) {
         return
       }
       schedulePoll(sessionId)
-    } catch {
-      if (alive && phase.value === 'waiting') schedulePoll(sessionId)
+    } catch (error) {
+      if (!alive || phase.value !== 'waiting' || session.value?.id !== sessionId) return
+      const status = (error as { status?: number })?.status
+      if (status === 404 || status === 410) {
+        phase.value = 'failed'
+        errorMessage.value = t('agentManager.loginSessionEnded')
+        return
+      }
+      schedulePoll(sessionId)
     }
   }, 1500)
 }

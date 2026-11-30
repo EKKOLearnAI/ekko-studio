@@ -764,6 +764,7 @@ export default {
     loginModalTitle: "Sign in to {name}",
     loginDeviceHint: "Copy the one-time code and enter it on the authorization page.",
     loginBrowserHint: "Complete authorization in your browser; Studio detects completion automatically.",
+    loginSessionEnded: 'This login session has ended. Start a new one to continue.',
     loginStarting: "Starting sign-in session…",
     loginOpenPage: "Open sign-in page",
     loginWaiting: "Waiting for authorization…",

@@ -1,6 +1,6 @@
 import type { Context } from 'koa'
 import type { CodingAgentRuntime } from '../../studio/contracts/agents/runtime'
-import { getCodingAgentDefinition, getCodingAgentStatus } from '../services'
+import { codingAgentAccountEnvironment, getCodingAgentDefinition, resolveCodingAgentAccountOptions } from '../services'
 import {
   cancelCodingAgentLogin,
   getCodingAgentLoginSession,
@@ -8,7 +8,7 @@ import {
   submitCodingAgentLoginInput,
 } from '../services/runtime/account-login'
 import {
-  getCodingAgentsTelemetry,
+  getCodingAgentTelemetry,
   TELEMETRY_AGENT_IDS,
 } from '../services/runtime/account-quota'
 
@@ -18,40 +18,18 @@ function resolveValidRuntime(id: string): CodingAgentRuntime {
   return def.id
 }
 
-async function resolveAgentCommand(id: CodingAgentRuntime): Promise<string | undefined> {
-  const def = getCodingAgentDefinition(id)
-  if (!def) return undefined
-  try {
-    const status = await getCodingAgentStatus(def)
-    if (status.installed && status.path) return status.path
-    if (status.installed) return def.command
-  } catch { /* CLI unavailable */ }
-  return undefined
-}
-
 export async function telemetry(ctx: Context) {
   try {
     const refresh = ctx.query.refresh === 'true'
     const singleAgent = typeof ctx.query.agent === 'string' && ctx.query.agent.trim()
       ? [resolveValidRuntime(ctx.query.agent.trim())]
       : TELEMETRY_AGENT_IDS
-    const [claudeCommand, cursorCommand, grokCommand, qoderCommand, kimiCommand] = await Promise.all([
-      singleAgent.includes('claude-code') ? resolveAgentCommand('claude-code') : Promise.resolve(undefined),
-      singleAgent.includes('cursor') ? resolveAgentCommand('cursor') : Promise.resolve(undefined),
-      singleAgent.includes('grok') ? resolveAgentCommand('grok') : Promise.resolve(undefined),
-      singleAgent.includes('qoder') ? resolveAgentCommand('qoder') : Promise.resolve(undefined),
-      singleAgent.includes('kimi') ? resolveAgentCommand('kimi') : Promise.resolve(undefined),
-    ])
-    const agents = await getCodingAgentsTelemetry({
-      ids: singleAgent,
-      refresh,
-      claudeCommand,
-      cursorCommand,
-      grokCommand,
-      qoderCommand,
-      kimiCommand,
-    })
-    ctx.body = { agents }
+    const env = await codingAgentAccountEnvironment()
+    const entries = await Promise.all(singleAgent.map(async id => {
+      const options = await resolveCodingAgentAccountOptions(id, env)
+      return getCodingAgentTelemetry(id, { ...options, refresh })
+    }))
+    ctx.body = { agents: Object.fromEntries(entries.map(entry => [entry.id, entry])) }
   } catch (err: any) {
     ctx.status = err.status || 500
     ctx.body = { error: err.message || 'Failed to inspect coding agent accounts and quotas' }
@@ -61,20 +39,8 @@ export async function telemetry(ctx: Context) {
 export async function startLogin(ctx: Context) {
   try {
     const id = resolveValidRuntime(ctx.params.id)
-    const [claudeCommand, cursorCommand, grokCommand, qoderCommand, kimiCommand] = await Promise.all([
-      id === 'claude-code' ? resolveAgentCommand('claude-code') : Promise.resolve(undefined),
-      id === 'cursor' ? resolveAgentCommand('cursor') : Promise.resolve(undefined),
-      id === 'grok' ? resolveAgentCommand('grok') : Promise.resolve(undefined),
-      id === 'qoder' ? resolveAgentCommand('qoder') : Promise.resolve(undefined),
-      id === 'kimi' ? resolveAgentCommand('kimi') : Promise.resolve(undefined),
-    ])
-    ctx.body = await startCodingAgentLogin(id, {
-      claudeCommand,
-      cursorCommand,
-      grokCommand,
-      qoderCommand,
-      kimiCommand,
-    })
+    const options = await resolveCodingAgentAccountOptions(id, await codingAgentAccountEnvironment())
+    ctx.body = await startCodingAgentLogin(id, options)
   } catch (err: any) {
     ctx.status = err.status || 500
     ctx.body = { error: err.message || 'Failed to start agent login' }

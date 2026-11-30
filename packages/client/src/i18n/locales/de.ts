@@ -776,6 +776,7 @@ export default {
     loginModalTitle: "Bei {name} anmelden",
     loginDeviceHint: "Kopieren Sie den Einmalcode und geben Sie ihn auf der Autorisierungsseite ein.",
     loginBrowserHint: "Schließen Sie die Anmeldung im Browser ab; Studio erkennt den Abschluss automatisch.",
+    loginSessionEnded: 'Die Anmeldesitzung ist beendet. Bitte erneut versuchen.',
     loginStarting: "Anmeldesitzung wird gestartet…",
     loginOpenPage: "Anmeldeseite öffnen",
     loginWaiting: "Warten auf Autorisierung…",

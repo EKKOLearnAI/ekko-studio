@@ -63,16 +63,16 @@ export const telemetry = (ctx: Context) => respond(ctx, () => {
   return pluginAgentTelemetry(ctx.params.id, identity(ctx), ctx.query.refresh === 'true')
 })
 export const startLogin = (ctx: Context) => respond(ctx, () => {
-  return pluginAgentStartLogin(ctx.params.id, managementIdentity(ctx))
+  return pluginAgentStartLogin(ctx.params.id, identity(ctx))
 })
 export const pollLogin = (ctx: Context) => respond(ctx, () => {
-  return pluginAgentPollLogin(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''))
+  return pluginAgentPollLogin(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''))
 })
 export const submitLoginInput = (ctx: Context) => respond(ctx, () => {
   const value = String((ctx.request.body as { value?: unknown } | undefined)?.value || '').trim()
   if (!value) throw new PluginError('Input value is required', 'AGENT_LOGIN_INPUT', 400)
-  return pluginAgentSubmitLoginInput(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''), value)
+  return pluginAgentSubmitLoginInput(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''), value)
 })
 export const cancelLogin = (ctx: Context) => respond(ctx, () => {
-  return pluginAgentCancelLogin(ctx.params.id, managementIdentity(ctx), String(ctx.params.sessionId || ''))
+  return pluginAgentCancelLogin(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''))
 })

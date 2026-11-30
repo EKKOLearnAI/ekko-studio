@@ -764,6 +764,7 @@ export default {
     loginModalTitle: "登入 {name}",
     loginDeviceHint: "複製一次性驗證碼並在瀏覽器授權頁面中完成驗證。",
     loginBrowserHint: "在瀏覽器中完成授權，返回後自動偵測登入狀態。",
+    loginSessionEnded: '登入工作階段已結束，請重試。',
     loginStarting: "正在準備登入工作階段…",
     loginOpenPage: "開啟授權頁",
     loginWaiting: "等待授權完成…",

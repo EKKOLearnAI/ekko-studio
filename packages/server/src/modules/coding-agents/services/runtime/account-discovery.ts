@@ -3,6 +3,9 @@ import { createDecipheriv, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
+import { parse as parseToml } from 'smol-toml'
+import { commandExecution } from '../../../studio/public/windows-command'
+import { accountRpc, type AccountCliOptions } from './account-cli'
 import { promisify } from 'node:util'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
 import { getCodingAgentGlobalHome } from '../../../studio/public/coding-agent-global-home'
@@ -17,19 +20,11 @@ export interface DetectedCodingAgentCredential {
   accountId?: string
   apiKey?: string
   baseUrl?: string
-  githubHost?: string
 }
 
-export interface AccountDiscoveryOptions {
-  home?: string
-  env?: NodeJS.ProcessEnv
+export interface AccountDiscoveryOptions extends AccountCliOptions {
   platform?: NodeJS.Platform
   username?: string
-  claudeCommand?: string
-  cursorCommand?: string
-  grokCommand?: string
-  qoderCommand?: string
-  kimiCommand?: string
   readKeychain?: (service: string, account?: string) => Promise<string | null>
   execJson?: (command: string, args: string[], env: NodeJS.ProcessEnv) => Promise<unknown | null>
   execText?: (command: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string | null>
@@ -129,7 +124,9 @@ async function defaultReadMacKeychain(service: string, account?: string): Promis
 
 async function defaultExecText(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(command, args, {
+    const execution = commandExecution(command, args)
+    const { stdout } = await execFileAsync(execution.command, execution.args, {
+      windowsVerbatimArguments: execution.windowsVerbatimArguments,
       env,
       timeout: 5000,
       maxBuffer: 256 * 1024,
@@ -287,7 +284,7 @@ async function detectClaudeCode(
   const baseAccount: CodingAgentAccountStatus = {
     supported: true,
     signedIn: false,
-    canLogin: Boolean(options.claudeCommand),
+    canLogin: Boolean(options.command),
     loginMode: 'cli',
     checkedAt: nowIso(),
   }
@@ -338,9 +335,9 @@ async function detectClaudeCode(
     }
   }
 
-  if (options.claudeCommand) {
+  if (options.command) {
     const execJson = options.execJson || defaultExecJson
-    const status = await execJson(options.claudeCommand, ['auth', 'status', '--json'], env) as Record<string, any> | null
+    const status = await execJson(options.command, ['auth', 'status', '--json'], env) as Record<string, any> | null
     if (status && (status.loggedIn === true || status.authenticated === true)) {
       return {
         account: {
@@ -357,60 +354,17 @@ async function detectClaudeCode(
   return { account: baseAccount }
 }
 
-async function detectCopilot(home: string, env: NodeJS.ProcessEnv): Promise<DetectedCodingAgentCredential> {
-  const baseAccount: CodingAgentAccountStatus = {
-    supported: true,
-    signedIn: false,
-    canLogin: true,
-    loginMode: 'device',
-    checkedAt: nowIso(),
+async function detectCopilot(options: AccountDiscoveryOptions): Promise<DetectedCodingAgentCredential> {
+  const auth = await accountRpc(options, 'auth.getStatus').catch(() => null)
+  const signedIn = auth?.isAuthenticated === true
+  const login = typeof auth?.login === 'string' ? auth.login.trim() : ''
+  return {
+    account: {
+      supported: true, signedIn, canLogin: Boolean(options.command), loginMode: 'device', checkedAt: nowIso(),
+      ...(signedIn && { label: login || 'GitHub Copilot', plan: formatPlanLabel(auth.copilotPlan), source: 'copilot-cli' }),
+    },
+    accountId: signedIn && login ? JSON.stringify([auth.host || 'github.com', login]) : undefined,
   }
-
-  const configDirs = [
-    env.XDG_CONFIG_HOME?.trim() ? join(env.XDG_CONFIG_HOME.trim(), 'github-copilot') : '',
-    join(home, '.config', 'github-copilot'),
-    env.LOCALAPPDATA?.trim() ? join(env.LOCALAPPDATA.trim(), 'github-copilot') : '',
-  ].filter(Boolean)
-
-  for (const dir of configDirs) {
-    for (const filename of ['apps.json', 'hosts.json']) {
-      const data = await readJsonFile(join(dir, filename))
-      if (!data) continue
-      for (const [key, entry] of Object.entries(data)) {
-        if (!entry || typeof entry !== 'object') continue
-        const token = typeof (entry as any).oauth_token === 'string' ? (entry as any).oauth_token.trim() : ''
-        if (!token) continue
-        const user = typeof (entry as any).user === 'string' ? (entry as any).user.trim() : ''
-        const host = key.split(':')[0] || 'github.com'
-        return {
-          account: {
-            ...baseAccount,
-            signedIn: true,
-            label: user || 'GitHub Copilot',
-            source: `copilot-${filename}`,
-          },
-          accessToken: token,
-          githubHost: host,
-        }
-      }
-    }
-  }
-
-  const envToken = env.COPILOT_GITHUB_TOKEN?.trim() || ''
-  if (envToken) {
-    return {
-      account: {
-        ...baseAccount,
-        signedIn: true,
-        label: 'GitHub Token',
-        source: 'copilot-env',
-      },
-      accessToken: envToken,
-      githubHost: 'github.com',
-    }
-  }
-
-  return { account: baseAccount }
 }
 
 async function detectAntigravity(
@@ -502,7 +456,7 @@ async function detectGrok(
   const baseAccount: CodingAgentAccountStatus = {
     supported: true,
     signedIn: false,
-    canLogin: Boolean(options.grokCommand),
+    canLogin: Boolean(options.command),
     loginMode: 'device',
     checkedAt: nowIso(),
   }
@@ -553,14 +507,14 @@ async function detectCursor(
   const baseAccount: CodingAgentAccountStatus = {
     supported: true,
     signedIn: false,
-    canLogin: Boolean(options.cursorCommand),
+    canLogin: Boolean(options.command),
     loginMode: 'cli',
     checkedAt: nowIso(),
   }
 
-  if (options.cursorCommand) {
+  if (options.command) {
     const execJson = options.execJson || defaultExecJson
-    const about = await execJson(options.cursorCommand, ['about', '--format', 'json'], env) as Record<string, any> | null
+    const about = await execJson(options.command, ['about', '--format', 'json'], env) as Record<string, any> | null
     const email = typeof about?.userEmail === 'string' ? about.userEmail.trim() : ''
     const tier = typeof about?.subscriptionTier === 'string' ? about.subscriptionTier.trim() : ''
     if (email) {
@@ -691,51 +645,53 @@ async function detectZcode(
   }
 }
 
-async function detectKimi(home: string, options: AccountDiscoveryOptions): Promise<DetectedCodingAgentCredential> {
-  const baseAccount: CodingAgentAccountStatus = {
-    supported: true,
-    signedIn: false,
-    canLogin: true,
-    loginMode: options.kimiCommand ? 'device' : 'terminal',
-    checkedAt: nowIso(),
-  }
+export function kimiQuotaBaseUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const base = value.trim().replace(/\/+$/, '')
+  return ['https://api.kimi.com/coding/v1', 'https://api.kimi.ai/coding/v1'].includes(base) ? base : undefined
+}
 
-  const creds = await readJsonFile(join(home, '.kimi', 'credentials.json'))
-  if (creds) {
-    const token = typeof creds.access_token === 'string' ? creds.access_token.trim() : ''
-    const email = typeof creds.email === 'string' ? creds.email.trim() : typeof creds.user === 'string' ? creds.user.trim() : ''
-    if (token || email) {
-      return {
-        account: {
-          ...baseAccount,
-          signedIn: true,
-          label: email || 'Kimi Code',
-          source: 'kimi-credentials',
-        },
-        accessToken: token || undefined,
-      }
+async function detectKimi(home: string, env: NodeJS.ProcessEnv, options: AccountDiscoveryOptions): Promise<DetectedCodingAgentCredential> {
+  const account: CodingAgentAccountStatus = {
+    supported: true, signedIn: false, canLogin: true,
+    loginMode: options.command ? 'device' : 'terminal', checkedAt: nowIso(),
+  }
+  if (env.KIMI_MODEL_BASE_URL && env.KIMI_MODEL_API_KEY?.trim()) {
+    const baseUrl = kimiQuotaBaseUrl(env.KIMI_MODEL_BASE_URL)
+    return {
+      account: { ...account, signedIn: true, label: 'API Key', source: 'kimi-env' },
+      apiKey: baseUrl ? env.KIMI_MODEL_API_KEY.trim() : undefined, baseUrl,
     }
   }
+  const root = env.KIMI_CODE_HOME?.trim() || join(home, '.kimi-code')
+  const content = await readTextFile(join(root, 'config.toml'))
+  let config: Record<string, any>
+  try { config = parseToml(content || '') } catch { return { account } }
 
-  const toml = await readTextFile(join(home, '.kimi', 'config.toml'))
-  if (toml) {
-    const keyMatch = /api_key\s*=\s*["']([^"']+)["']/.exec(toml)
-    const baseMatch = /base_url\s*=\s*["']([^"']+)["']/.exec(toml)
-    if (keyMatch?.[1]) {
-      return {
-        account: {
-          ...baseAccount,
-          signedIn: true,
-          label: 'Kimi API Key',
-          source: 'kimi-config',
-        },
-        apiKey: keyMatch[1].trim(),
-        baseUrl: baseMatch?.[1]?.trim(),
-      }
+  const providers = config.providers || {}
+  const selectedModel = config.models?.[config.default_model]
+  const selected = selectedModel?.provider || config.default_provider || 'managed:kimi-code'
+  const provider = Object.hasOwn(providers, selected) ? providers[selected] : undefined
+  if (!provider) return { account }
+  const managed = selected === 'managed:kimi-code'
+  const baseUrl = kimiQuotaBaseUrl(managed ? env.KIMI_CODE_BASE_URL || provider.base_url : provider.base_url)
+  if (managed && provider.oauth?.storage === 'file') {
+    const slot = /^oauth\/(kimi-code(?:-env-[a-f0-9]{16})?)$/.exec(String(provider.oauth.key || ''))?.[1]
+    if (!slot) return { account }
+    const credentials = await readJsonFile(join(root, 'credentials', `${slot}.json`))
+    const token = credentials?.access_token
+    if (typeof token !== 'string' || !token.trim()) return { account }
+    return {
+      account: { ...account, signedIn: true, label: 'Kimi Code', source: 'kimi-oauth' },
+      accessToken: baseUrl ? token : undefined, baseUrl,
     }
   }
-
-  return { account: baseAccount }
+  const key = provider.api_key_env ? env[provider.api_key_env] : provider.api_key
+  if (typeof key !== 'string' || !key.trim()) return { account }
+  return {
+    account: { ...account, signedIn: true, label: selected, source: 'kimi-config' },
+    apiKey: baseUrl ? key.trim() : undefined, baseUrl,
+  }
 }
 
 async function detectQwen(home: string): Promise<DetectedCodingAgentCredential> {
@@ -805,13 +761,13 @@ async function detectQoder(
     supported: true,
     signedIn: false,
     canLogin: true,
-    loginMode: options.qoderCommand ? 'cli' : 'terminal',
+    loginMode: options.command ? 'cli' : 'terminal',
     checkedAt: nowIso(),
   }
 
-  if (options.qoderCommand) {
+  if (options.command) {
     const execJson = options.execJson || defaultExecJson
-    const status = await execJson(options.qoderCommand, ['status', '-o', 'json'], env) as Record<string, any> | null
+    const status = await execJson(options.command, ['status', '-o', 'json'], env) as Record<string, any> | null
     if (status && (status.logged_in === true || status.loggedIn === true)) {
       const label = String(status.email || status.user || status.username || status.account || 'Qoder').trim()
       return {
@@ -829,7 +785,7 @@ async function detectQoder(
   return { account: baseAccount }
 }
 
-async function detectCodeBuddy(env: NodeJS.ProcessEnv): Promise<DetectedCodingAgentCredential> {
+async function detectCodeBuddy(env: NodeJS.ProcessEnv, options: AccountDiscoveryOptions): Promise<DetectedCodingAgentCredential> {
   const baseAccount: CodingAgentAccountStatus = {
     supported: true,
     signedIn: false,
@@ -851,6 +807,11 @@ async function detectCodeBuddy(env: NodeJS.ProcessEnv): Promise<DetectedCodingAg
     }
   }
 
+  const result = await accountRpc(options, '_codebuddy.ai/getUserInfo').catch(() => null)
+  const user = result?.userInfo
+  if (user && (user.userId || user.userName || user.userNickname)) {
+    return { account: { ...baseAccount, signedIn: true, label: String(user.userNickname || user.userName || user.userId), source: 'codebuddy-cli' } }
+  }
   return { account: baseAccount }
 }
 
@@ -867,7 +828,7 @@ export async function readCodingAgentCredential(
     case 'claude-code':
       return detectClaudeCode(home, env, options)
     case 'copilot':
-      return detectCopilot(home, env)
+      return detectCopilot(options)
     case 'antigravity':
       return detectAntigravity(home, env, options)
     case 'grok':
@@ -877,7 +838,7 @@ export async function readCodingAgentCredential(
     case 'zcode':
       return detectZcode(home, env, options)
     case 'kimi':
-      return detectKimi(home, options)
+      return detectKimi(home, env, options)
     case 'qwen':
       return detectQwen(home)
     case 'opencode':
@@ -885,7 +846,7 @@ export async function readCodingAgentCredential(
     case 'qoder':
       return detectQoder(env, options)
     case 'codebuddy':
-      return detectCodeBuddy(env)
+      return detectCodeBuddy(env, options)
     default:
       return {
         account: {

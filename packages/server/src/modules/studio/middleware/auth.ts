@@ -49,6 +49,7 @@ interface JwtPayload {
   username: string
   role: UserRole
   type: 'access' | 'app_access'
+  purpose?: 'interactive' | 'model_run'
   app_device_code?: string
   app_connection_type?: AppConnectionType
   app_token_id?: string
@@ -61,6 +62,7 @@ declare module 'koa' {
   interface DefaultState {
     user?: AuthenticatedUser
     profile?: RequestProfile
+    interactiveLogin?: boolean
     serverTokenAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
     modelGateway?: { userId: number; profile: string; sessionId?: string }
@@ -173,6 +175,7 @@ export function signUserJwt(
   secret: string,
   now = Date.now(),
   expiresSeconds = DEFAULT_EXPIRES_SECONDS,
+  purpose: 'interactive' | 'model_run' = 'interactive',
 ): string {
   const iat = Math.floor(now / 1000)
   const payload: JwtPayload = {
@@ -180,6 +183,7 @@ export function signUserJwt(
     username: user.username,
     role: user.role,
     type: 'access',
+    purpose,
     aud: JWT_AUDIENCE,
     iat,
     exp: iat + expiresSeconds,
@@ -266,7 +270,7 @@ export async function issueAppJwt(
 
 export async function issueModelRunJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
   const secret = await getJwtSecret()
-  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds())
+  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds(), 'model_run')
 }
 
 export function toAuthenticatedUser(user: Pick<UserRecord, 'id' | 'username' | 'role'>): AuthenticatedUser {
@@ -505,6 +509,8 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   }
   if (personRefs.length) ctx.state.personSession = getSession(personRefs[0])
   ctx.state.user = toAuthenticatedUser(user)
+  // Legacy access JWTs cannot distinguish a browser login from a model run.
+  ctx.state.interactiveLogin = payload.type === 'app_access' || payload.purpose === 'interactive'
   touchUserLogin(user.id)
   await next()
 }
@@ -516,6 +522,15 @@ export async function requireSuperAdmin(ctx: Context, next: Next): Promise<void>
     return
   }
   await next()
+}
+
+export async function requireInteractiveSuperAdmin(ctx: Context, next: Next): Promise<void> {
+  if (!ctx.state.interactiveLogin) {
+    ctx.status = 403
+    ctx.body = { error: 'Sign in to Studio again with a super administrator account to manage agent logins.', code: 'AGENT_FORBIDDEN' }
+    return
+  }
+  await requireSuperAdmin(ctx, next)
 }
 
 export async function requireAdmin(ctx: Context, next: Next): Promise<void> {

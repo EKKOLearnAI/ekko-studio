@@ -776,6 +776,7 @@ export default {
     loginModalTitle: "Se connecter à {name}",
     loginDeviceHint: "Copiez le code à usage unique et saisissez-le sur la page d’autorisation.",
     loginBrowserHint: "Terminez l’autorisation dans votre navigateur ; Studio détecte automatiquement la fin.",
+    loginSessionEnded: 'La session de connexion est terminée. Veuillez réessayer.',
     loginStarting: "Démarrage de la connexion…",
     loginOpenPage: "Ouvrir la page de connexion",
     loginWaiting: "En attente d’autorisation…",

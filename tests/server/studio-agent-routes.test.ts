@@ -21,7 +21,8 @@ vi.mock('../../packages/server/src/modules/studio/services/plugins/host', () => 
   getPluginManager: () => ({ registeredAgents: () => state.agents }),
   resolvePluginIdentity: (identity: any) => identity,
 }))
-vi.mock('../../packages/server/src/modules/studio/public/auth', () => ({
+vi.mock('../../packages/server/src/modules/studio/public/auth', async importOriginal => ({
+  ...await importOriginal<typeof import('../../packages/server/src/modules/studio/public/auth')>(),
   requireSuperAdmin: async (ctx: any, next: any) => { if (ctx.state.user?.role !== 'super_admin') ctx.throw(403); await next() },
 }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: { recognizes: (token: string) => token === 'run-token' } }))
