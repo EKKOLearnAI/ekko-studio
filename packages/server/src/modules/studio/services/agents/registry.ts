@@ -7,7 +7,7 @@ export { isPluginAgentId } from '../plugins/agent-runtime'
 export interface AgentDescriptor {
   installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: AgentMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean }
+  modes: AgentMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
 }
 export interface BuiltinAgentServices {
   list(): AgentDescriptor[]
@@ -61,6 +61,21 @@ export async function agentRemove(id: string, identity: PluginIdentity, input: {
   const services = core(id)
   if (!services.remove) throw new PluginError('Agent removal is unavailable', 'AGENT_UNSUPPORTED', 400)
   return services.remove(id, input)
+}
+export async function pluginAgentTelemetry(id: string, identity: PluginIdentity, refresh = false, signal?: AbortSignal) {
+  return pluginAgent(id).telemetry(identity, refresh, signal)
+}
+export async function pluginAgentStartLogin(id: string, identity: PluginIdentity) {
+  return pluginAgent(id).startLogin(identity)
+}
+export async function pluginAgentPollLogin(id: string, identity: PluginIdentity, sessionId: string) {
+  return pluginAgent(id).pollLogin(identity, sessionId)
+}
+export async function pluginAgentSubmitLoginInput(id: string, identity: PluginIdentity, sessionId: string, value: string) {
+  return pluginAgent(id).submitLoginInput(identity, sessionId, value)
+}
+export async function pluginAgentCancelLogin(id: string, identity: PluginIdentity, sessionId: string) {
+  return pluginAgent(id).cancelLogin(identity, sessionId)
 }
 export async function builtinAgentUpdatePolicy(id: string, enabled?: unknown, write = false) {
   const services = core(id)

@@ -60,7 +60,7 @@ import {
 } from './grok/config'
 import { getSession, updateSession, type HermesSessionRow } from '../../studio/public/sessions'
 import type { SessionState } from '../../studio/contracts/runs/session'
-import { normalizeWindowsCommandPath, windowsCmdShimExecution, windowsCommandNeedsShell, type WindowsCommandExecution } from '../../studio/public/windows-command'
+import { commandExecution, normalizeWindowsCommandPath, windowsCommandNeedsShell, type WindowsCommandExecution } from '../../studio/public/windows-command'
 import { updateAgentStatus } from '../../studio/public/agent-status-registry'
 import { logger } from '../../studio/public/logging'
 import { assertScopedCodingAgentProviderAllowed } from '../protocol/provider-policy'
@@ -2484,14 +2484,6 @@ async function resolveCommandForExecution(command: string, env: NodeJS.ProcessEn
   return windowsPath || paths[0] || command
 }
 
-function commandExecution(command: string, args: string[]): CommandExecution {
-  const normalizedCommand = normalizeWindowsCommandPath(command)
-  if (process.platform === 'win32' && windowsCommandNeedsShell(normalizedCommand)) {
-    return windowsCmdShimExecution(normalizedCommand, args)
-  }
-  return { command: normalizedCommand, args }
-}
-
 const dshInstall = new DshManagedInstall(join(getWebUiHome(), 'coding-agents/dsh/installations'))
 const dshHost = createDshHost({ commandEnv, findCommandPaths, resolveCommandForExecution, commandExecution, getSourceHome: () => join(getGlobalConfigHome(), '.dsh') })
 export const getNativeDshPluginInventory = dshHost.getNativeDshPluginInventory
@@ -2587,23 +2579,36 @@ async function nativeAgentEnvironment(id: Parameters<typeof checkNativeCodingAge
   })
 }
 
+async function resolveNativeCommand(definition: CodingAgentDefinition, env: NodeJS.ProcessEnv) {
+  if (definition.id === 'zcode') {
+    const resolved = await resolveZcodeCommand([], env, findCommandPaths)
+    return resolved.path === 'zcode' ? null : resolved
+  }
+  const paths = await findCommandPaths(definition.command, env)
+  if (!paths.length) return null
+  const command = process.platform === 'win32'
+    ? paths.find(windowsCommandNeedsShell) || paths[0]
+    : paths[0]
+  const nativeEnv = isNativeCodingAgent(definition.id) ? await nativeAgentEnvironment(definition.id, env) : {}
+  return { command, env: nativeEnv }
+}
+
 export const getCodingAgentModels = createCodingAgentModelDiscovery({
   definitions: TOOL_DEFINITIONS, commandEnv, commandExecution,
   home: getCodingAgentGlobalHome, dataHome: getWebUiHome,
-  async resolveCommand(definition, env) {
-    if (definition.id === 'zcode') {
-      const resolved = await resolveZcodeCommand([], env, findCommandPaths)
-      return resolved.path === 'zcode' ? null : resolved
-    }
-    const paths = await findCommandPaths(definition.command, env)
-    if (!paths.length) return null
-    const command = process.platform === 'win32'
-      ? paths.find(windowsCommandNeedsShell) || paths[0]
-      : paths[0]
-    const nativeEnv = isNativeCodingAgent(definition.id) ? await nativeAgentEnvironment(definition.id, env) : {}
-    return { command, env: nativeEnv }
-  },
+  resolveCommand: resolveNativeCommand,
 })
+
+export async function codingAgentAccountEnvironment() {
+  return { ...await commandEnv(), HOME: getCodingAgentGlobalHome() }
+}
+
+export async function resolveCodingAgentAccountOptions(id: CodingAgentId, env: NodeJS.ProcessEnv) {
+  const definition = getCodingAgentDefinition(id)
+  if (!definition || !['claude-code', 'copilot', 'cursor', 'grok', 'kimi', 'qoder', 'codebuddy'].includes(id)) return { env }
+  const resolved = await resolveNativeCommand(definition, env).catch(() => null)
+  return { command: resolved?.command, env: { ...env, ...resolved?.env } }
+}
 
 export function getCodingAgentDefinitions(): CodingAgentDefinition[] {
   return TOOL_DEFINITIONS.map(tool => ({ ...tool }))

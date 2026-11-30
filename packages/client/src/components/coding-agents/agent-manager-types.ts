@@ -5,6 +5,8 @@ export interface AgentAccountSummary {
   label?: string
   plan?: string
   expired?: boolean
+  canSignIn?: boolean
+  loginMode?: 'oauth' | 'device' | 'cli' | 'terminal'
   actionLabel?: string
 }
 
@@ -17,6 +19,8 @@ export interface AgentQuotaWindow {
 }
 
 export interface AgentQuotaSummary {
+  dashboardUrl?: string
+  hasTerminal?: boolean
   windows?: AgentQuotaWindow[]
   balanceText?: string
   asOfText?: string

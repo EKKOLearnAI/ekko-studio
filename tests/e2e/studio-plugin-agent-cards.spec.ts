@@ -32,7 +32,7 @@ test('appends plugin Agents to the shared manager grid without description text'
   const installed = page.getByTestId(`agent-card-${plugins[0].id}`)
   const absent = page.getByTestId(`agent-card-${plugins[1].id}`)
   await expect(installed).toBeVisible()
-  await expect(installed.locator('.agent-name-row')).toContainText('已安装')
+  await expect(installed.locator('.agent-name-row')).not.toContainText('已安装')
   await expect(installed.locator('.agent-version')).toHaveText('v1.0.0')
   await expect(absent.locator('.agent-name-row')).toContainText('未安装')
   await expect(absent.getByRole('button', { name: '一键安装', exact: true })).toBeVisible()
@@ -49,7 +49,13 @@ test('appends plugin Agents to the shared manager grid without description text'
   await expect(codex).toBeVisible()
   const appearance = (card: Element) => {
     const style = getComputedStyle(card), logo = card.querySelector('img')!.getBoundingClientRect()
-    return { padding: style.padding, logo: [logo.width, logo.height], font: getComputedStyle(card.querySelector('h3')!).fontSize }
+    const rowMain = getComputedStyle(card.querySelector('.agent-row-main')!)
+    return {
+      padding: style.padding,
+      logo: [logo.width, logo.height],
+      font: getComputedStyle(card.querySelector('h3')!).fontSize,
+      columns: rowMain.gridTemplateColumns,
+    }
   }
   expect(await installed.evaluate(appearance)).toEqual(await codex.evaluate(appearance))
   await page.getByTestId('agent-filter-installed').click()

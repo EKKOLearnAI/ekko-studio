@@ -20,6 +20,57 @@ export interface AgentStatus { installed: boolean; version: string; source?: str
 export interface AgentSettingsTarget { viewId: string; query?: Record<string, string> }
 export interface AgentUpdateInfo { currentVersion: string; latestVersion: string; updateAvailable: boolean; message?: string }
 export interface AgentUpgradeRequest { version: string; expectedVersion: string }
+export type AgentLoginMode = 'oauth' | 'device' | 'cli' | 'terminal'
+export interface AgentAccountInfo {
+  signedIn: boolean
+  label?: string
+  plan?: string
+  expired?: boolean
+  canLogin?: boolean
+  loginMode?: AgentLoginMode
+  /** Initial CLI command executed in Studio's embedded terminal when loginMode is 'terminal'. */
+  terminalCommand?: string
+  /** Optional hint displayed above the terminal drawer when loginMode is 'terminal'. */
+  terminalHint?: string
+  source?: string
+  checkedAt?: string
+}
+export interface AgentQuotaWindow {
+  id: string
+  label: string
+  usedPercent: number
+  resetsAt?: string
+  displayText?: string
+}
+export interface AgentQuotaInfo {
+  dashboardUrl?: string
+  terminalCommand?: string
+  terminalHint?: string
+  windows: AgentQuotaWindow[]
+  balanceText?: string
+  plan?: string
+  asOf?: string
+  checkedAt?: string
+  error?: string
+}
+export interface AgentLoginSession {
+  id: string
+  mode: AgentLoginMode
+  state: 'waiting' | 'done' | 'failed' | 'canceled'
+  url?: string
+  code?: string
+  pasteCallback?: boolean
+  instructions?: string
+  user?: string
+  plan?: string
+  error?: string
+}
+export interface AgentLoginHandler {
+  start(ctx: AgentManagementContext): Promise<AgentLoginSession>
+  poll(sessionId: string, ctx: AgentManagementContext): Promise<AgentLoginSession>
+  submitInput?(sessionId: string, value: string, ctx: AgentManagementContext): Promise<AgentLoginSession>
+  cancel?(sessionId: string, ctx: AgentManagementContext): Promise<void>
+}
 export interface AgentModel {
   id: string; name: string; provider?: string; resolvedModel?: string; isDefault?: boolean; hidden?: boolean
   contextWindow?: number; maxOutputTokens?: number; reasoningEfforts?: string[]
@@ -109,6 +160,12 @@ export interface AgentDefinition {
     remove?(ctx: AgentManagementContext): Promise<void>
     /** Whether this installation can be updated without external setup or user interaction. Defaults to false. */
     supportsAutoUpdate?(ctx: AgentManagementContext): boolean | Promise<boolean>
+    /** Optional native account status (never include raw tokens or API keys). */
+    getAccount?(ctx: AgentManagementContext): Promise<AgentAccountInfo>
+    /** Optional subscription or plan quota usage snapshot. */
+    getQuota?(ctx: AgentManagementContext & { refresh: boolean }): Promise<AgentQuotaInfo>
+    /** Optional interactive login flow (device/cli/oauth). Terminal logins can instead return loginMode:'terminal' and terminalCommand from getAccount. */
+    login?: AgentLoginHandler
   }
   modes: {
     global?: { listModels(ctx: AgentManagementContext & { refresh: boolean }): Promise<AgentModelCatalog> }

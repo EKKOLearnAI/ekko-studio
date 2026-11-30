@@ -5,7 +5,6 @@ import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import PluginAgentsPanel from '@/components/plugins/PluginAgentsPanel.vue'
 import AgentManagerCard from '@/components/coding-agents/AgentManagerCard.vue'
-import AgentAutoUpdateControl from '@/components/coding-agents/AgentAutoUpdateControl.vue'
 import DshManagementStatus from '@/components/coding-agents/dsh/DshManagementStatus.vue'
 import { studioAgentAction, type AgentUpdate } from '@/api/studio/agents'
 import type { RouteLocationRaw } from 'vue-router'
@@ -13,13 +12,16 @@ import { getAgentUpdatePolicies, setAgentAutoUpdate, type AgentUpdatePolicyState
 import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NInput, NPopconfirm, NTag, useDialog, useMessage } from 'naive-ui'
-import type { AgentFilterMode } from '@/components/coding-agents/agent-manager-types'
+import { NAlert, NButton, NDrawer, NDrawerContent, NDropdown, NInput, NTag, useDialog, useMessage, type DropdownOption } from 'naive-ui'
+import type { AgentAccountSummary, AgentFilterMode, AgentQuotaSummary } from '@/components/coding-agents/agent-manager-types'
+import { isStoredSuperAdmin } from '@/api/client'
 import {
   deleteCodingAgent,
   fetchCodingAgentsStatus,
+  fetchCodingAgentsTelemetry,
   installCodingAgent,
   type CodingAgentId,
+  type CodingAgentTelemetryEntry,
   type CodingAgentToolStatus,
   type CodingAgentUpdateResult,
 } from '@/api/coding-agents'
@@ -37,6 +39,9 @@ import { desktopBridge } from '@/utils/desktop-bridge'
 
 const DshVersions = defineAsyncComponent(() => import('@/components/coding-agents/dsh/DshVersions.vue'))
 const AiHelpChatPanel = defineAsyncComponent(async () => (await import('@/components/hermes/chat/ChatPanel.vue')).default)
+const CodingAgentLoginModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentLoginModal.vue'))
+const CodingAgentQuotaModal = defineAsyncComponent(() => import('@/components/coding-agents/CodingAgentQuotaModal.vue'))
+const TerminalPanel = defineAsyncComponent(() => import('@/components/hermes/chat/TerminalPanel.vue'))
 
 interface CodingAgentCard {
   id: CodingAgentId
@@ -160,7 +165,6 @@ const aiHelpDrawerVisible = ref(false)
 const aiHelpPrompt = ref('')
 const legacyDataMigrationChecked = ref(false)
 const dshVersionsVisible = ref(false)
-const dshMoreVisible = ref(false)
 const dshVersionDraft = ref('')
 const dshOperation = ref<'' | 'install' | 'rollback' | 'delete' | 'check' | 'policy'>('')
 const dshError = ref('')
@@ -396,6 +400,7 @@ async function refreshAll() {
   }
   if (errors.length) loadError.value = errors.join('\n')
   loading.value = false
+  void refreshTelemetry({ refresh: true })
   if (externalInstallationRefreshPending) void checkExternalCliInstallation()
 }
 
@@ -523,15 +528,80 @@ async function handleDelete(id: CodingAgentId) {
   }
 }
 
-function confirmDshDelete() {
-  if (dshBusy.value) return
+function confirmAgentDelete(agent: CodingAgentCard) {
+  if (agent.id === 'dsh' && dshBusy.value) return
+  if (deleting.value[agent.id] || installing.value[agent.id]) return
   dialog.warning({
     title: t('codingAgents.deleteNow'),
-    content: t('agentManager.deleteConfirm', { name: 'DeepSeek Harness' }),
+    content: t('agentManager.deleteConfirm', { name: agent.name }),
     positiveText: t('common.confirm'),
     negativeText: t('common.cancel'),
-    onPositiveClick: () => handleDelete('dsh'),
+    onPositiveClick: () => handleDelete(agent.id),
   })
+}
+
+function agentHasSettings(id: CodingAgentId): boolean {
+  const meta = agentMetadata(id)
+  return Boolean(meta?.config.mcp || meta?.config.settings)
+}
+
+function agentMoreOptions(agent: CodingAgentCard): DropdownOption[] {
+  const options: DropdownOption[] = []
+  const meta = agentMetadata(agent.id)
+  const hasUpdates = Boolean(meta?.installation.updates)
+  const hasAvailableUpdate = Boolean(hasUpdates && availableUpdateVersion(agent.id))
+  const busy = Boolean(installing.value[agent.id] || deleting.value[agent.id] || checkingUpdate.value[agent.id] || (agent.id === 'dsh' && dshBusy.value))
+
+  if (hasAvailableUpdate && agentHasSettings(agent.id)) {
+    options.push({ key: 'settings', label: t('sidebar.settings') })
+  }
+  if (hasUpdates) {
+    options.push({
+      key: 'check-update',
+      label: t('codingAgents.checkUpdate'),
+      disabled: busy,
+    })
+  }
+  const policy = updatePolicies.value[agent.id]
+  if (policy) {
+    options.push({
+      key: 'toggle-auto-update',
+      label: policy.autoUpdate ? t('agentManager.autoUpdateOn') : t('agentManager.autoUpdateOff'),
+      disabled: !policy.autoUpdateSupported || busy,
+    })
+  }
+  const account = agentAccountSummary(agent.id)
+  if (account?.signedIn && account.canSignIn) {
+    options.push({
+      key: 're-sign-in',
+      label: t('agentManager.accountReSignIn'),
+    })
+  }
+  if (hasUpdates) {
+    if (options.length) options.push({ type: 'divider', key: 'div-delete' })
+    options.push({
+      key: 'delete',
+      label: t('codingAgents.deleteNow'),
+      disabled: busy,
+      props: { class: 'agent-more-danger' },
+    })
+  }
+  return options
+}
+
+function handleAgentMoreSelect(agent: CodingAgentCard, key: string | number) {
+  if (key === 'settings') {
+    void openAgentSettings(agent.id)
+  } else if (key === 'check-update') {
+    void handleCheckUpdate(agent.id)
+  } else if (key === 'toggle-auto-update') {
+    const policy = updatePolicies.value[agent.id]
+    if (policy) void toggleAutoUpdate(agent.id, !policy.autoUpdate)
+  } else if (key === 're-sign-in') {
+    openLoginModal(agent)
+  } else if (key === 'delete') {
+    confirmAgentDelete(agent)
+  }
 }
 
 async function openAgentSettings(id: CodingAgentId) {
@@ -628,6 +698,157 @@ const filterTabs = computed(() => [
   { id: 'uninstalled' as const, label: t('agentManager.filterAvailable'), count: totalUninstalledCount.value },
 ])
 
+const telemetryMap = ref<Record<string, CodingAgentTelemetryEntry>>({})
+const loginModalAgent = ref<CodingAgentCard | null>(null)
+const terminalLoginAgent = ref<CodingAgentCard | null>(null)
+const terminalLoginVisible = ref(false)
+const quotaModalAgent = ref<CodingAgentCard | null>(null)
+const refreshingQuotaAgent = ref<CodingAgentId | null>(null)
+
+let telemetryRequest = 0
+const appliedTelemetryRequest = new Map<string, number>()
+
+async function refreshTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+  const request = ++telemetryRequest
+  try {
+    const result = await fetchCodingAgentsTelemetry(options)
+    for (const [id, entry] of Object.entries(result.agents)) {
+      if (request < (appliedTelemetryRequest.get(id) || 0)) continue
+      appliedTelemetryRequest.set(id, request)
+      telemetryMap.value[id] = entry
+    }
+  } catch { /* unavailable to non-admin or older server */ }
+}
+
+function formatDurationCompact(ms: number): string {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000))
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+function formatResetText(resetsAt?: string): string | undefined {
+  if (!resetsAt) return undefined
+  const target = Date.parse(resetsAt)
+  if (Number.isNaN(target)) return undefined
+  const delta = target - Date.now()
+  if (delta <= 0) return undefined
+  return t('agentManager.quotaResetsIn', { time: formatDurationCompact(delta) })
+}
+
+function formatAsOfText(asOf?: string): string | undefined {
+  if (!asOf) return undefined
+  const timestamp = Date.parse(asOf)
+  if (Number.isNaN(timestamp)) return undefined
+  const delta = Math.max(60_000, Date.now() - timestamp)
+  return t('agentManager.quotaCached', { time: formatDurationCompact(delta) })
+}
+
+function agentAccountSummary(id: CodingAgentId): AgentAccountSummary | undefined {
+  const entry = telemetryMap.value[id]
+  if (!entry?.account?.supported) return undefined
+  const canSignIn = Boolean(entry.account.canLogin && isStoredSuperAdmin())
+  if (!entry.account.signedIn && !canSignIn) return undefined
+  return {
+    signedIn: entry.account.signedIn,
+    label: entry.account.label,
+    plan: entry.account.plan || entry.quota?.plan,
+    expired: entry.account.expired,
+    canSignIn,
+    loginMode: entry.account.loginMode,
+  }
+}
+
+function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
+  const entry = telemetryMap.value[id]
+  if (!entry?.quota?.supported || !entry.account?.signedIn) return undefined
+  const windows = (entry.quota.windows || []).map(win => ({
+    id: win.id,
+    label: win.label,
+    usedPercent: win.usedPercent,
+    displayText: win.displayText,
+    resetText: formatResetText(win.resetsAt),
+  }))
+  if (!windows.length && !entry.quota.balanceText && !entry.quota.error) return undefined
+  return {
+    windows,
+    balanceText: entry.quota.balanceText,
+    asOfText: formatAsOfText(entry.quota.asOf),
+    error: entry.quota.error,
+  }
+}
+
+function terminalLoginCommand(agent: CodingAgentCard): string {
+  const cmd = toolStatus(agent.id)?.path?.trim() || agent.command
+  const quoted = /\s/.test(cmd) ? `"${cmd}"` : cmd
+  switch (agent.id) {
+    case 'opencode':
+      return `${quoted} auth login`
+    case 'kimi':
+    case 'qoder':
+    case 'grok':
+    case 'cursor':
+      return `${quoted} login`
+    case 'claude-code':
+      return `${quoted} auth login`
+    default:
+      return quoted
+  }
+}
+
+function terminalLoginHint(agent: CodingAgentCard): string {
+  if (agent.id === 'codebuddy') return t('agentManager.terminalLoginSlashHint', { cmd: '/login' })
+  if (agent.id === 'qwen') return t('agentManager.terminalLoginSlashHint', { cmd: '/auth' })
+  return t('agentManager.terminalLoginHint')
+}
+
+function openLoginModal(agent: CodingAgentCard) {
+  const mode = telemetryMap.value[agent.id]?.account?.loginMode
+  if (mode === 'terminal') {
+    terminalLoginAgent.value = agent
+    terminalLoginVisible.value = true
+    return
+  }
+  loginModalAgent.value = agent
+}
+
+function handleTerminalLoginClosed() {
+  const agent = terminalLoginAgent.value
+  terminalLoginAgent.value = null
+  if (agent) void refreshTelemetry({ refresh: true, agent: agent.id })
+}
+
+function openQuotaModal(agent: CodingAgentCard) {
+  quotaModalAgent.value = agent
+}
+
+async function handleRefreshQuotaModal() {
+  const agent = quotaModalAgent.value
+  if (!agent || refreshingQuotaAgent.value) return
+  refreshingQuotaAgent.value = agent.id
+  try {
+    await refreshTelemetry({ refresh: true, agent: agent.id })
+  } finally {
+    if (refreshingQuotaAgent.value === agent.id) refreshingQuotaAgent.value = null
+  }
+}
+
+function handleQuotaModalSignIn() {
+  const agent = quotaModalAgent.value
+  quotaModalAgent.value = null
+  if (agent) openLoginModal(agent)
+}
+
+function handleLoginSuccess() {
+  const agent = loginModalAgent.value
+  loginModalAgent.value = null
+  if (agent) void refreshTelemetry({ refresh: true, agent: agent.id })
+  else void refreshTelemetry({ refresh: true })
+}
+
 function codingAgentDescription(agent: CodingAgentCard): string {
   if (agent.id === 'antigravity') return t('agentManager.antigravityDescription')
   if (agent.id === 'cursor') return t('agentManager.cursorDescription')
@@ -645,6 +866,7 @@ onMounted(() => {
     void router.replace({ query })
   }
   void loadCachedStatus()
+  void refreshTelemetry()
   void maybePromptLegacyWindowsDataMigration()
 })
 
@@ -720,10 +942,20 @@ onUnmounted(() => {
             </div>
 
             <div class="agent-list-surface" data-theme-surface="card">
+              <div class="agent-list-header" aria-hidden="true">
+                <span>{{ t('agentManager.colAgent') }}</span>
+                <div class="agent-list-header-telemetry">
+                  <span>{{ t('agentManager.colAccount') }}</span>
+                  <span>{{ t('agentManager.colQuota') }}</span>
+                </div>
+                <span class="agent-list-header-actions">{{ t('agentManager.colActions') }}</span>
+              </div>
+
               <AgentManagerCard
                 v-if="ekkoMatches"
                 name="Ekko"
                 built-in
+                aligned
                 :logo="deploymentUrl('/coding-agents/ekko-agent.png')"
                 :version="`Studio ${formatVersion(appStore.serverVersion)}`"
                 data-testid="agent-card-ekko"
@@ -746,22 +978,19 @@ onUnmounted(() => {
                 v-if="hermesDetected && hermesMatches"
                 name="Hermes"
                 installed
+                aligned
                 :logo="deploymentUrl('/coding-agents/hermes.png')"
                 :version="hermesVersion"
                 data-testid="agent-card-hermes"
               >
-                <template #badges>
+                <template v-if="hermesType" #badges>
                   <NTag
-                    v-if="hermesType"
                     data-testid="hermes-source-type"
                     type="info"
                     size="small"
                     :bordered="false"
                   >
                     {{ hermesType }}
-                  </NTag>
-                  <NTag type="success" size="small" :bordered="false">
-                    {{ t('codingAgents.installed') }}
                   </NTag>
                 </template>
 
@@ -802,15 +1031,14 @@ onUnmounted(() => {
                 :vendor="agent.provider"
                 :logo="agent.logo"
                 installed
+                aligned
                 :version="installedVersion(agent.id)"
+                :account="agentAccountSummary(agent.id)"
+                :quota="agentQuotaSummary(agent.id)"
                 :data-testid="`agent-card-${agent.id}`"
+                @sign-in="openLoginModal(agent)"
+                @open-quota="openQuotaModal(agent)"
               >
-                <template #badges>
-                  <NTag type="success" size="small" :bordered="false">
-                    {{ t('codingAgents.installed') }}
-                  </NTag>
-                </template>
-
                 <template v-if="agent.id === 'dsh'" #summary>
                   <div class="dsh-version-summary" data-testid="dsh-version-summary">
                     <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
@@ -818,25 +1046,7 @@ onUnmounted(() => {
                   </div>
                 </template>
 
-                <template v-if="updatePolicies[agent.id]" #controls>
-                  <AgentAutoUpdateControl
-                    inline
-                    :state="updatePolicies[agent.id]!"
-                    :disabled="agent.id === 'dsh' && dshBusy"
-                    @change="toggleAutoUpdate(agent.id, $event)"
-                  />
-                </template>
-
                 <template #actions>
-                  <NButton
-                    v-if="agentMetadata(agent.id)?.config.mcp || agentMetadata(agent.id)?.config.settings"
-                    secondary
-                    size="small"
-                    :data-testid="`agent-settings-${agent.id}`"
-                    @click="openAgentSettings(agent.id)"
-                  >
-                    {{ t('sidebar.settings') }}
-                  </NButton>
                   <NButton
                     v-if="(agentMetadata(agent.id)?.installation.updates) && availableUpdateVersion(agent.id)"
                     type="primary"
@@ -849,14 +1059,13 @@ onUnmounted(() => {
                     {{ t('agentManager.updateToVersion', { version: formatVersion(availableUpdateVersion(agent.id)) }) }}
                   </NButton>
                   <NButton
-                    v-if="(agentMetadata(agent.id)?.installation.updates) && !availableUpdateVersion(agent.id)"
+                    v-else-if="agentHasSettings(agent.id)"
                     secondary
                     size="small"
-                    :loading="checkingUpdate[agent.id]"
-                    :disabled="installing[agent.id] || deleting[agent.id] || (agent.id === 'dsh' && dshBusy)"
-                    @click="handleCheckUpdate(agent.id)"
+                    :data-testid="`agent-settings-${agent.id}`"
+                    @click="openAgentSettings(agent.id)"
                   >
-                    {{ t('codingAgents.checkUpdate') }}
+                    {{ t('sidebar.settings') }}
                   </NButton>
 
                   <NButton
@@ -868,37 +1077,34 @@ onUnmounted(() => {
                   >
                     {{ t('dshVersions.manage') }}
                   </NButton>
+
                   <NDropdown
-                    v-if="agent.id === 'dsh'"
-                    v-model:show="dshMoreVisible"
+                    v-if="agentMoreOptions(agent).length"
                     trigger="click"
-                    :disabled="dshBusy"
+                    placement="bottom-end"
+                    :disabled="agent.id === 'dsh' && dshBusy"
                     :menu-props="() => ({ role: 'menu' })"
-                    :node-props="() => ({ role: 'menuitem' })"
-                    :options="[{ key: 'delete', label: t('codingAgents.deleteNow') }]"
-                    @select="confirmDshDelete"
+                    :node-props="(option: DropdownOption) => ({ role: 'menuitem', ...(option.disabled ? { 'aria-disabled': 'true' } : {}) })"
+                    :options="agentMoreOptions(agent)"
+                    @select="handleAgentMoreSelect(agent, $event)"
                   >
-                    <NButton secondary size="small" :disabled="dshBusy" aria-haspopup="menu" :aria-expanded="dshMoreVisible">
-                      {{ t('dshVersions.more') }}
+                    <NButton
+                      quaternary
+                      size="small"
+                      class="agent-more-btn"
+                      :data-testid="`agent-more-${agent.id}`"
+                      :aria-label="t('dshVersions.more')"
+                      :loading="checkingUpdate[agent.id] || deleting[agent.id]"
+                      :disabled="agent.id === 'dsh' && dshBusy"
+                      aria-haspopup="menu"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.75" />
+                        <circle cx="12" cy="12" r="1.75" />
+                        <circle cx="19" cy="12" r="1.75" />
+                      </svg>
                     </NButton>
                   </NDropdown>
-                  <NPopconfirm
-                    v-if="agent.id !== 'dsh' && (agentMetadata(agent.id)?.installation.updates)"
-                    @positive-click="handleDelete(agent.id)"
-                  >
-                    <template #trigger>
-                      <NButton
-                        type="error"
-                        quaternary
-                        size="small"
-                        :loading="deleting[agent.id]"
-                        :disabled="installing[agent.id] || checkingUpdate[agent.id]"
-                      >
-                        {{ t('codingAgents.deleteNow') }}
-                      </NButton>
-                    </template>
-                    {{ t('agentManager.deleteConfirm', { name: agent.name }) }}
-                  </NPopconfirm>
                 </template>
 
                 <DshManagementStatus
@@ -1053,6 +1259,55 @@ onUnmounted(() => {
 
     <VersionManagementModal v-model:show="runtimeManagerVisible" />
 
+    <CodingAgentLoginModal
+      v-if="loginModalAgent"
+      :agent-id="loginModalAgent.id"
+      :agent-name="loginModalAgent.name"
+      :agent-logo="loginModalAgent.logo"
+      @close="loginModalAgent = null"
+      @success="handleLoginSuccess"
+    />
+
+    <CodingAgentQuotaModal
+      v-if="quotaModalAgent"
+      :agent-name="quotaModalAgent.name"
+      :agent-logo="quotaModalAgent.logo"
+      :vendor="quotaModalAgent.provider"
+      :account="agentAccountSummary(quotaModalAgent.id)"
+      :quota="agentQuotaSummary(quotaModalAgent.id)"
+      :loading="refreshingQuotaAgent === quotaModalAgent.id"
+      @close="quotaModalAgent = null"
+      @refresh="handleRefreshQuotaModal"
+      @sign-in="handleQuotaModalSignIn"
+    />
+
+    <NDrawer
+      v-model:show="terminalLoginVisible"
+      class="agent-terminal-login-drawer"
+      placement="right"
+      width="min(760px, 100vw)"
+      data-testid="agent-terminal-login-drawer"
+      @after-leave="handleTerminalLoginClosed"
+    >
+      <NDrawerContent
+        v-if="terminalLoginAgent"
+        :title="t('agentManager.loginModalTitle', { name: terminalLoginAgent.name })"
+        closable
+        body-content-style="padding: 0; overflow: hidden; display: flex; flex-direction: column;"
+      >
+        <div class="agent-terminal-login-banner" data-theme-surface="input">
+          <span>{{ terminalLoginHint(terminalLoginAgent) }}</span>
+        </div>
+        <div class="agent-terminal-login-stage">
+          <TerminalPanel
+            v-if="terminalLoginVisible"
+            :visible="terminalLoginVisible"
+            :initial-command="terminalLoginCommand(terminalLoginAgent)"
+          />
+        </div>
+      </NDrawerContent>
+    </NDrawer>
+
     <NDrawer v-model:show="dshVersionsVisible" class="dsh-version-drawer" placement="right" width="var(--studio-drawer-width)">
       <NDrawerContent :title="`DeepSeek Harness · ${t('dshVersions.manage')}`" closable>
         <div class="dsh-version-manager" data-testid="dsh-version-manager">
@@ -1190,8 +1445,26 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
-:global(.agent-ai-help-drawer .n-drawer-body-content-wrapper) {
+:global(.agent-ai-help-drawer .n-drawer-body-content-wrapper),
+:global(.agent-terminal-login-drawer .n-drawer-body-content-wrapper) {
   height: 100%;
+}
+
+.agent-terminal-login-banner {
+  flex: 0 0 auto;
+  padding: calc(10px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
+  background: $bg-input;
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
+  color: $text-secondary;
+  line-height: 1.45;
+}
+
+.agent-terminal-login-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .agent-manager-header-left,
@@ -1366,6 +1639,7 @@ onUnmounted(() => {
 }
 
 .agent-list-surface {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1375,6 +1649,44 @@ onUnmounted(() => {
 
   > :deep(.agent-card + .agent-card) {
     border-top: var(--border-width, 1px) solid $border-light;
+  }
+}
+
+.agent-list-header {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
+  align-items: center;
+  gap: calc(16px * var(--spacing-scale, 1));
+  padding: calc(8px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
+  background: rgba(var(--text-primary-rgb), 0.02);
+  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+  font-weight: 500;
+  color: $text-muted;
+}
+
+.agent-list-header-telemetry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 114px;
+  gap: calc(10px * var(--spacing-scale, 1));
+}
+
+.agent-list-header-actions {
+  text-align: right;
+}
+
+.agent-more-btn {
+  padding-inline: 6px;
+  color: $text-secondary;
+}
+
+:global(.agent-more-danger) {
+  color: $error !important;
+}
+
+@container (max-width: 740px) {
+  .agent-list-header {
+    display: none;
   }
 }
 

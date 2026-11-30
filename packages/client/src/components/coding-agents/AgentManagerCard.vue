@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NButton } from 'naive-ui'
 import type { AgentAccountSummary, AgentQuotaSummary, AgentQuotaWindow } from './agent-manager-types'
 
 const props = defineProps<{
@@ -12,16 +11,32 @@ const props = defineProps<{
   description?: string
   installed?: boolean
   builtIn?: boolean
+  aligned?: boolean
   account?: AgentAccountSummary
   quota?: AgentQuotaSummary
 }>()
 
 defineEmits<{
   'sign-in': []
+  'open-quota': []
 }>()
 
 const slots = useSlots()
 const { t } = useI18n()
+
+const displayVendor = computed(() => {
+  const v = props.vendor?.trim()
+  if (!v) return ''
+  return v.toLowerCase() === props.name.trim().toLowerCase() ? '' : v
+})
+
+const IGNORED_PLAN_LABELS = new Set(['none', 'null', 'undefined', 'unknown', 'n/a', 'default'])
+
+const displayPlan = computed(() => {
+  const p = props.account?.plan?.trim()
+  if (!p) return ''
+  return IGNORED_PLAN_LABELS.has(p.toLowerCase()) ? '' : p
+})
 
 const hasTelemetry = computed(() =>
   Boolean(props.account || props.quota || slots.account || slots.quota),
@@ -31,20 +46,50 @@ const statusTone = computed<'active' | 'idle'>(() =>
   props.builtIn || props.installed ? 'active' : 'idle',
 )
 
-const quotaWindows = computed<AgentQuotaWindow[]>(() =>
-  (props.quota?.windows || []).slice(0, 2),
-)
-
 function clampPercent(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.max(0, Math.min(100, Math.round(value)))
 }
 
-function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
-  if (value >= 90) return 'danger'
-  if (value >= 75) return 'warning'
+const peakWindow = computed<AgentQuotaWindow | null>(() => {
+  const list = props.quota?.windows || []
+  if (!list.length) return null
+  return list.reduce((best, item) => (item.usedPercent > best.usedPercent ? item : best), list[0]!)
+})
+
+const quotaSummaryText = computed<string>(() => {
+  if (peakWindow.value) {
+    return peakWindow.value.displayText || `${clampPercent(peakWindow.value.usedPercent)}%`
+  }
+  if (props.quota?.balanceText) return props.quota.balanceText
+  return ''
+})
+
+const quotaTone = computed<'normal' | 'warning' | 'danger'>(() => {
+  if (peakWindow.value) {
+    if (peakWindow.value.usedPercent >= 90) return 'danger'
+    if (peakWindow.value.usedPercent >= 75) return 'warning'
+    return 'normal'
+  }
+  if (props.quota?.error) return 'warning'
   return 'normal'
-}
+})
+
+const quotaTooltip = computed<string | undefined>(() => {
+  const list = props.quota?.windows || []
+  if (list.length) {
+    return list
+      .map(win => `${win.label} ${win.displayText || `${clampPercent(win.usedPercent)}%`}`)
+      .join(' · ')
+  }
+  if (props.quota?.balanceText) return props.quota.balanceText
+  if (props.quota?.error) return props.quota.error
+  return undefined
+})
+
+const showSignInButton = computed(() =>
+  Boolean(props.account && props.account.canSignIn !== false && (!props.account.signedIn || props.account.expired)),
+)
 </script>
 
 <template>
@@ -53,6 +98,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
     :class="{
       'agent-card--installed': builtIn || installed,
       'agent-card--absent': !builtIn && !installed,
+      'agent-card--aligned': aligned,
       'agent-card--with-telemetry': hasTelemetry,
     }"
   >
@@ -62,7 +108,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
         <div class="agent-identity-text">
           <div class="agent-name-row">
             <h3>{{ name }}</h3>
-            <span v-if="vendor" class="agent-vendor">{{ vendor }}</span>
+            <span v-if="displayVendor" class="agent-vendor">{{ displayVendor }}</span>
             <span v-if="$slots.badges" class="agent-badges">
               <slot name="badges" />
             </span>
@@ -70,6 +116,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 
           <div v-if="version || description || $slots.summary" class="agent-meta-row">
             <span
+              v-if="!builtIn && !installed"
               class="agent-status-dot"
               :class="`agent-status-dot--${statusTone}`"
               aria-hidden="true"
@@ -81,68 +128,83 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
         </div>
       </div>
 
-      <div v-if="hasTelemetry" class="agent-telemetry" data-slot="agent-telemetry">
-        <slot name="account">
-          <div v-if="account" class="agent-account-line">
-            <span
-              class="agent-account-dot"
-              :class="{
-                'agent-account-dot--signed': account.signedIn && !account.expired,
-                'agent-account-dot--expired': account.expired,
-              }"
-              aria-hidden="true"
-            />
-            <span class="agent-account-label">
-              {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
-            </span>
-            <span v-if="account.plan" class="agent-plan-chip">{{ account.plan }}</span>
-            <span v-if="account.expired" class="agent-account-expired">
-              {{ t('agentManager.accountExpired') }}
-            </span>
-            <NButton
-              v-if="!account.signedIn || account.expired"
-              quaternary
-              size="tiny"
-              type="primary"
-              class="agent-account-action"
-              @click="$emit('sign-in')"
-            >
-              {{ account.actionLabel || t('agentManager.accountSignIn') }}
-            </NButton>
-          </div>
-        </slot>
-
-        <slot name="quota">
-          <div v-if="quota" class="agent-quota-strip">
-            <div v-if="quotaWindows.length" class="agent-quota-windows">
-              <div
-                v-for="win in quotaWindows"
-                :key="win.id"
-                class="agent-quota-item"
-                :title="win.resetText ? `${win.label} · ${win.displayText || `${clampPercent(win.usedPercent)}%`} · ${win.resetText}` : undefined"
+      <div
+        v-if="aligned || hasTelemetry"
+        class="agent-telemetry"
+        :class="{ 'agent-telemetry--empty': !hasTelemetry }"
+        data-slot="agent-telemetry"
+      >
+        <div class="agent-col-account">
+          <slot name="account">
+            <div v-if="account" class="agent-account-line">
+              <span
+                class="agent-account-dot"
+                :class="{
+                  'agent-account-dot--signed': account.signedIn && !account.expired,
+                  'agent-account-dot--expired': account.expired,
+                }"
+                aria-hidden="true"
+              />
+              <span
+                class="agent-account-label"
+                :class="{ 'agent-account-label--muted': !account.signedIn }"
+                :title="account.label"
               >
-                <div class="agent-quota-head">
-                  <span class="agent-quota-label">{{ win.label }}</span>
-                  <span class="agent-quota-value">{{ win.displayText || `${clampPercent(win.usedPercent)}%` }}</span>
-                </div>
-                <div class="agent-quota-track" aria-hidden="true">
-                  <span
-                    class="agent-quota-fill"
-                    :class="`agent-quota-fill--${quotaTone(win.usedPercent)}`"
-                    :style="{ width: `${clampPercent(win.usedPercent)}%` }"
-                  />
-                </div>
-                <span v-if="win.resetText" class="agent-quota-reset">{{ win.resetText }}</span>
-              </div>
+                {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
+              </span>
+              <span v-if="displayPlan" class="agent-plan-chip">{{ displayPlan }}</span>
+              <span v-if="account.expired" class="agent-account-expired">
+                {{ t('agentManager.accountExpired') }}
+              </span>
             </div>
-            <span v-else-if="quota.balanceText" class="agent-quota-balance">
-              {{ quota.balanceText }}
-            </span>
-            <span v-else-if="quota.error" class="agent-quota-error" :title="quota.error">
-              {{ quota.error }}
-            </span>
-          </div>
-        </slot>
+          </slot>
+        </div>
+
+        <div class="agent-col-quota">
+          <button
+            v-if="showSignInButton"
+            type="button"
+            class="agent-signin-pill"
+            data-testid="agent-sign-in-btn"
+            @click="$emit('sign-in')"
+          >
+            {{ account?.actionLabel || (account?.expired ? t('agentManager.accountReSignIn') : t('agentManager.accountSignIn')) }}
+          </button>
+
+          <slot name="quota">
+            <button
+              v-if="quota && !showSignInButton"
+              type="button"
+              class="agent-quota-trigger"
+              :class="`agent-quota-trigger--${quotaTone}`"
+              :title="quotaTooltip"
+              data-testid="agent-quota-btn"
+              @click="$emit('open-quota')"
+            >
+              <span
+                class="agent-quota-trigger-dot"
+                :class="`agent-quota-trigger-dot--${quotaTone}`"
+                aria-hidden="true"
+              />
+              <span class="agent-quota-trigger-label">{{ t('agentManager.quotaUsage') }}</span>
+              <span v-if="quotaSummaryText" class="agent-quota-trigger-value">{{ quotaSummaryText }}</span>
+              <svg
+                class="agent-quota-trigger-chevron"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </slot>
+        </div>
       </div>
 
       <div class="agent-row-end">
@@ -170,7 +232,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
-  padding: calc(13px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
+  padding: calc(12px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
   color: $text-primary;
   transition: background-color 150ms ease;
 
@@ -187,11 +249,15 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(12px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  gap: calc(10px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
 }
 
 .agent-card--with-telemetry .agent-row-main {
-  grid-template-columns: minmax(210px, 1.15fr) minmax(180px, 1.1fr) auto;
+  grid-template-columns: minmax(190px, 1.05fr) minmax(240px, 1.25fr) auto;
+}
+
+.agent-card--aligned .agent-row-main {
+  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
 }
 
 .agent-identity {
@@ -202,8 +268,8 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 }
 
 .agent-logo {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
   padding: calc(4px * var(--spacing-scale, 1));
   border: var(--border-width, 1px) solid $border-light;
@@ -217,7 +283,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(3px * var(--spacing-scale, 1));
+  gap: calc(2px * var(--spacing-scale, 1));
 }
 
 .agent-name-row {
@@ -225,11 +291,11 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(5px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
+  gap: calc(5px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
 
   h3 {
     margin: 0;
-    font-size: calc(var(--font-size-base, 14px) * 14.5 / 14);
+    font-size: calc(var(--font-size-base, 14px) * 14 / 14);
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.3;
@@ -238,8 +304,8 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 }
 
 .agent-status-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
 }
@@ -263,7 +329,7 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(6px * var(--spacing-scale, 1));
+  gap: calc(5px * var(--spacing-scale, 1));
 }
 
 .agent-meta-row {
@@ -273,14 +339,14 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   flex-wrap: wrap;
   gap: calc(4px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-  color: $text-secondary;
-  line-height: 1.4;
+  color: $text-muted;
+  line-height: 1.35;
 }
 
 .agent-version {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
-  color: $text-secondary;
+  color: $text-muted;
 }
 
 .agent-description {
@@ -295,18 +361,29 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 
 .agent-telemetry {
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 114px;
+  align-items: center;
+  gap: calc(10px * var(--spacing-scale, 1));
+}
+
+.agent-col-account {
+  min-width: 0;
+}
+
+.agent-col-quota {
   display: flex;
-  flex-direction: column;
-  gap: calc(6px * var(--spacing-scale, 1));
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
 }
 
 .agent-account-line {
   min-width: 0;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: calc(6px * var(--spacing-scale, 1));
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
   color: $text-secondary;
 }
 
@@ -316,14 +393,17 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   flex: 0 0 auto;
   border-radius: 50%;
   background: $text-muted;
+  opacity: 0.55;
 }
 
 .agent-account-dot--signed {
   background: $success;
+  opacity: 1;
 }
 
 .agent-account-dot--expired {
   background: $warning;
+  opacity: 1;
 }
 
 .agent-account-label {
@@ -335,7 +415,13 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   font-weight: 500;
 }
 
+.agent-account-label--muted {
+  color: $text-muted;
+  font-weight: 400;
+}
+
 .agent-plan-chip {
+  flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 999px;
   border: var(--border-width, 1px) solid $border-light;
@@ -346,103 +432,123 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 }
 
 .agent-account-expired {
+  flex: 0 0 auto;
   font-size: calc(var(--font-size-base, 14px) * 11 / 14);
   color: $warning;
 }
 
-.agent-quota-strip {
-  min-width: 0;
-}
-
-.agent-quota-windows {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: calc(10px * var(--spacing-scale, 1));
-}
-
-.agent-quota-item {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.agent-quota-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
-  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  line-height: 1.2;
-}
-
-.agent-quota-label {
-  color: $text-muted;
-}
-
-.agent-quota-value {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: $text-primary;
-}
-
-.agent-quota-track {
-  height: 4px;
-  width: 100%;
-  overflow: hidden;
+.agent-signin-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(3px * var(--spacing-scale, 1)) calc(11px * var(--spacing-scale, 1));
+  border: var(--border-width, 1px) solid $border-color;
   border-radius: 999px;
-  background: rgba(var(--text-primary-rgb), 0.1);
+  background: transparent;
+  color: $text-primary;
+  font-family: inherit;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+
+  &:hover {
+    border-color: $accent-primary;
+    background: rgba(var(--text-primary-rgb), 0.05);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 1px;
+  }
 }
 
-.agent-quota-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  transition: width 200ms ease;
+.agent-quota-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--spacing-scale, 1));
+  padding: calc(3px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
+  border: var(--border-width, 1px) solid $border-light;
+  border-radius: 999px;
+  background: rgba(var(--text-primary-rgb), 0.035);
+  color: $text-primary;
+  font-family: inherit;
+  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+
+  &:hover {
+    border-color: $border-color;
+    background: rgba(var(--text-primary-rgb), 0.065);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 1px;
+  }
 }
 
-.agent-quota-fill--normal {
+.agent-quota-trigger--warning {
+  border-color: rgba(var(--warning-rgb), 0.35);
+  background: rgba(var(--warning-rgb), 0.08);
+}
+
+.agent-quota-trigger--danger {
+  border-color: rgba(var(--error-rgb), 0.35);
+  background: rgba(var(--error-rgb), 0.08);
+}
+
+.agent-quota-trigger-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
   background: $accent-primary;
 }
 
-.agent-quota-fill--warning {
+.agent-quota-trigger-dot--warning {
   background: $warning;
 }
 
-.agent-quota-fill--danger {
+.agent-quota-trigger-dot--danger {
   background: $error;
 }
 
-.agent-quota-reset {
-  font-size: calc(var(--font-size-base, 14px) * 10.5 / 14);
-  color: $text-muted;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.agent-quota-trigger-label {
+  color: $text-secondary;
 }
 
-.agent-quota-balance {
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+.agent-quota-trigger-value {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: $text-primary;
 }
 
-.agent-quota-error {
-  display: block;
-  font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
+.agent-quota-trigger--warning .agent-quota-trigger-value {
   color: $warning;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.agent-quota-trigger--danger .agent-quota-trigger-value {
+  color: $error;
+}
+
+.agent-quota-trigger-chevron {
+  flex: 0 0 auto;
+  color: $text-muted;
 }
 
 .agent-row-end {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
+  flex-wrap: nowrap;
+  gap: calc(6px * var(--spacing-scale, 1));
 
   &:not(:has(button, a, .n-switch)) {
     display: none;
@@ -458,12 +564,12 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 .agent-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: calc(6px * var(--spacing-scale, 1));
 }
 
 .agent-row-extra {
-  padding-left: calc(48px * var(--spacing-scale, 1));
+  padding-left: calc(46px * var(--spacing-scale, 1));
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
@@ -473,12 +579,31 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
   }
 }
 
-@container (max-width: 720px) {
+@container (max-width: 740px) {
   .agent-row-main,
-  .agent-card--with-telemetry .agent-row-main {
+  .agent-card--with-telemetry .agent-row-main,
+  .agent-card--aligned .agent-row-main {
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
     gap: calc(10px * var(--spacing-scale, 1));
+  }
+
+  .agent-telemetry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(6px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
+    border-radius: calc(var(--radius-component, 10px) * 0.8);
+    background: rgba(var(--text-primary-rgb), 0.03);
+  }
+
+  .agent-telemetry--empty {
+    display: none;
+  }
+
+  .agent-col-quota {
+    flex: 0 0 auto;
+    justify-content: flex-end;
   }
 
   .agent-description {
@@ -487,12 +612,17 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 
   .agent-row-end {
     justify-content: space-between;
+    flex-wrap: wrap;
     padding-top: calc(6px * var(--spacing-scale, 1));
     border-top: var(--border-width, 1px) solid $border-light;
   }
 
   .agent-controls {
     padding-right: 0;
+  }
+
+  .agent-actions {
+    flex-wrap: wrap;
   }
 
   .agent-row-extra {

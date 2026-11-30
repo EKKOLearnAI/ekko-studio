@@ -1,5 +1,6 @@
-import type { AgentCheckpoint, AgentDefinition, AgentEvent, AgentRunResult, HookResult, Schema, ToolResult } from '../../contracts/plugins'
+import type { AgentAccountInfo, AgentCheckpoint, AgentDefinition, AgentEvent, AgentLoginSession, AgentQuotaInfo, AgentRunResult, HookResult, Schema, ToolResult } from '../../contracts/plugins'
 import { json, validate } from './schema'
+import { validatePluginLink } from './manifest-details'
 
 const string: Schema = { type: 'string' }
 const text: Schema = { type: 'string', minLength: 1 }
@@ -26,6 +27,60 @@ export function agentSettings(value: unknown) {
 }
 export const agentUpdate = (value: unknown) => checked<{ currentVersion: string; latestVersion: string; updateAvailable: boolean; message?: string }>(object({ currentVersion: string, latestVersion: string, updateAvailable: boolean, message: string }, ['currentVersion', 'latestVersion', 'updateAvailable']), value, 'Agent update result')
 export const agentUpgrade = (value: unknown) => checked<{ installedVersion: string; message?: string }>(object({ installedVersion: text, message: string }, ['installedVersion']), value, 'Agent upgrade result')
+export function agentAccount(value: unknown): AgentAccountInfo {
+  return checked(object({
+    signedIn: boolean,
+    label: string,
+    plan: string,
+    expired: boolean,
+    canLogin: boolean,
+    loginMode: choice('oauth', 'device', 'cli', 'terminal'),
+    terminalCommand: string,
+    terminalHint: string,
+    source: string,
+    checkedAt: string,
+  }, ['signedIn']), value, 'Agent account status')
+}
+export function agentQuota(value: unknown): AgentQuotaInfo {
+  const data = checked<AgentQuotaInfo>(object({
+    dashboardUrl: string,
+    terminalCommand: string,
+    terminalHint: string,
+    windows: {
+      type: 'array',
+      items: object({
+        id: text,
+        label: text,
+        usedPercent: { type: 'number', minimum: 0, maximum: 100 },
+        resetsAt: string,
+        displayText: string,
+      }, ['id', 'label', 'usedPercent']),
+    },
+    balanceText: string,
+    plan: string,
+    asOf: string,
+    checkedAt: string,
+    error: string,
+  }, ['windows']), value, 'Agent quota info')
+  if (data.dashboardUrl) validatePluginLink(data.dashboardUrl, 'usage dashboard')
+  return data
+}
+export function agentLoginSession(value: unknown): AgentLoginSession {
+  const data = checked<AgentLoginSession>(object({
+    id: text,
+    mode: choice('oauth', 'device', 'cli', 'terminal'),
+    state: choice('waiting', 'done', 'failed', 'canceled'),
+    url: string,
+    code: string,
+    pasteCallback: boolean,
+    instructions: string,
+    user: string,
+    plan: string,
+    error: string,
+  }, ['id', 'mode', 'state']), value, 'Agent login session')
+  if (data.url) validatePluginLink(data.url, 'login url')
+  return data
+}
 export function agentModels(value: unknown): Awaited<ReturnType<NonNullable<AgentDefinition['modes']['global']>['listModels']>> {
   return checked(object({
     status: choice('ready', 'empty', 'not_installed', 'auth_required', 'unsupported', 'timeout', 'error'), source: string,

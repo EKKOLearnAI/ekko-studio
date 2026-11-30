@@ -54,6 +54,9 @@ return { ok: false, content: '无法保存', error: '目标记录不存在' }
 | management.upgrade | `{ installedVersion, message? }`；输入含 version/expectedVersion，插件自行处理引擎恢复。 |
 | management.remove | `Promise<void>`；只移除受管引擎，成功后 getStatus 必须返回 installed:false，保留源码、配置、凭证及会话数据。 |
 | management.supportsAutoUpdate | `boolean` 或 `Promise<boolean>`；当前安装是否支持无人值守更新，缺省 false，外部托管或需要交互时返回 false。 |
+| management.getAccount | `{ signedIn, label?, plan?, expired?, canLogin?, loginMode?, terminalCommand?, terminalHint?, source?, checkedAt? }`；可选，禁止返回原始 token 或密钥。`loginMode:'terminal'` 可直接复用 Studio 内嵌终端抽屉。 |
+| management.getQuota | `{ windows, balanceText?, plan?, asOf?, checkedAt?, error? }`；可选，入参含 `refresh: boolean`。`windows` 项为 `{ id, label, usedPercent (0–100), resetsAt?, displayText? }`。 可选 dashboardUrl 打开供应商用量页；terminalCommand 和 terminalHint 供超级管理员在内嵌终端主动查看原生用量。 |
+| management.login | `{ start(ctx), poll(sessionId, ctx), submitInput?(sessionId, value, ctx), cancel?(sessionId, ctx) }`；可选，`start/poll/submitInput` 返回 `AgentLoginSession`（`{ id, mode, state, url?, code?, pasteCallback?, instructions?, user?, plan?, error? }`），`url` 必须为 HTTP(S)。 |
 | modes.global.listModels | `{ status, source, scope, models, message? }`；状态和模型字段见 sdk/src/agents.ts。 |
 | runtime.createSession | `{ run, dispose, checkpoint? }`；声明 resume=true 时必须实现 checkpoint。 |
 | checkpoint | `{ schemaVersion: 正整数, data: Json }`，变更格式需要兼容或迁移说明。 |

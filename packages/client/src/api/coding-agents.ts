@@ -276,3 +276,82 @@ export interface AgentUpdatePolicyState {
 }
 export function getAgentUpdatePolicies() { return request<{agents:Record<string,AgentUpdatePolicyState>}>('/api/coding-agents/update-policies') }
 export function setAgentAutoUpdate(id: CodingAgentId, autoUpdate: boolean) { return request<{agents:Record<string,AgentUpdatePolicyState>}>(`/api/coding-agents/${id}/update-policy`, {method:'PUT',body:JSON.stringify({autoUpdate})}) }
+
+export type CodingAgentLoginMode = 'oauth' | 'device' | 'cli' | 'terminal'
+
+export interface CodingAgentAccountStatus {
+  supported: boolean
+  signedIn: boolean
+  label?: string
+  plan?: string
+  expired?: boolean
+  canLogin?: boolean
+  loginMode?: CodingAgentLoginMode
+  source?: string
+  checkedAt: string
+}
+
+export interface CodingAgentQuotaWindow {
+  id: string
+  label: string
+  usedPercent: number
+  resetsAt?: string
+  displayText?: string
+}
+
+export interface CodingAgentQuotaStatus {
+  supported: boolean
+  windows: CodingAgentQuotaWindow[]
+  balanceText?: string
+  plan?: string
+  asOf?: string
+  checkedAt: string
+  error?: string
+}
+
+export interface CodingAgentTelemetryEntry {
+  id: CodingAgentId
+  account: CodingAgentAccountStatus
+  quota: CodingAgentQuotaStatus
+}
+
+export interface CodingAgentLoginSession {
+  id: string
+  agentId: CodingAgentId
+  mode: CodingAgentLoginMode
+  state: 'waiting' | 'done' | 'failed' | 'canceled'
+  url?: string
+  code?: string
+  pasteCallback?: boolean
+  instructions?: string
+  user?: string
+  plan?: string
+  error?: string
+}
+
+export function fetchCodingAgentsTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+  const params = new URLSearchParams()
+  if (options.refresh) params.set('refresh', 'true')
+  if (options.agent) params.set('agent', options.agent)
+  const query = params.toString()
+  return request<{ agents: Record<string, CodingAgentTelemetryEntry> }>(`/api/coding-agents/telemetry${query ? `?${query}` : ''}`)
+}
+
+export function startCodingAgentLogin(id: CodingAgentId) {
+  return request<CodingAgentLoginSession>(`/api/coding-agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
+}
+
+export function pollCodingAgentLogin(sessionId: string) {
+  return request<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`)
+}
+
+export function submitCodingAgentLoginInput(sessionId: string, value: string) {
+  return request<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}/input`, {
+    method: 'POST',
+    body: JSON.stringify({ value }),
+  })
+}
+
+export function cancelCodingAgentLogin(sessionId: string) {
+  return request<{ canceled: boolean }>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+}

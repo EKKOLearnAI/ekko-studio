@@ -3224,6 +3224,128 @@
         }
       }
     },
+    "/api/coding-agents/login/{sessionId}": {
+      "get": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Get :sessionId",
+        "description": "GET /api/coding-agents/login/:sessionId",
+        "operationId": "pollLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Delete :sessionId",
+        "description": "DELETE /api/coding-agents/login/:sessionId",
+        "operationId": "cancelLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/coding-agents/login/{sessionId}/input": {
+      "post": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Create input",
+        "description": "POST /api/coding-agents/login/:sessionId/input",
+        "operationId": "submitLoginInput",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/coding-agents/runs/{sessionId}": {
       "delete": {
         "tags": [
@@ -3306,6 +3428,56 @@
             }
           }
         }
+      }
+    },
+    "/api/coding-agents/telemetry": {
+      "get": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Get telemetry",
+        "description": "GET /api/coding-agents/telemetry",
+        "operationId": "telemetry",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/coding-agents/update-policies": {
@@ -3700,6 +3872,42 @@
             }
           }
         }
+      }
+    },
+    "/api/coding-agents/{id}/login": {
+      "post": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Create login",
+        "description": "POST /api/coding-agents/:id/login",
+        "operationId": "startLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/coding-agents/{id}/mcp/servers": {
@@ -12781,6 +12989,169 @@
         ]
       }
     },
+    "/api/studio/agents/{id}/login": {
+      "post": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Create login",
+        "description": "POST /api/studio/agents/:id/login",
+        "operationId": "startLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/login/{sessionId}": {
+      "get": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Get :sessionId",
+        "description": "GET /api/studio/agents/:id/login/:sessionId",
+        "operationId": "pollLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Delete :sessionId",
+        "description": "DELETE /api/studio/agents/:id/login/:sessionId",
+        "operationId": "cancelLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/login/{sessionId}/input": {
+      "post": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Create input",
+        "description": "POST /api/studio/agents/:id/login/:sessionId/input",
+        "operationId": "submitLoginInput",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/studio/agents/{id}/models": {
       "get": {
         "tags": [
@@ -12940,6 +13311,42 @@
         "summary": "Get status",
         "description": "GET /api/studio/agents/:id/status",
         "operationId": "status",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/telemetry": {
+      "get": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Get telemetry",
+        "description": "GET /api/studio/agents/:id/telemetry",
+        "operationId": "telemetry",
         "security": [
           {
             "BearerAuth": []
