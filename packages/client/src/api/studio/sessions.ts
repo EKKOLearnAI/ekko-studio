@@ -212,13 +212,6 @@ export async function fetchSessions(source?: string, limit?: number, profile?: s
   return res.sessions
 }
 
-export async function fetchArchivedSessions(offset: number, limit: number, profile?: string | null, include?: string): Promise<{ sessions: SessionSummary[]; hasMore: boolean }> {
-  const params = new URLSearchParams({ category: 'archived', offset: String(offset), limit: String(limit) })
-  if (profile) params.set('profile', profile)
-  if (include) params.set('include', include)
-  return request(`/api/studio/sessions?${params}`)
-}
-
 export async function fetchSessionCategories(): Promise<SessionCategory[]> {
   const res = await request<{ categories: SessionCategory[] }>('/api/studio/session-categories')
   return res.categories

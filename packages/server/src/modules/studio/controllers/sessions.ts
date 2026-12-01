@@ -510,10 +510,10 @@ export async function list(ctx: any) {
   const requestedOffset = Number(ctx.query.offset)
   const offset = Number.isSafeInteger(requestedOffset) && requestedOffset > 0 ? requestedOffset : 0
   const category = ctx.query.category
-  const categoryId = category === 'none' ? null : category === undefined || category === 'pinned' || category === 'archived' ? undefined : Number(category)
+  const categoryId = category === 'none' ? null : category === undefined || category === 'pinned' ? undefined : Number(category)
   if (categoryId !== undefined && categoryId !== null && (!Number.isSafeInteger(categoryId) || categoryId <= 0)) {
     ctx.status = 400
-    ctx.body = { error: 'category must be a positive integer, none, pinned, or archived' }
+    ctx.body = { error: 'category must be a positive integer, none, or pinned' }
     return
   }
   const readIds = (raw: unknown): string[] => (Array.isArray(raw) ? raw : raw ? [raw] : [])
@@ -532,18 +532,17 @@ export async function list(ctx: any) {
     ...(includedIds !== undefined ? { includeSessionIds: includedIds } : {}),
     sources: source ? undefined : requestedSessionSources(),
     profiles: visibleProfiles,
-    includeArchived: category === 'archived',
-    archivedOnly: category === 'archived',
+    includeArchived: false,
     excludeSessionIds: [...getPendingDeletedSessionIds(), ...excludedIds],
   }
   const allSessions = localListSessions(profile, source, effectiveLimit + (paginated ? 1 : 0), {
     ...listOptions,
     ...(paginated ? { offset } : {}),
   })
-  const visibleSessions = filterByAllowedProfiles(ctx, allSessions).filter(s =>
-    isRequestedSessionSource(source, s.source) && (!knownProfiles || knownProfiles.has(s.profile || 'default')),
-  )
-  const sessions = filterPendingDeletedSessions(category === 'archived' ? visibleSessions : filterArchivedSessions(visibleSessions))
+  const sessions = filterPendingDeletedSessions(filterArchivedSessions(filterByAllowedProfiles(ctx, allSessions).filter(s =>
+      isRequestedSessionSource(source, s.source) &&
+      (!knownProfiles || knownProfiles.has(s.profile || 'default')),
+    )))
   ctx.body = {
     sessions: paginated ? sessions.slice(0, effectiveLimit) : sessions,
     ...(paginated ? {
@@ -773,19 +772,19 @@ export async function search(ctx: any) {
     ? undefined
     : listProfileNamesFromDisk().filter(name => !allowedProfiles || allowedProfiles.has(name))
   const pendingDeletedIds = [...getPendingDeletedSessionIds()]
+  const includeArchived = ctx.query.includeArchived === 'true'
   const results = localSearchSessions(profile, q, limit && limit > 0 ? limit : 20, {
     sources: requestedSessionSources(source),
     profiles: searchableProfiles,
-    includeArchived: ctx.query.includeArchived === 'true',
+    includeArchived,
     excludeSessionIds: pendingDeletedIds,
   })
   const knownProfiles = profile ? null : new Set(searchableProfiles)
-  ctx.body = {
-    results: filterPendingDeletedSessions((ctx.query.includeArchived === 'true' ? (items: typeof results) => items : filterArchivedSessions)(filterByAllowedProfiles(ctx, results).filter(s =>
-      isRequestedSessionSource(source, s.source) &&
-      (!knownProfiles || knownProfiles.has(s.profile || 'default')),
-    ))),
-  }
+  const visible = filterByAllowedProfiles(ctx, results).filter(s =>
+    isRequestedSessionSource(source, s.source) &&
+    (!knownProfiles || knownProfiles.has(s.profile || 'default')),
+  )
+  ctx.body = { results: filterPendingDeletedSessions(includeArchived ? visible : filterArchivedSessions(visible)) }
 }
 
 function personDisplaySession<T extends { id: string; messages?: any[] }>(session: T): T {

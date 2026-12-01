@@ -641,9 +641,6 @@ export default {
   },
 
   chat: {
-    archivedSessions: 'Arşivlenen oturumlar',
-    activeSessions: 'Etkin oturumlar',
-    includeArchivedSessions: 'Arşivlenen oturumları dahil et',
     clarifySendFailed: 'Yanıtınızın alındığı doğrulanmadı. Yanıtınız korundu. Lütfen tekrar deneyin.',
     approvalSendFailed: 'Onay kararınız doğrulanmadı. Lütfen tekrar deneyin.',
     voiceInput: {

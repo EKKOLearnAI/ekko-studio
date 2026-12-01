@@ -94,7 +94,6 @@ export interface SessionListOptions {
   sources?: string[]
   profiles?: string[]
   includeArchived?: boolean
-  archivedOnly?: boolean
   excludeSessionIds?: string[]
   historySource?: string
 }
@@ -709,9 +708,7 @@ function sessionFilterSql(
     }
     params.push(...BUILTIN_HISTORY_SOURCES, ...BUILTIN_EKKO_AGENT_IDS)
   }
-  if (options.archivedOnly) {
-    clauses.push('COALESCE(s.is_archived, 0) != 0')
-  } else if (options.includeArchived === false) {
+  if (options.includeArchived === false) {
     clauses.push('COALESCE(s.is_archived, 0) = 0')
   }
   if (options.pinned !== undefined) clauses.push(options.pinned ? 's.is_pinned = 1' : 's.is_pinned = 0')
