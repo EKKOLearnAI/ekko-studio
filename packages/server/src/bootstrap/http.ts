@@ -560,6 +560,9 @@ export async function bootstrap() {
   activeGroupChatServer.setChatRunService(chatRunServer)
   chatRunServer.init()
   const mobileTerminal = setupMobileTerminal(activeGroupChatServer.getIO(), context => {
+    if (context.source === 'agent') {
+      return context.sourceId === 'agent-management' ? { profile: context.profile, workspace: '' } : null
+    }
     if (context.source === 'single') {
       const session = getTerminalSessionMetadata(context.sourceId)
       return session ? { profile: session.profile, workspace: session.workspace || '' } : null

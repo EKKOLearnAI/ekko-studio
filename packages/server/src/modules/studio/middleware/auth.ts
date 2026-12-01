@@ -307,11 +307,15 @@ export async function inspectAppUserToken(token: string): Promise<AppUserTokenIn
   }
 }
 
-export async function authenticateUserToken(token: string): Promise<AuthenticatedUser | null> {
+function isInteractiveLogin(payload: JwtPayload): boolean {
+  return payload.type === 'app_access' || payload.purpose === 'interactive'
+}
+
+export async function authenticateUserToken(token: string, interactiveOnly = false): Promise<AuthenticatedUser | null> {
   const secret = await getJwtSecret()
 
   const payload = token ? verifyUserJwt(token, secret) : null
-  if (!payload) return null
+  if (!payload || (interactiveOnly && !isInteractiveLogin(payload))) return null
 
   if (payload.type === 'app_access' && !isAppConnectionTokenActive(
     payload.app_device_code || '',
@@ -510,7 +514,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   if (personRefs.length) ctx.state.personSession = getSession(personRefs[0])
   ctx.state.user = toAuthenticatedUser(user)
   // Legacy access JWTs cannot distinguish a browser login from a model run.
-  ctx.state.interactiveLogin = payload.type === 'app_access' || payload.purpose === 'interactive'
+  ctx.state.interactiveLogin = isInteractiveLogin(payload)
   touchUserLogin(user.id)
   await next()
 }

@@ -2,6 +2,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({ role: 'user', active: true, access: true, internal: true, sessionId: undefined as string | undefined, handled: vi.fn(), touched: vi.fn() }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/token-auth', () => ({ getToken: async () => 'fixture-jwt-secret' }))
+vi.mock('../../packages/server/src/modules/studio/repositories/app-connections-store', () => ({
+  isAppConnectionTokenActive: (code: string) => code === 'paired-device',
+}))
 vi.mock('../../packages/server/src/modules/studio/services/session-shares/http-access', () => ({ handleSessionShareHttp: async () => false }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: { recognizes: () => false } }))
 vi.mock('../../packages/server/src/modules/studio/repositories/users-store', () => ({
@@ -18,7 +21,7 @@ vi.mock('../../packages/server/src/modules/studio/services/model-api/keys', () =
   touchModelApiKey: fixture.touched,
 }))
 
-import { issueUserJwt, issueModelRunJwt, requireUserJwt, requireInteractiveSuperAdmin, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
+import { authenticateUserToken, issueAppJwt, issueUserJwt, issueModelRunJwt, requireUserJwt, requireInteractiveSuperAdmin, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
 import { configureModelGatewayAdapters } from '../../packages/server/src/modules/studio/public/model-gateway-adapters'
 import { modelGatewayMiddleware } from '../../packages/server/src/modules/studio/middleware/model-gateway'
 import { LEGACY_PROVIDER_CREDENTIAL } from '../../packages/server/src/modules/studio/contracts/legacy-provider-credential'
@@ -45,13 +48,16 @@ it('allows only an interactive super-admin login to manage agent accounts', asyn
   const path = '/api/coding-agents/copilot/login'
   for (const [token, permitted] of [
     [await issueUserJwt(user), true],
+    [await issueAppJwt(user, 'paired-device', 'lan'), true],
+    [await issueAppJwt(user, 'revoked-device', 'lan'), false],
     [await issueModelRunJwt(user), false],
   ] as const) {
     next.mockClear()
+    expect(Boolean(await authenticateUserToken(token, true))).toBe(permitted)
     const request = ctx(path, token)
     await requireUserJwt(request, () => requireInteractiveSuperAdmin(request, next))
     expect(next).toHaveBeenCalledTimes(permitted ? 1 : 0)
-    if (!permitted) expect(request.status).toBe(403)
+    if (!permitted) expect([401, 403]).toContain(request.status)
   }
   const runBound = ctx(path, '')
   runBound.state.user = user
