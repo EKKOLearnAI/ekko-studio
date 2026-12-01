@@ -3581,6 +3581,12 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_33_1: "Le gestionnaire d’agents affiche une liste compacte regroupant les agents installés, les agents de plugins et les agents non installés. Vous pouvez filtrer par état d’installation ou rechercher par nom. (#3927)",
+    new_0_8_33_2: "Le gestionnaire affiche l’état de connexion des agents de programmation intégrés compatibles. Vous pouvez vous connecter par autorisation d’appareil ou dans le terminal intégré. Selon l’agent, les limites d’abonnement, l’heure de réinitialisation ou le solde sont aussi visibles. (#3928)",
+    new_0_8_33_3: "Les agents de plugins peuvent utiliser le SDK de plugins Studio pour afficher l’état du compte, l’utilisation et la connexion dans les mêmes fenêtres du gestionnaire. (#3928)",
+    new_0_8_33_4: "Dans les applications mobiles compatibles, les super-administrateurs peuvent ouvrir un terminal interactif depuis le gestionnaire pour consulter l’utilisation de certains agents via leur CLI. La connexion se fait sur l’appareil qui exécute Studio. (#3929)",
+    new_0_8_33_5: "Studio conserve cinq minutes les données de compte et de quota des agents afin de limiter les requêtes répétées depuis les clients de bureau et mobiles. Les données sont relues après une connexion depuis Studio. (#3930)",
+    new_0_8_33_6: "Correction d’une erreur de transcription avec xAI et ElevenLabs. Une transcription vide renvoyée avec succès pour un enregistrement silencieux est traitée comme une absence de parole. (#3922)",
     new_0_8_32_1: "Les réglages du cache des invites sont conservés lors de la conversion de protocole dans la passerelle de modèles pour Claude, Qwen OAuth et le service officiel OpenAI Chat. Les requêtes OpenCode Go et Zen successives peuvent réutiliser le même identifiant de session. (#3913)",
     new_0_8_32_2: "Correction d’un problème qui pouvait compter à zéro les accès au cache de Moonshot. Les réponses avec ou sans streaming et les statistiques d’Ekko distinguent les entrées ordinaires, les lectures du cache et les écritures dans le cache. (#3913)",
     new_0_8_32_3: "Les consignes de sortie de Studio en chinois et en anglais demandent aux agents d’utiliser des chemins absolus pour les liens de fichiers locaux dans les résumés de modifications et les revues de code. (#3919)",

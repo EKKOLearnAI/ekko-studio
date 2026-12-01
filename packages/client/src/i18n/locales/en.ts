@@ -3998,6 +3998,12 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_33_1: "Agent Manager now uses a compact list grouped into installed, plugin, and uninstalled agents. Filter by installation status or search by name. (#3927)",
+    new_0_8_33_2: "Check sign-in status for supported built-in coding agents and sign in with device authorization or the embedded terminal. Agents with usage data can show subscription limits, reset times, or balances. (#3928)",
+    new_0_8_33_3: "Plugin agents can use the Studio Plugin SDK to provide account status, usage, and sign-in in the same Agent Manager dialogs. (#3928)",
+    new_0_8_33_4: "Compatible mobile apps can open an interactive terminal from Agent Manager so super admins can look up CLI usage for some agents. Agent sign-in stays on the device running Studio. (#3929)",
+    new_0_8_33_5: "Studio caches agent account and quota readings for five minutes to reduce repeated requests from desktop and mobile. It reads them again after sign-in through Studio. (#3930)",
+    new_0_8_33_6: "Fixed xAI and ElevenLabs transcription reporting silent recordings as errors. A successful empty transcript is handled as no speech detected. (#3922)",
     new_0_8_32_1: "Fixed lost prompt cache settings during model gateway protocol conversion for Claude, Qwen OAuth, and official OpenAI Chat. Consecutive OpenCode Go and Zen requests can reuse the same session ID. (#3913)",
     new_0_8_32_2: "Fixed Moonshot cache hits sometimes being counted as zero. Streaming and non-streaming responses and Ekko usage reports distinguish regular input, cache reads, and cache writes. (#3913)",
     new_0_8_32_3: "Studio’s Chinese and English output guidelines now tell agents to use absolute paths for clickable local file links in change summaries and code reviews. (#3919)",

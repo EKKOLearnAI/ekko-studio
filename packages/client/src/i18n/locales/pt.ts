@@ -3581,6 +3581,12 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_33_1: "O gestor de agentes passou a usar uma lista compacta, organizada em agentes instalados, agentes de extensões e agentes não instalados. É possível filtrar pelo estado da instalação ou pesquisar pelo nome. (#3927)",
+    new_0_8_33_2: "Consulte o estado de sessão dos agentes de programação integrados compatíveis e inicie sessão por autorização de dispositivo ou no terminal integrado. Conforme o agente, também são apresentados os limites da subscrição, os horários de reposição ou o saldo. (#3928)",
+    new_0_8_33_3: "Os agentes de extensões podem usar o Studio Plugin SDK para disponibilizar o estado da conta, consultas de utilização e início de sessão nas mesmas janelas do gestor. (#3928)",
+    new_0_8_33_4: "Nas aplicações móveis compatíveis, os superadministradores podem abrir um terminal interativo no gestor para consultar a utilização de alguns agentes pela CLI. O início de sessão é efetuado no dispositivo que executa o Studio. (#3929)",
+    new_0_8_33_5: "O Studio guarda os dados de conta e quota dos agentes durante cinco minutos para reduzir pedidos repetidos de aplicações móveis e de computador. Os dados são consultados novamente após o início de sessão pelo Studio. (#3930)",
+    new_0_8_33_6: "Corrigido um erro de transcrição com xAI e ElevenLabs. Quando uma gravação silenciosa produz uma transcrição vazia com sucesso, o Studio trata-a como uma gravação sem fala detetada. (#3922)",
     new_0_8_32_1: "Foi corrigida a perda das configurações de cache de prompts na conversão de protocolos do gateway para Claude, Qwen OAuth e OpenAI Chat oficial. Solicitações consecutivas do OpenCode Go e Zen podem reutilizar o mesmo ID de sessão. (#3913)",
     new_0_8_32_2: "Foi corrigido um problema que podia contabilizar como zero os acertos de cache da Moonshot. Respostas com e sem streaming e os relatórios do Ekko distinguem entrada normal, leitura e gravação no cache. (#3913)",
     new_0_8_32_3: "As instruções de saída do Studio em chinês e inglês orientam os agentes a usar caminhos absolutos em links de arquivos locais nos resumos de alterações e nas revisões de código. (#3919)",
