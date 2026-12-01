@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
-import type { AgentAccountInfo, AgentQuotaInfo, AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
+import type { AgentAccountInfo, AgentQuotaInfo, AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentPermissionMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
+import { DEFAULT_AGENT_PERMISSION_MODE, isAgentPermissionMode, normalizeAgentPermissionMode } from '../../contracts/agents/permission-mode'
 import { AgentTelemetryCache } from '../../public/agent-telemetry-cache'
 import { PluginEffects } from './effects'
 import { PluginError } from './errors'
@@ -36,6 +37,7 @@ export function validateAgent(definition: AgentDefinition): void {
   if (modes.scoped && (!Array.isArray(modes.scoped.protocols) || !modes.scoped.protocols.length || modes.scoped.protocols.some(value => !['chat_completions', 'codex_responses', 'anthropic_messages'].includes(value)))) throw new PluginError('Scoped Agent requires supported protocols')
   const features = definition.features
   if (!features || !Array.isArray(features.surfaces) || !features.surfaces.length || features.surfaces.some(value => !['chat', 'group-chat', 'workflow', 'api'].includes(value)) || typeof features.streaming !== 'boolean' || typeof features.resume !== 'boolean') throw new PluginError('Invalid Agent features')
+  if (features.permissionModes !== undefined && (!Array.isArray(features.permissionModes) || !features.permissionModes.length || features.permissionModes.some(value => !isAgentPermissionMode(value)))) throw new PluginError('Invalid Agent permissionModes')
   if ('images' in features || 'files' in features || 'supportsImages' in features || 'supportsFiles' in features) throw new PluginError('Images and files are required Agent inputs, not optional capabilities')
 }
 
@@ -70,7 +72,9 @@ export class PluginAgentRuntime {
     return { id: this.id, pluginId: this.owner.record.manifest.id, name: d.name, vendor: d.vendor, description: d.description || '',
       icon: d.icon || this.owner.record.manifest.icon || '', origin: 'plugin' as const,
       ...(this.installGuideUrl ? { installGuideUrl: this.installGuideUrl } : {}),
-      modes: Object.keys(d.modes) as AgentMode[], surfaces: d.features.surfaces,
+      modes: Object.keys(d.modes) as AgentMode[],
+      permissionModes: (d.features.permissionModes ? [...new Set(d.features.permissionModes)] : ['full_access', 'ask']) as AgentPermissionMode[],
+      surfaces: d.features.surfaces,
       actions: {
         settings: !!d.management.settings,
         checkUpdate: !!d.management.checkUpdate,
@@ -254,13 +258,14 @@ export class PluginAgentRuntime {
     })
   }
   async execute(input: {
-    identity: PluginIdentity & { sessionId: string; runId: string }; mode: AgentMode; paths: { runtimeDir: string; workspaceDir: string }
+    identity: PluginIdentity & { sessionId: string; runId: string }; mode: AgentMode; permissionMode?: AgentPermissionMode; paths: { runtimeDir: string; workspaceDir: string }
     request: AgentRunInput; model: AgentScopedModel | { model?: string; reasoningEffort?: string }
     signal: AbortSignal; deadlineAt: number; attachments: AgentRunContext['attachments']; emit(event: AgentEvent): Promise<void>
     mcpServers?: AgentRunContext['mcpServers']; interactions?: AgentRunContext['interactions']
   }): Promise<AgentRunResult> {
     if (this.updating) throw new PluginError('Agent is upgrading', 'AGENT_BUSY', 409)
     if (!this.definition.modes[input.mode]) throw new PluginError('Agent mode is unavailable')
+    const permissionMode = normalizeAgentPermissionMode(input.permissionMode, DEFAULT_AGENT_PERMISSION_MODE)
     const identity = { ...input.identity, agentId: this.id }
     const key = JSON.stringify([identity.userId, identity.profile, identity.sessionId, input.mode])
     let entry = this.sessions.get(key)
@@ -274,7 +279,7 @@ export class PluginAgentRuntime {
         const resumeState = this.definition.features.resume ? await store.get('checkpoint') : undefined
         let engine: AgentSession | undefined
         await effects.acquire(async () => {
-          engine = await this.definition.runtime.createSession({ identity: Object.freeze(identity), mode: input.mode, paths: Object.freeze(input.paths),
+          engine = await this.definition.runtime.createSession({ identity: Object.freeze(identity), mode: input.mode, permissionMode, paths: Object.freeze(input.paths),
             resumeState: resumeState as unknown as import('../../contracts/plugins').AgentCheckpoint | undefined,
             signal: effects.controller.signal, log: this.owner.context().log, lifecycle: { add: dispose => effects.add(dispose), acquire: acquire => effects.acquire(acquire) } })
           if (typeof engine?.run !== 'function' || typeof engine.dispose !== 'function' || this.definition.features.resume && typeof engine.checkpoint !== 'function') throw new PluginError('Invalid Agent session implementation')
@@ -294,7 +299,7 @@ export class PluginAgentRuntime {
         signal.throwIfAborted()
         const base = this.owner.runContext(identity, signal)
         const context = { ...base, identity: Object.freeze(identity), paths: Object.freeze(input.paths),
-          mode: input.mode, model: Object.freeze(input.model), signal, deadlineAt: input.deadlineAt,
+          mode: input.mode, permissionMode, model: Object.freeze(input.model), signal, deadlineAt: input.deadlineAt,
           state: { ...base.state, agentSession: base.state.plugin.namespace('agent-runtime', this.definition.id, String(identity.userId), identity.profile, identity.sessionId, input.mode) },
           log: this.owner.context().log, lifecycle: { add: (dispose: () => void | Promise<void>) => runEffects.add(dispose), acquire: acquire => runEffects.acquire(acquire) },
           attachments: {
@@ -302,7 +307,13 @@ export class PluginAgentRuntime {
             read: async (assetId: string) => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); return input.attachments.read(assetId) },
           }, mcpServers: Object.freeze(input.mcpServers || {}),
           interactions: {
-            approve: async request => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); if (!input.interactions) throw new PluginError('Agent interactions are unavailable'); return input.interactions.approve(request) },
+            approve: async request => {
+              signal.throwIfAborted()
+              await this.owner.ports.authorize(identity)
+              if (permissionMode === 'full_access') return { outcome: 'approved' as const }
+              if (!input.interactions) throw new PluginError('Agent interactions are unavailable')
+              return input.interactions.approve(request)
+            },
             clarify: async request => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); if (!input.interactions) throw new PluginError('Agent interactions are unavailable'); return input.interactions.clarify(request) },
           }, output: { emit: async (event: AgentEvent) => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); await input.emit(agentEvent(event)) } },
         } as AgentRunContext

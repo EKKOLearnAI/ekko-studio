@@ -474,6 +474,7 @@ export interface Session {
   codingAgentId?: ChatCodingAgentId
   codingAgentMode?: 'global' | 'scoped'
   agentPreset?: string
+  permissionMode?: 'full_access' | 'ask'
   botType?: string
   messages: Message[]
   messagesLoaded?: boolean
@@ -1212,6 +1213,7 @@ export function mapHermesSession(s: SessionSummary): Session {
     provider: s.provider || (s as any).billing_provider || '',
     apiMode: s.api_mode,
     agentPreset: s.agent_preset || undefined,
+    permissionMode: s.permission_mode === 'ask' ? 'ask' : 'full_access',
     botType: s.bot_type || undefined,
     reasoningEffort: s.reasoning_effort || undefined,
     messageCount: s.message_count,
@@ -2099,6 +2101,7 @@ function createChatState(scopedSessionId?: string) {
     codingAgentId?: ChatCodingAgentId
     codingAgentMode?: 'global' | 'scoped'
     agentPreset?: string
+    permissionMode?: 'full_access' | 'ask'
     workspace?: string | null
     categoryId?: number | null
     baseUrl?: string
@@ -2118,6 +2121,7 @@ function createChatState(scopedSessionId?: string) {
       codingAgentId,
       codingAgentMode,
       agentPreset: options.agentPreset,
+      permissionMode: options.permissionMode === 'ask' ? 'ask' : 'full_access',
       messages: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -2435,6 +2439,7 @@ function createChatState(scopedSessionId?: string) {
     codingAgentId?: ChatCodingAgentId
     codingAgentMode?: 'global' | 'scoped'
     agentPreset?: string
+    permissionMode?: 'full_access' | 'ask'
     workspace?: string | null
     categoryId?: number | null
     baseUrl?: string
@@ -2455,6 +2460,7 @@ function createChatState(scopedSessionId?: string) {
       codingAgentId,
       codingAgentMode: options.codingAgentMode,
       agentPreset: options.agentPreset,
+      permissionMode: runtimeMode.value === 'global_agent' ? 'full_access' : (options.permissionMode === 'ask' ? 'ask' : 'full_access'),
       workspace: options.workspace,
       categoryId: options.categoryId,
       baseUrl: options.baseUrl,
@@ -3814,6 +3820,11 @@ function createChatState(scopedSessionId?: string) {
   }
 
   function applyResumedSessionSettings(data: ResumeSessionPayload) {
+    if (data.permission_mode === 'ask' || data.permission_mode === 'full_access') {
+      const target = sessions.value.find(item => item.id === data.session_id)
+      if (target) target.permissionMode = data.permission_mode
+      if (activeSession.value?.id === data.session_id) activeSession.value.permissionMode = data.permission_mode
+    }
     applySessionSettingsUpdate({
       event: 'session.settings.updated',
       session_id: data.session_id,
@@ -4078,6 +4089,9 @@ function createChatState(scopedSessionId?: string) {
           : {}),
         // An absent override preserves the agent's native reasoning setting.
         reasoning_effort: activeSession.value?.reasoningEffort || undefined,
+        permission_mode: runtimeMode.value === 'global_agent' || sessionSource === 'workflow' || sessionSource === 'group_chat'
+          ? 'full_access'
+          : (activeSession.value?.permissionMode || 'full_access'),
         push_enabled: activeSession.value?.pushEnabled !== false,
       }
       if (shouldSendInitialSessionConfig && activeSession.value) {

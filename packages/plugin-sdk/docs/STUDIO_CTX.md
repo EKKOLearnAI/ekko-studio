@@ -10,8 +10,8 @@
 | RunContext | identity、signal、config、permissions、features、host、state、session.get、workspace.read/write、tools.call、messages.notify/emit、lifecycle | RPC、命令、工具、钩子或动作本次调用，最长 120 秒 |
 | ClientContext / mount | plugin、identity、locale、view/slot/location/data、signal、config、host、state、rpc.call、events.on、messages.on、ui、lifecycle | 当前 iframe 页面 |
 | AgentManagementContext | identity.agentId、可选 mode、signal、log、lifecycle、progress | 单次管理调用，最长 120 秒 |
-| AgentSessionContext | identity.agentId/sessionId、mode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
-| AgentRunContext | 普通 RunContext 加 paths/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
+| AgentSessionContext | identity.agentId/sessionId、mode、可选 permissionMode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
+| AgentRunContext | 普通 RunContext 加 paths/permissionMode/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
 
 身份来自宿主，不可信任浏览器传入的 userId/Profile。config 为插件全局配置，前端不可见 secret。
 paths.dataDir 保存稳定插件私有文件；Agent paths.runtimeDir/workspaceDir 分别为原生会话运行目录和实际工作区。

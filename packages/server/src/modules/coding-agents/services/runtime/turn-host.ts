@@ -14,4 +14,5 @@ export interface NativeTurnHost extends AcpEventHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(usage?: any): void
   fail(message: string): void
+  requestApproval?(input: { title: string; description: string; command?: string }): Promise<'once' | 'deny'>
 }

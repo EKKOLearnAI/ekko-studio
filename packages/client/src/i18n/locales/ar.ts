@@ -1164,6 +1164,12 @@ export default {
 
   // Chat
   chat: {
+    permissionMode: "وضع الأذونات",
+    permissionModeFullAccess: "وصول كامل",
+    permissionModeFullAccessHint: "الموافقة تلقائيًا على جميع استدعاءات الأدوات دون مطالبة",
+    permissionModeAsk: "طلب الموافقة",
+    permissionModeAskHint: "طلب الموافقة قبل الإجراءات الحساسة أو استدعاءات الأدوات",
+    permissionModeAskUnsupported: "يدعم هذا الوكيل وضع الوصول الكامل فقط",
     selectMessages: "تحديد الرسائل",
     messagesSelected: "تم تحديد {count}",
     deleteSelectedMessages: "حذف المحدد",

@@ -118,6 +118,7 @@ export interface CodingAgentRunLaunch {
   state?: SessionState
   sessionSource?: 'global_agent' | 'workflow' | 'group_chat'
   reasoningEffort?: string
+  permissionMode?: 'full_access' | 'ask'
   approvalRequired?: boolean
   studioMcpTokenFile?: string
   nativeSystemPrompt?: string
@@ -243,6 +244,7 @@ export interface ManagedCodingAgentRun {
   turnActive?: boolean
   disposeAfterTurn?: boolean
   piUiRequests?: Map<string, any>
+  pendingApprovals?: Map<string, { resolve: (choice: 'once' | 'deny') => void; timeoutTimer?: ReturnType<typeof setTimeout> }>
   piTextBuffer?: string
   piCurrentMessageText?: string
   piRpcRequests?: Map<string, PiRpcPendingRequest>
@@ -699,7 +701,7 @@ export class CodingAgentRunManager {
     return [...this.runs.values()].some(run => run.launch.agentId === id && !run.exited && (
       childIsRunning(run.currentChild) || Boolean(run.pty) || run.turnActive === true
       || run.state.isWorking || run.state.queue.length > 0 || Boolean(run.pendingChatCompletionEvent)
-      || Boolean(run.piUiRequests?.size) || Boolean(run.piRpcRequests?.size)
+      || Boolean(run.piUiRequests?.size) || Boolean(run.piRpcRequests?.size) || Boolean(run.pendingApprovals?.size)
       || run.state.events.some(entry => /^(approval|clarify|calendar|reminder)\.requested$/.test(entry.event))
     ))
   }
@@ -729,6 +731,7 @@ export class CodingAgentRunManager {
   isSessionLaunchCompatible(sessionId: string, launch: {
     agentId: string
     mode?: 'scoped' | 'global'
+    permissionMode?: 'full_access' | 'ask'
     provider?: string
     model?: string
     reasoningEffort?: string
@@ -740,6 +743,7 @@ export class CodingAgentRunManager {
     const mode = launch.mode === 'global' ? 'global' : 'scoped'
     if (run.launch.agentId !== launch.agentId) return false
     if (run.launch.mode !== mode) return false
+    if ((run.launch.permissionMode || 'full_access') !== (launch.permissionMode || 'full_access')) return false
     if (run.launch.studioMcpTokenFile !== launch.studioMcpTokenFile) return false
     if (mode === 'global' && String(run.launch.model || '').trim() !== String(launch.model || '').trim()) return false
     if (mode === 'scoped') {
@@ -1158,6 +1162,17 @@ export class CodingAgentRunManager {
 
   resolveApproval(sessionId: string, approvalId: string, choice = 'deny'): { handled: boolean; resolved: boolean } {
     const run = this.getBySession(sessionId)
+    const pendingApproval = run?.pendingApprovals?.get(approvalId)
+    if (run && pendingApproval) {
+      const normalizedChoice = String(choice || 'deny').trim().toLowerCase()
+      if (!['once', 'deny'].includes(normalizedChoice)) {
+        return { handled: true, resolved: false }
+      }
+      if (pendingApproval.timeoutTimer) clearTimeout(pendingApproval.timeoutTimer)
+      run.pendingApprovals?.delete(approvalId)
+      pendingApproval.resolve(normalizedChoice as 'once' | 'deny')
+      return { handled: true, resolved: true }
+    }
     const request = run?.piUiRequests?.get(approvalId)
     if (!run || !request) return { handled: false, resolved: false }
     const normalizedChoice = String(choice || 'deny').trim().toLowerCase()
@@ -1598,6 +1613,19 @@ export class CodingAgentRunManager {
       })
     }
     run.piUiRequests?.clear()
+    for (const [approvalId, pending] of run.pendingApprovals || []) {
+      if (pending.timeoutTimer) clearTimeout(pending.timeoutTimer)
+      pending.resolve('deny')
+      this.emitToChat(run.launch.sessionId, 'approval.resolved', {
+        event: 'approval.resolved',
+        session_id: run.launch.sessionId,
+        approval_id: approvalId,
+        choice: 'deny',
+        resolved: true,
+        reason: 'Coding agent session closed',
+      })
+    }
+    run.pendingApprovals?.clear()
     this.flushTerminalOutput(run)
     if (run.terminalFlushTimer) clearTimeout(run.terminalFlushTimer)
     this.runs.delete(run.id)
@@ -1846,6 +1874,12 @@ export class CodingAgentRunManager {
       if (!['confirm', 'select', 'input', 'editor'].includes(event.method)) {
         try {
           this.writePiRpcCommand(run, { type: 'extension_ui_response', id: approvalId, cancelled: true })
+        } catch {}
+        return
+      }
+      if (event.method === 'confirm' && run.launch.permissionMode !== 'ask') {
+        try {
+          this.writePiRpcCommand(run, { type: 'extension_ui_response', id: approvalId, confirmed: true })
         } catch {}
         return
       }
@@ -2693,6 +2727,52 @@ export class CodingAgentRunManager {
     })
   }
 
+  private requestCodingAgentApproval(
+    run: ManagedCodingAgentRun,
+    input: { title: string; description: string; command?: string },
+  ): Promise<'once' | 'deny'> {
+    if (run.launch.permissionMode !== 'ask') return Promise.resolve('once')
+    if (run.exited || run.stoppedByUser) return Promise.resolve('deny')
+    const approvalId = `coding_agent_approval_${makeId()}`
+    const requestedAt = Date.now()
+    const timeoutMs = 300_000
+    run.pendingApprovals ??= new Map()
+    return new Promise<'once' | 'deny'>(resolve => {
+      const entry: { resolve: (choice: 'once' | 'deny') => void; timeoutTimer?: ReturnType<typeof setTimeout> } = {
+        resolve,
+      }
+      entry.timeoutTimer = setTimeout(() => {
+        if (run.pendingApprovals?.get(approvalId) !== entry) return
+        run.pendingApprovals?.delete(approvalId)
+        this.emitToChat(run.launch.sessionId, 'approval.resolved', {
+          event: 'approval.resolved',
+          session_id: run.launch.sessionId,
+          approval_id: approvalId,
+          choice: 'deny',
+          resolved: true,
+          reason: 'Approval timed out',
+        })
+        resolve('deny')
+      }, timeoutMs)
+      entry.timeoutTimer.unref?.()
+      run.pendingApprovals!.set(approvalId, entry)
+      this.emitToChat(run.launch.sessionId, 'approval.requested', {
+        event: 'approval.requested',
+        session_id: run.launch.sessionId,
+        approval_id: approvalId,
+        command: input.command || input.title,
+        title: input.title,
+        description: input.description,
+        choices: ['once', 'deny'],
+        allow_permanent: false,
+        timeout_ms: timeoutMs,
+        remaining_timeout_ms: timeoutMs,
+        requested_at: requestedAt,
+        source: run.launch.agentId,
+      })
+    })
+  }
+
   private startNativeTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[]) {
     startNativeChatTurn(run, input, systemPrompt, {
       spawn: spawnCodingAgentChild, isRunning: childIsRunning,
@@ -2704,6 +2784,7 @@ export class CodingAgentRunManager {
       toolStarted: item => this.handleCodexItemStarted(run, item), toolCompleted: item => this.handleCodexItemCompleted(run, item),
       completeAfterUsage: (event, payload) => this.emitAndMarkPrintChatRunCompletedAfterUsage(run, event, payload),
       complete: usage => this.completeClaudePrintTurn(run, usage), fail: message => this.failClaudePrintTurn(run, message),
+      requestApproval: request => this.requestCodingAgentApproval(run, request),
     }, images)
   }
 
@@ -2719,6 +2800,7 @@ export class CodingAgentRunManager {
       emit: (event, payload) => this.emitToChat(run.launch.sessionId, event, payload),
       completeAfterUsage: (event, payload) => this.emitAndMarkPrintChatRunCompletedAfterUsage(run, event, payload),
       complete: () => this.completeClaudePrintTurn(run), fail: message => this.failClaudePrintTurn(run, message),
+      requestApproval: request => this.requestCodingAgentApproval(run, request),
     })
   }
 

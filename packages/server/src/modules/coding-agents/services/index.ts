@@ -314,6 +314,7 @@ export interface CodingAgentLaunchInput extends CodingAgentConfigScope {
   apiKey?: string
   apiMode?: ApiMode
   reasoningEffort?: string
+  permissionMode?: 'full_access' | 'ask'
   sessionId?: string
   agentSessionId?: string
   agentNativeSessionId?: string
@@ -345,6 +346,7 @@ export interface CodingAgentLaunchResult {
   files: Array<{ key: string; path: string; absolutePath: string }>
   promptFile?: string
   reasoningEffort?: string
+  permissionMode?: 'full_access' | 'ask'
   nativeSystemPrompt?: string
   nativeMcpServers?: Record<string, any>
 }
@@ -3210,6 +3212,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       return {
         agentId: tool.id,
         mode,
+        permissionMode: input.permissionMode === 'ask' ? 'ask' : 'full_access',
         profile: scope.profile,
         provider: scope.provider,
         model,
@@ -3243,7 +3246,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
         execution.env = { ...execution.env, ...selection.env }
         nativeFiles.push(selection.file)
       }
-      return { agentId: tool.id, mode, profile: scope.profile, provider: 'global', model, reasoningEffort, rootDir, workspaceDir,
+      return { agentId: tool.id, mode, permissionMode: input.permissionMode === 'ask' ? 'ask' : 'full_access', profile: scope.profile, provider: 'global', model, reasoningEffort, rootDir, workspaceDir,
         command: execution.command, args: execution.args, env: execution.env, files: nativeFiles, nativeSystemPrompt: systemPrompt, nativeMcpServers,
         shellCommand: buildLaunchShellCommand({ workspaceDir, ...execution }) }
     }
@@ -3291,7 +3294,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       const prepared = await prepareDshRuntime({
         ...await dshHost.runtimeInput(),
         sharedSkills: join(getGlobalConfigHome(), '.agents', 'skills'),
-        rootDir, systemPrompt, managedMcp: getCodingAgentManagedMcpServerConfigs('dsh', scope.profile, input.studioMcpTokenFile),
+        rootDir, systemPrompt, permissionMode: input.permissionMode, managedMcp: getCodingAgentManagedMcpServerConfigs('dsh', scope.profile, input.studioMcpTokenFile),
       })
       promptFile = prepared.promptFile
       files = prepared.files
@@ -3365,6 +3368,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
     return {
       agentId: tool.id,
       mode,
+      permissionMode: input.permissionMode === 'ask' ? 'ask' : 'full_access',
       profile: scope.profile,
       provider: scope.provider,
       model,
@@ -3800,6 +3804,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       contextPolicy,
       imageInput: capabilities.input.includes('image'),
       reasoningEffort,
+      permissionMode: input.permissionMode,
       managedMcp: getCodingAgentManagedMcpServerConfigs('dsh', scope.profile, input.studioMcpTokenFile),
     })
     files.push(...prepared.files)
@@ -3881,9 +3886,10 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
   })
   shellCommand = buildLauncherShellCommand(workspaceDir, launcherPath)
 
-  return {
+    return {
     agentId: tool.id,
     mode,
+    permissionMode: input.permissionMode === 'ask' ? 'ask' : 'full_access',
     profile: scope.profile,
     provider,
     model,
@@ -4011,6 +4017,7 @@ async function startCodingAgentRunInternal(
     nativeMcpServers: launch.nativeMcpServers,
     state,
     reasoningEffort: launch.reasoningEffort,
+    permissionMode: launch.permissionMode || 'full_access',
     agentPreset,
     studioMcpTokenFile: input.studioMcpTokenFile,
     sessionSource: sessionSource === 'global_agent' || sessionSource === 'workflow' || sessionSource === 'group_chat'
@@ -4021,6 +4028,7 @@ async function startCodingAgentRunInternal(
     source: sessionSource,
     agent: persistedAgentId(launch.agentId),
     agent_mode: launch.mode,
+    permission_mode: launch.permissionMode || 'full_access',
     ...(agentPreset ? { agent_preset: agentPreset } : {}),
     agent_session_id: agentSessionId,
     agent_native_session_id: agentNativeSessionId,

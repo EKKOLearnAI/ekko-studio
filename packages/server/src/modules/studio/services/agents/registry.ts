@@ -1,4 +1,4 @@
-import type { AgentMode, AgentScopedModel, AgentStatus, PluginIdentity } from '../../contracts/plugins'
+import type { AgentMode, AgentPermissionMode, AgentScopedModel, AgentStatus, PluginIdentity } from '../../contracts/plugins'
 import type { PluginAgentRuntime } from '../plugins/agent-runtime'
 import { isPluginAgentId } from '../plugins/agent-runtime'
 import { PluginError } from '../plugins/errors'
@@ -7,7 +7,7 @@ export { isPluginAgentId } from '../plugins/agent-runtime'
 export interface AgentDescriptor {
   installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: AgentMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
+  modes: AgentMode[]; permissionModes: AgentPermissionMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
 }
 export interface BuiltinAgentServices {
   list(): AgentDescriptor[]

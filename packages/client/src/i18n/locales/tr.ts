@@ -641,6 +641,12 @@ export default {
   },
 
   chat: {
+    permissionMode: "İzin Modu",
+    permissionModeFullAccess: "Tam Erişim",
+    permissionModeFullAccessHint: "Tüm araç çağrılarını sormadan otomatik onayla",
+    permissionModeAsk: "Sor",
+    permissionModeAskHint: "Hassas işlemler veya araç çağrıları öncesinde onay iste",
+    permissionModeAskUnsupported: "Bu Agent yalnızca Tam Erişim modunu destekler",
     clarifySendFailed: 'Yanıtınızın alındığı doğrulanmadı. Yanıtınız korundu. Lütfen tekrar deneyin.',
     approvalSendFailed: 'Onay kararınız doğrulanmadı. Lütfen tekrar deneyin.',
     voiceInput: {

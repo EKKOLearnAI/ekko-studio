@@ -27,6 +27,7 @@ export interface DshTurnHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(): void
   fail(message: string): void
+  requestApproval?(input: { title: string; description: string; command?: string }): Promise<'once' | 'deny'>
 }
 
 /** ACP lifecycle and event translation belong to DSH; the shared manager only
@@ -49,8 +50,24 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
     env: run.launch.mode === 'global' ? { ...process.env, ...run.launch.env } : isolatedCodingAgentChildEnv(run.launch.env),
   })
   run.currentChild = child
+  const isAsk = run.launch.permissionMode === 'ask'
   const turn = new DshAcpTurn(child, {
     permissionRequired: run.launch.approvalRequired,
+    ...(isAsk && host.requestApproval ? {
+      requestPermission: async ({ toolCall, options }) => {
+        const allow = options.find((entry: any) => entry?.kind === 'allow_once') || options.find((entry: any) => entry?.kind === 'allow_always')
+        const reject = options.find((entry: any) => entry?.kind === 'reject_once') || options.find((entry: any) => entry?.kind === 'reject_always')
+        if (!allow) return null
+        const title = String(toolCall?.title || 'DeepSeek Harness permission required')
+        const rawInput = toolCall?.rawInput
+        const description = typeof rawInput === 'string'
+          ? rawInput
+          : String(rawInput?.command || rawInput?.cmd || rawInput?.path || rawInput?.file_path || rawInput?.url || title)
+        const choice = await host.requestApproval!({ title, description, command: title })
+        if (choice === 'once') return allow.optionId
+        return reject?.optionId || null
+      },
+    } : {}),
     usage: event => {
       // Scoped calls are already owned by the provider proxy ledger.
       if (run.launch.mode !== 'global' || !event || typeof event.requestId !== 'string' || !event.requestId) return

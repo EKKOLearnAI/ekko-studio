@@ -1150,6 +1150,12 @@ export default {
 
   // Chat
   chat: {
+    permissionMode: "Modo de permissão",
+    permissionModeFullAccess: "Acesso total",
+    permissionModeFullAccessHint: "Aprovar automaticamente todas as chamadas de ferramentas sem perguntar",
+    permissionModeAsk: "Perguntar",
+    permissionModeAskHint: "Pedir aprovação antes de ações sensíveis ou ferramentas",
+    permissionModeAskUnsupported: "Este Agent oferece suporte apenas ao modo Acesso total",
     selectMessages: "Selecionar mensagens",
     messagesSelected: "{count} selecionados",
     deleteSelectedMessages: "Excluir seleção",

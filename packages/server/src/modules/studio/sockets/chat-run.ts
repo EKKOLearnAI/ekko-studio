@@ -1097,6 +1097,7 @@ export class ChatRunSocket {
       allow_command_passthrough?: boolean
       // Local patch (reasoning-effort): per-session reasoning effort override.
       reasoning_effort?: string
+      permission_mode?: string
       push_enabled?: boolean
     }) => {
       stripLegacyProviderCredential(data)
@@ -1244,6 +1245,7 @@ export class ChatRunSocket {
               mcp_servers: data.mcp_servers,
               commandPassthrough: data.allow_command_passthrough,
               reasoningEffort: data.reasoning_effort,
+              permissionMode: data.permission_mode,
               originSocketId: socket.id,
               authorize: shared ? async () => { await refreshSessionShare(shared, 'input', data.session_id) } : undefined,
               pushTargetId,
@@ -1826,6 +1828,7 @@ export class ChatRunSocket {
       one_shot_model?: boolean
       allow_command_passthrough?: boolean
       reasoning_effort?: string
+      permission_mode?: string
       push_enabled?: boolean
       background_delegation_enabled?: boolean
       context_compression_enabled?: boolean
@@ -2433,6 +2436,7 @@ export class ChatRunSocket {
       provider: sessionDetail?.provider || '',
       api_mode: sessionDetail?.api_mode || '',
       reasoning_effort: sessionDetail?.reasoning_effort || '',
+      permission_mode: sessionDetail?.permission_mode || '',
       push_enabled: Number(sessionDetail?.push_enabled || 0) !== 0,
       isWorking: state.isWorking,
       runStartedAt: state.runStartedAt,
@@ -2982,6 +2986,7 @@ export class ChatRunSocket {
       one_shot_model: next.oneShotModel,
       allow_command_passthrough: next.commandPassthrough,
       reasoning_effort: next.reasoningEffort,
+      permission_mode: next.permissionMode,
       background_delegation_id: next.backgroundDelegationId,
       background_claim_id: next.backgroundClaimId,
       autonomous: next.autonomous,
@@ -3047,6 +3052,7 @@ export class ChatRunSocket {
       mcp_servers?: Record<string, unknown>
       profile?: string
       reasoning_effort?: string
+      permission_mode?: string
       /** Hermes Agent creation policy used by internal orchestration callers. */
       background_delegation_enabled?: boolean
       context_compression_enabled?: boolean

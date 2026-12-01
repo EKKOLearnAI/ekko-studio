@@ -1150,6 +1150,12 @@ export default {
 
   // チャット
   chat: {
+    permissionMode: "権限モード",
+    permissionModeFullAccess: "完全許可",
+    permissionModeFullAccessHint: "確認なしでツール呼び出しを自動許可します",
+    permissionModeAsk: "実行前に確認",
+    permissionModeAskHint: "機密操作やツール実行前に承認を求めます",
+    permissionModeAskUnsupported: "この Agent は完全許可モードのみ対応しています",
     selectMessages: "メッセージを選択",
     messagesSelected: "{count} 件選択中",
     deleteSelectedMessages: "選択項目を削除",

@@ -33,6 +33,7 @@ export function buildCursorTurnArgs(
   return [
     '-p',
     '--force',
+    '--trust',
     '--output-format',
     'stream-json',
     '--stream-partial-output',

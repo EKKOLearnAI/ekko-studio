@@ -9,6 +9,7 @@ export const CODEBUDDY_DEFINITION = {
   packageName: '@tencent-ai/codebuddy-code',
   docsUrl: 'https://www.codebuddy.ai/docs/cli/README',
   acpArgs: ['--acp'],
+  acpFullAccessArgs: ['--acp', '--permission-mode', 'bypassPermissions'],
   capabilities: { modes: ['scoped', 'global'], installation: 'npm', images: true, nativeCompact: false, automaticUpdates: true },
 } as const
 

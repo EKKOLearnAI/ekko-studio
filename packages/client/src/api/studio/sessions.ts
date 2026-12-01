@@ -16,6 +16,7 @@ export interface SessionSummary {
   api_mode?: ProviderApiMode
   reasoning_effort?: string
   agent_preset?: string
+  permission_mode?: 'full_access' | 'ask' | string
   bot_type?: string
   title: string | null
   parent_session_id?: string | null

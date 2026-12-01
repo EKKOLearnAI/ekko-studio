@@ -165,14 +165,14 @@ secret=true 从前端配置移除；前端未提交该字段时保存旧密钥�
 | management.login | `{ start, poll, submitInput?, cancel? }`；返回 `{ id, mode, state:'waiting'\|'done'\|'failed'\|'canceled', url?, code?, pasteCallback?, instructions?, user?, plan?, error? }`；`url` 若存在须为合法 HTTP(S) 链接 |
 | management.installGuideUrl | 可选的 HTTP(S) 文档地址，最多 2048 字符，禁止 URL 内嵌账号或密码。外部引擎缺失时 getStatus 返回 installed:false、source:'not-installed'，宿主在 Agent 卡片显示安装指引 |
 | modes | global/scoped 至少一个；global.listModels 必需；scoped.protocols 是非空数组，只能含 chat_completions/codex_responses/anthropic_messages |
-| features | surfaces 非空数组，只能含 chat/group-chat/workflow/api；streaming/resume 为必填 boolean；图片文件不是开关 |
+| features | surfaces 非空数组，只能含 chat/group-chat/workflow/api；streaming/resume 为必填 boolean；permissionModes? 可选非空数组，元素只能含 full_access/ask（缺省按 ['full_access','ask'] 处理）；图片文件不是开关 |
 | runtime.createSession | 返回含 run、dispose 的实例；resume=true 时 checkpoint 必需；同实例串行运行 |
 | AgentRunInput | input:AgentContent[] 本轮输入；history:AgentMessage[] 不含本轮；instructions:{kind,text}[]，kind=system/role/task/workspace；options 为引擎自定义 JSON 对象，当前宿主通常传 {} |
 | AgentMessage | role=system/user/assistant/tool，content 为内容块数组；toolCallId? 是工具关联 ID，不是新运行 ID |
 | AgentContent | text 分支必填 type:'text'/text:string；image/file 分支必填 type/assetId/name/mediaType 字符串且后三项非空。附件凭 assetId 经宿主授权，不传任意本地路径作为附件 |
 | scoped model | provider/model/apiMode/baseUrl/token 必填字符串；apiMode 取 scoped.protocols 支持值；reasoningEffort? 字符串；contextWindow/outputLimit 为必填 number 或 null（未知），表示 token 容量；token 是短期宿主代理凭证 |
 | global model | model?/reasoningEffort? 字符串，缺省使用插件原生默认；不注入 scoped 凭证 |
-| approve 输入 | operationId/title/details 为必填字符串，input? 为 JSON；返回 outcome=approved/denied/cancelled/timeout，只有 approved 允许继续操作 |
+| approve 输入 | operationId/title/details 为必填字符串，input? 为 JSON；返回 outcome=approved/denied/cancelled/timeout，只有 approved 允许继续操作。当宿主下发 `permissionMode='full_access'` 时，宿主自动短路返回 `approved` 不阻塞 |
 | clarify 输入 | question 必填字符串，choices? 字符串数组；返回 answered+text，或 dismissed/cancelled/timeout，不以超时当默认答案 |
 | AgentStatus | installed:boolean、version:string 必填；未安装可用空 version；source/path/error? 必须为字符串，表示安装来源、本地路径和诊断。缺省不是 null |
 | AgentSettingsTarget | viewId:string 必填，本插件 agent-settings 视图；query? 为字符串键值对象，不得用作权限身份 |
