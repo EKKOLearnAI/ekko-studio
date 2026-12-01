@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NButton, NInput, NModal, useMessage } from 'naive-ui'
+import { NSpin, NButton, NInput, NModal, NCheckbox, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { fetchSessions, searchSessions, type SessionSearchResult, type SessionSummary } from '@/api/studio/sessions'
 import { personRequest } from '@/api/person'
@@ -19,6 +19,7 @@ const chatStore = useChatStore()
 const { sessionSearchOpen } = useSessionSearch()
 
 const query = ref('')
+const includeArchived = ref(false)
 const loading = ref(false)
 const recentSessions = ref<SessionSummary[]>([])
 const searchResults = ref<SessionSearchResult[]>([])
@@ -102,8 +103,8 @@ async function runSearch(text: string) {
       ? personScope.value
         ? (await personRequest<{ sessions: Array<SessionSummary & { matched_message_id?: number | null; snippet?: string }> }>(`/conversations?search=${encodeURIComponent(text.trim())}`, undefined, 'GET')).sessions.map(session => ({ ...session, matched_message_id: session.matched_message_id ?? null, snippet: session.snippet || session.preview || '', rank: 0 }))
         : profileFilter.value
-        ? await searchSessions(text.trim(), runtimeSource.value, 10, profileFilter.value)
-        : await searchSessions(text.trim(), runtimeSource.value, 10)
+        ? await searchSessions(text.trim(), runtimeSource.value, 10, profileFilter.value, includeArchived.value)
+        : await searchSessions(text.trim(), runtimeSource.value, 10, undefined, includeArchived.value)
       : []
     if (seq !== requestSeq) return
     searchResults.value = results
@@ -130,6 +131,10 @@ async function openItem(item: SearchItem) {
 
   if (personScope.value) {
     await router.push({ name: 'hermes.person', query: { session: item.id, ...(messageId ? { message: messageId } : {}) } })
+    return
+  }
+  if (item.is_archived) {
+    await router.push({ name: 'hermes.historySession', params: { sessionId: item.id }, query: { archived: '1', ...(item.profile ? { profile: item.profile } : {}) } })
     return
   }
   await ensureChatSessionsLoaded()
@@ -230,6 +235,10 @@ watch(query, (value) => {
   }, 160)
 })
 
+watch(includeArchived, () => {
+  if (sessionSearchOpen.value && query.value.trim()) void runSearch(query.value)
+})
+
 watch(items, () => {
   if (activeIndex.value >= items.value.length) {
     activeIndex.value = 0
@@ -272,6 +281,7 @@ onUnmounted(() => {
       size="large"
     />
 
+      <NCheckbox v-if="!personScope" v-model:checked="includeArchived">{{ t('chat.includeArchivedSessions') }}</NCheckbox>
       <div class="search-body">
         <NSpin :show="loading">
           <div v-if="items.length === 0" class="search-empty">
@@ -289,7 +299,7 @@ onUnmounted(() => {
               <div class="result-main">
                 <div class="result-title-row">
                   <span class="result-title" dir="auto">{{ getItemTitle(item) }}</span>
-                  <span class="result-source">{{ formatSource(item) }}</span>
+                  <span class="result-source">{{ formatSource(item) }}{{ item.is_archived ? ` · ${t('chat.archivedSessions')}` : '' }}</span>
                 </div>
                 <div class="result-snippet" dir="auto">
                   {{ hasQuery ? item.snippet || t('chat.searchNoSnippet') : item.preview || t('chat.searchRecent') }}

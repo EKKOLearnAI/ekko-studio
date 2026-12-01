@@ -23,7 +23,7 @@ import OutlinePanel from '@/components/hermes/chat/OutlinePanel.vue'
 import PageSidebarNav from '@/components/layout/PageSidebarNav.vue'
 import ListActionsMenu from '@/components/layout/ListActionsMenu.vue'
 import PageSidebarFooter from '@/components/layout/PageSidebarFooter.vue'
-import { setSessionPinned, batchDeleteSessions, deleteSession, fetchHermesSessionGroups, fetchHermesSessionPage, fetchHermesSession, fetchSessionMessagesPage, importHermesSession, unarchiveSession, type HermesMessage, type SessionSummary } from '@/api/studio/sessions'
+import { setSessionPinned, batchDeleteSessions, deleteSession, fetchHermesSessionGroups, fetchHermesSessionPage, fetchArchivedSessions, fetchHermesSession, fetchSessionMessagesPage, importHermesSession, unarchiveSession, type HermesMessage, type SessionSummary } from '@/api/studio/sessions'
 
 const appStore = useAppStore()
 const profilesStore = useProfilesStore()
@@ -41,6 +41,10 @@ const routeProfile = computed(() => {
   const value = route.query.profile
   return typeof value === 'string' && value.trim() ? value : null
 })
+
+const showArchived = computed(() => route.query.archived === '1')
+const archivedHasMore = ref(false)
+const archivedOffset = ref(0)
 
 const effectiveHistoryProfile = computed(() => routeProfile.value || profilesStore.activeProfileName || null)
 
@@ -88,6 +92,19 @@ async function loadHermesSessions() {
   try {
     const includedIds: string[] = []
     if (routeSessionId.value && !includedIds.includes(routeSessionId.value)) includedIds.push(routeSessionId.value)
+    if (showArchived.value) {
+      const page = await fetchArchivedSessions(0, HISTORY_GROUP_PAGE_SIZE, requestedProfile)
+      const selected = routeSessionId.value && !page.sessions.some(s => s.id === routeSessionId.value)
+        ? await fetchArchivedSessions(0, 1, requestedProfile, routeSessionId.value) : null
+      if (disposed || requestId !== hermesSessionsRequestId || requestedProfile !== effectiveHistoryProfile.value || !showArchived.value) return false
+      hermesSessions.value = [...page.sessions, ...(selected?.sessions || [])]
+      archivedOffset.value = page.sessions.length
+      archivedHasMore.value = page.hasMore
+      sourceHasMore.value = {}
+      sourceLoading.value = {}
+      hermesSessionsLoaded.value = true
+      return true
+    }
     const result = await fetchHermesSessionGroups(HISTORY_GROUP_PAGE_SIZE, requestedProfile, includedIds)
     if (disposed || requestId !== hermesSessionsRequestId || requestedProfile !== effectiveHistoryProfile.value) return false
     const sessionsByKey = new Map<string, SessionSummary>()
@@ -342,7 +359,7 @@ function openHistorySession(sessionId: string, profile?: string | null) {
   return router.push({
     name: 'hermes.historySession',
     params: { sessionId },
-    query: routeProfile.value && profile ? { profile } : undefined,
+    query: { ...(routeProfile.value && profile ? { profile } : {}), ...(showArchived.value ? { archived: '1' } : {}) },
   })
 }
 
@@ -357,7 +374,7 @@ async function openDefaultHistorySession(replace = false) {
   if (!firstSession) {
     historySessionId.value = null
     historySession.value = null
-    if (routeSessionId.value) await router.replace({ name: 'hermes.history' })
+    if (routeSessionId.value) await router.replace({ name: 'hermes.history', query: showArchived.value ? { archived: '1' } : undefined })
     return
   }
 
@@ -368,7 +385,7 @@ async function openDefaultHistorySession(replace = false) {
   const location = {
     name: 'hermes.historySession',
     params: { sessionId: firstSession.id },
-    query: routeProfile.value && firstSession.profile ? { profile: firstSession.profile } : undefined,
+    query: { ...(routeProfile.value && firstSession.profile ? { profile: firstSession.profile } : {}), ...(showArchived.value ? { archived: '1' } : {}) },
   }
   if (replace) await router.replace(location)
   else await router.push(location)
@@ -428,8 +445,8 @@ onUnmounted(() => {
 })
 
 watch(
-  [routeSessionId, routeProfile],
-  async ([sessionId, profile], [, previousProfile]) => {
+  [routeSessionId, routeProfile, showArchived],
+  async ([sessionId, profile, archived], [, previousProfile, previousArchived]) => {
     const navigationId = ++historyNavigationId
     const requestedRoute = route.fullPath
     if (!sessionId) {
@@ -439,11 +456,12 @@ watch(
       historySession.value = null
     }
     if (!hermesSessionsLoaded.value) return
-    if (profile !== previousProfile || (profile && !hermesSessions.value.some(s => s.profile === profile))) {
+    if (archived !== previousArchived || profile !== previousProfile || (sessionId && !findHistorySession(sessionId)) || (profile && !hermesSessions.value.some(s => s.profile === profile))) {
       if (!await loadHermesSessions()) return
     }
     if (disposed || navigationId !== historyNavigationId || route.fullPath !== requestedRoute) return
     if (sessionId) await syncRouteSession()
+    else if (archived !== previousArchived) await openDefaultHistorySession(true)
   },
 )
 
@@ -575,13 +593,13 @@ interface SessionGroup {
 }
 
 const pinnedSessions = computed(() =>
-  sortSessionsWithActiveFirst(historySessions.value.filter(session => session.isPinned)),
+  sortSessionsWithActiveFirst(historySessions.value.filter(session => session.isPinned && !showArchived.value)),
 )
 
 const groupedSessions = computed<SessionGroup[]>(() => {
   const map = new Map<string, Session[]>()
   for (const s of historySessions.value) {
-    if (s.isPinned) continue
+    if (s.isPinned && !showArchived.value) continue
     const key = historySessionSource(s)
     if (!map.has(key)) map.set(key, [])
     map.get(key)!.push(s)
@@ -608,6 +626,28 @@ const groupedSessions = computed<SessionGroup[]>(() => {
     }
   })
 })
+
+async function loadMoreArchived() {
+  if (!archivedHasMore.value || sourceLoading.value.archived) return
+  const requestId = hermesSessionsRequestId
+  sourceLoading.value = { ...sourceLoading.value, archived: true }
+  try {
+    const page = await fetchArchivedSessions(archivedOffset.value, HISTORY_GROUP_PAGE_SIZE, effectiveHistoryProfile.value)
+    if (requestId !== hermesSessionsRequestId || !showArchived.value) return
+    const seen = new Set(hermesSessions.value.map(s => `${s.profile || 'default'}\u0000${s.id}`))
+    hermesSessions.value.push(...page.sessions.filter(s => !seen.has(`${s.profile || 'default'}\u0000${s.id}`)))
+    archivedOffset.value += page.sessions.length
+    archivedHasMore.value = page.hasMore
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : t('chat.searchFailed'))
+  } finally {
+    sourceLoading.value = { ...sourceLoading.value, archived: false }
+  }
+}
+
+function toggleArchived() {
+  void router.push({ name: 'hermes.history', query: { ...(routeProfile.value ? { profile: routeProfile.value } : {}), ...(!showArchived.value ? { archived: '1' } : {}) } })
+}
 
 async function loadMoreGroup(source: string) {
   if (sourceLoading.value[source] || !sourceHasMore.value[source]) return
@@ -787,8 +827,12 @@ async function handleContextMenuSelect(key: string) {
     if (!findHistorySession(contextSessionId.value)) {
       historySessionId.value = null
       historySession.value = null
-      await router.replace({ name: 'hermes.history' })
-      await openDefaultHistorySession(true)
+      if (showArchived.value) {
+        await router.replace({ name: 'hermes.history', query: { archived: '1', ...(routeProfile.value ? { profile: routeProfile.value } : {}) } })
+      } else {
+        await router.replace({ name: 'hermes.history' })
+        await openDefaultHistorySession(true)
+      }
     }
   }
 }
@@ -954,6 +998,9 @@ function handleBatchDeleteConfirm() {
           </div>
         </div>
       </div>
+      <NButton v-if="showSessions" quaternary size="small" :aria-pressed="showArchived" @click="toggleArchived">
+        {{ showArchived ? t('chat.activeSessions') : t('chat.archivedSessions') }}
+      </NButton>
       <div v-if="showSessions" class="session-items">
         <div v-if="hermesSessionsLoading && hermesSessions.length === 0" class="session-loading"><NSpin size="small" :description="t('common.loading')" /></div>
         <div v-else-if="hermesSessions.length === 0" class="session-empty">{{ t('chat.noSessions') }}</div>
@@ -1028,6 +1075,7 @@ function handleBatchDeleteConfirm() {
             />
           </template>
         </template>
+        <NButton v-if="showArchived && archivedHasMore" quaternary size="small" :loading="sourceLoading.archived" @click="loadMoreArchived">{{ t('chat.loadMoreSessions') }}</NButton>
       </div>
       <PageSidebarFooter v-if="showSessions" />
     </aside>
@@ -1060,6 +1108,7 @@ function handleBatchDeleteConfirm() {
           <span v-if="activeSessionSource" class="source-badge">{{ historySourceLabel(activeSessionSource) }}</span>
         </div>
         <div class="header-actions">
+          <NButton v-if="historySession?.isArchived" quaternary size="small" @click="contextSessionId = historySessionId; handleContextMenuSelect('unarchive')">{{ t('chat.unarchiveSession') }}</NButton>
           <NTooltip trigger="hover">
             <template #trigger>
               <NButton quaternary size="small" @click="showOutline = !showOutline" circle>

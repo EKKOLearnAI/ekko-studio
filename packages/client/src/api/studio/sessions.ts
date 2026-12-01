@@ -212,6 +212,13 @@ export async function fetchSessions(source?: string, limit?: number, profile?: s
   return res.sessions
 }
 
+export async function fetchArchivedSessions(offset: number, limit: number, profile?: string | null, include?: string): Promise<{ sessions: SessionSummary[]; hasMore: boolean }> {
+  const params = new URLSearchParams({ category: 'archived', offset: String(offset), limit: String(limit) })
+  if (profile) params.set('profile', profile)
+  if (include) params.set('include', include)
+  return request(`/api/studio/sessions?${params}`)
+}
+
 export async function fetchSessionCategories(): Promise<SessionCategory[]> {
   const res = await request<{ categories: SessionCategory[] }>('/api/studio/session-categories')
   return res.categories
@@ -428,9 +435,10 @@ export async function fetchHermesSessionPage(
   return request<HermesSessionPage>(`/api/studio/sessions/hermes?${params}`)
 }
 
-export async function searchSessions(q: string, source?: string, limit?: number, profile?: string): Promise<SessionSearchResult[]> {
+export async function searchSessions(q: string, source?: string, limit?: number, profile?: string, includeArchived = false): Promise<SessionSearchResult[]> {
   const params = new URLSearchParams()
   params.set('q', q)
+  if (includeArchived) params.set('includeArchived', 'true')
   if (source) params.set('source', source)
   if (limit) params.set('limit', String(limit))
   if (profile) params.set('profile', profile)
