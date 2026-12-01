@@ -157,7 +157,7 @@ function addTitleVariants(variants: Set<string>, text: string): void {
 
 function isReplaceableLocalTitle(sessionId: string): boolean {
   const session = getSession(sessionId)
-  if (!session) return false
+  if (!session || session.title_manually_set) return false
   const current = normalizeTitleText(session.title)
   if (!current) return true
   const variants = new Set<string>([''])
@@ -889,7 +889,7 @@ async function handleBridgeRunImpl(
       )
       if (chunk.done) {
         sawTerminalChunk = true
-        void pollBridgeGeneratedTitleAfterRun(bridge, session_id, profile, emit)
+        void pollBridgeGeneratedTitleAfterRun(bridge, session_id, profile, emit, started.run_id)
         break
       }
     }
@@ -1331,7 +1331,9 @@ async function applyBridgeChunkAsync(
     } else if (evType === 'model.usage') {
       recordBridgeModelUsage(sessionId, chunk.run_id, ev, profile, modelContext)
     } else if (evType === 'session.title.updated') {
-      syncBridgeGeneratedTitle(sessionId, (ev as any).title, emit)
+      if ((ev as any).source !== 'derived' && (!(ev as any).run_id || (ev as any).run_id === chunk.run_id)) {
+        syncBridgeGeneratedTitle(sessionId, (ev as any).title, emit)
+      }
     } else if (evType === 'bridge.context.ready') {
       cacheBridgeContext(state, ev, workspace)
       const usage = await calcAndUpdateUsage(sessionId, state, emit)
@@ -1920,26 +1922,35 @@ async function applyBridgeChunkAsync(
   }
 }
 
-async function pollBridgeGeneratedTitleAfterRun(
+export async function pollBridgeGeneratedTitleAfterRun(
   bridge: AgentBridgeClient,
   sessionId: string,
   profile: string,
   emit: (event: string, payload: any) => void,
+  expectedRunId?: string,
 ) {
   if (!shouldPollBridgeGeneratedTitle(sessionId)) return
+  const original = getSession(sessionId)
+  const firstUserId = getFirstSessionMessageByRole(sessionId, 'user')?.id
+  const currentHistory = () => {
+    const current = getSession(sessionId)
+    return Boolean(current && original && current.profile === original.profile && current.history_revision === original.history_revision && getFirstSessionMessageByRole(sessionId, 'user')?.id === firstUserId)
+  }
   const deadline = Date.now() + BRIDGE_TITLE_EVENT_POLL_TIMEOUT_MS
   while (Date.now() < deadline) {
     await delay(BRIDGE_TITLE_EVENT_POLL_INTERVAL_MS)
-    let title = ''
+    if (!shouldPollBridgeGeneratedTitle(sessionId) || !currentHistory()) return
     try {
       const result = await bridge.getSessionTitle(sessionId, profile, { timeoutMs: 2000 })
-      title = normalizeTitleText(result.title)
+      if (expectedRunId && result.run_id && result.run_id !== expectedRunId) continue
+      if (!shouldPollBridgeGeneratedTitle(sessionId) || !currentHistory()) return
+      const title = normalizeTitleText(result.title)
+      // Derived titles are temporary; leave the local fallback replaceable.
+      if (!title || result.source === 'derived') continue
+      syncBridgeGeneratedTitle(sessionId, title, emit)
+      return
     } catch (err) {
       logger.debug(err, '[chat-run-socket] stopped polling bridge generated title for session %s', sessionId)
-      return
-    }
-    if (title) {
-      syncBridgeGeneratedTitle(sessionId, title, emit)
       return
     }
   }

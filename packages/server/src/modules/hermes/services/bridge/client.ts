@@ -120,6 +120,8 @@ export interface AgentBridgeBoundaryInterrupt extends AgentBridgeResponse {
 export interface AgentBridgeSessionTitle extends AgentBridgeResponse {
   session_id: string
   title: string
+  source?: string
+  run_id?: string
 }
 
 export interface AgentBridgeContextEstimate extends AgentBridgeResponse {
