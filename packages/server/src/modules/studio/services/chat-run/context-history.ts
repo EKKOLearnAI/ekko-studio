@@ -52,7 +52,7 @@ export function buildDbHistoryFromContextRows(
     if (row.reasoning_details != null) message.reasoning_details = row.reasoning_details
     if (row.tool_calls?.length) {
       const cleanedToolCalls = row.tool_calls
-        .filter((toolCall: any) => toolCall.id && toolCall.id.length > 0)
+        .filter((toolCall: any) => toolCall?.id && toolCall.id.length > 0)
         .map((toolCall: any) => ({
           id: toolCall.id,
           type: toolCall.type,
@@ -65,8 +65,9 @@ export function buildDbHistoryFromContextRows(
       if (!callId) {
         const previous = allRows[index - 1]
         if (previous?.role === 'assistant' && previous.tool_calls?.length) {
-          const match = previous.tool_calls.find((toolCall: any) => toolCall.function?.name === row.tool_name)
-          if (match?.id) callId = match.id
+          // A legacy result without an ID can't distinguish parallel calls to the same tool.
+          const matches = previous.tool_calls.filter(call => call?.id && call.function?.name === row.tool_name)
+          if (matches.length === 1) callId = matches[0].id
         }
       }
       if (!callId) return null

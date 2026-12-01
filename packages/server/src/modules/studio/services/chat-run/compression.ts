@@ -18,6 +18,7 @@ import { logger } from '../../public/logging'
 import { bridgeLogger } from '../../public/logging'
 import { calcAndUpdateUsage, estimateUsageTokensFromMessages, updateMessageContextTokenUsage } from './usage'
 import { readSessionStateFromDb } from './load-state'
+import { projectReplayToolCalls } from './tool-call-history'
 import { truncateToolResultForContext } from './tool-result-context'
 import {
   assembleCursorSnapshotHistory,
@@ -326,7 +327,7 @@ export async function buildCompressedHistory(
     const triggerTokens = compressionConfig.triggerTokens
     if (!compressionConfig.enabled) {
       logger.info('[context-compress] session=%s: compression disabled by config', sessionId)
-      return history
+      return projectReplayToolCalls(history)
     }
     const cState = getOrCreateSession(sessionMap, sessionId)
     const assembledTokens = await calcAndUpdateUsage(sessionId, cState, emit, {
@@ -494,7 +495,7 @@ export async function buildCompressedHistory(
         history = await compressHistory(history, null, sessionId, upstream, apiKey, cState, totalTokens, emit, sessionMap, modelContext, compressionConfig.compressor, currentRunInputTokens)
       }
     }
-    return history
+    return projectReplayToolCalls(history)
   } catch (err) {
     if (isContextWindowTooSmallError(err)) throw err
     logger.warn(err, '[chat-run-socket] failed to build compressed history for session %s', sessionId)
@@ -699,7 +700,7 @@ export async function forceCompressBridgeHistory(
     force: options.force,
     overBudget: options.overBudget,
   })
-  const compressedMessages = result.messages.map(m => {
+  const compressedMessages = projectReplayToolCalls(result.messages.map(m => {
     const msg: any = { role: m.role, content: m.content }
     if (m.reasoning_content != null) msg.reasoning_content = m.reasoning_content
     if (m.reasoning_details != null) msg.reasoning_details = m.reasoning_details
@@ -712,7 +713,7 @@ export async function forceCompressBridgeHistory(
     if (m.tool_call_id) msg.tool_call_id = m.tool_call_id
     if (m.name) msg.name = m.name
     return msg
-  })
+  }))
   const afterUsage = estimateUsageTokensFromMessages(compressedMessages)
   const afterTokens = afterUsage.inputTokens + afterUsage.outputTokens
   bridgeLogger.info({

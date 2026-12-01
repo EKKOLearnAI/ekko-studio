@@ -474,6 +474,62 @@ it('gives the plugin detached content blocks and paired tool calls for only the 
   expect(history[1].tool_calls?.[0].function).not.toBe(toolCall.function)
 })
 
+it.each([true, false])('quarantines only broken calls and their results on repeated replay (compression enabled=%s)', async enabled => {
+  fixtures.policy.enabled = enabled
+  const call = (id: string, args: unknown) => ({ id, type: 'function', function: { name: 'read', arguments: args } })
+  const output = (id: string) => ({ role: 'tool', content: id, tool_call_id: id })
+  const valid = call('keep', ' { "page": 1 } ')
+  const mixed = { role: 'assistant', content: 'Working', reasoning_content: 'Checking', reasoning_details: 'trace',
+    tool_calls: [call('broken', '{"page":'), valid] }
+  fixtures.messages = [
+    mixed, output('keep'), output('broken'),
+    { role: 'assistant', content: '', tool_calls: [call('scalar', 'null')] }, output('scalar'),
+    { role: 'assistant', content: 'Retained text', tool_calls: [call('array', '[]')] }, output('array'),
+    { role: 'assistant', content: '', tool_calls: [call('broken', { page: 2 })] }, output('broken'),
+  ]
+  const stored = structuredClone(fixtures.messages)
+  const replay = () => buildCompressedHistory('session', 'work', '', undefined, vi.fn(), new Map(), {}, async () => 1000)
+  const expected = [
+    { ...mixed, tool_calls: [valid] }, output('keep'), { role: 'assistant', content: 'Retained text' },
+    { role: 'assistant', content: '', tool_calls: [call('broken', '{"page":2}')] }, output('broken'),
+  ]
+  expect(await replay()).toEqual(expected)
+  expect(await replay()).toEqual(expected)
+  expect(fixtures.messages).toEqual(stored)
+})
+
+it('keeps quarantined calls and results out of the saved summary input while retaining the original cursor', async () => {
+  const handler = vi.fn<PluginCompressionSummarizer>().mockReturnValue('Clean summary')
+  await registerSummarizer(handler)
+  fixtures.messages = [
+    { cursorId: 10, role: 'user', content: 'Remember this' },
+    { cursorId: 11, role: 'assistant', content: 'Keep this too', tool_calls: [{ id: 'bad', type: 'function', function: { name: 'read' } }] },
+    { cursorId: 12, role: 'tool', tool_call_id: 'bad', content: 'discarded result' },
+    { cursorId: 13, role: 'user', content: 'Continue' },
+  ]
+  const stored = structuredClone(fixtures.messages)
+  await compress('manual')
+  const [input] = handler.mock.calls[0]
+  expect(input.history).toEqual([{ role: 'user', content: 'Remember this' }, { role: 'assistant', content: 'Keep this too' }])
+  expect(input.transcript).toContain('Keep this too')
+  expect(input.transcript).not.toContain('discarded result')
+  expect(fixtures.save).toHaveBeenCalledWith('session', 'Clean summary', 2, 4, expect.objectContaining({ compressedThroughMessageId: 12 }))
+  expect(fixtures.messages).toEqual(stored)
+})
+
+it('uses legacy snapshot indices before filtering invalid calls and orphaned results from the retained tail', async () => {
+  const bad = { role: 'assistant', content: '', tool_calls: [{ id: 'old', type: 'function', function: { name: 'read', arguments: '{' } }] }
+  fixtures.messages = [
+    { role: 'user', content: 'Summarized' }, bad, { role: 'tool', content: 'orphan', tool_call_id: 'old' },
+    { role: 'user', content: 'First retained message' }, { role: 'assistant', content: 'Last reply' },
+  ]
+  fixtures.snapshot = { summary: 'Saved summary', lastMessageIndex: 1 }
+  const replay = await buildCompressedHistory('session', 'work', '', undefined, vi.fn(), new Map(), {}, async () => 1000)
+  expect(replay).toEqual([
+    { role: 'user', content: expect.stringContaining('Saved summary') }, ...fixtures.messages.slice(3),
+  ])
+})
+
 it('keeps history verbatim below the automatic compression threshold', async () => {
   const handler = vi.fn<PluginCompressionSummarizer>().mockReturnValue('Unexpected summary.')
   await registerSummarizer(handler)

@@ -1,7 +1,7 @@
 import { geminiToResponses, responsesToGemini, responsesEventsToGemini } from '../antigravity/gemini-adapter'
 import { portableResponsesRequest, portableResponsesResult, portableResponsesEvents } from '../../protocol/adapters/portable-responses'
 import { isNativeCodingAgent } from '../../../studio/contracts/agents/native-coding-agents'
-import { chatCompletionsToResponses, responsesToChatCompletion, responsesToChatCompletionSse } from '../../protocol/adapters/chat-completions'
+import { nativeChatToolArgumentError, chatCompletionsToResponses, responsesToChatCompletion, responsesToChatCompletionSse } from '../../protocol/adapters/chat-completions'
 import { Readable } from 'stream'
 import type { Context } from 'koa'
 import { config } from '../../../studio/public/config'
@@ -418,6 +418,12 @@ export async function codingAgentProxyChatCompletions(ctx: Context) {
   const requestBody = ctx.request.body as any || {}
   try {
     if (target.apiMode === 'chat_completions') {
+      const error = nativeChatToolArgumentError(requestBody.messages)
+      if (error) {
+        ctx.status = 400
+        ctx.body = { error: { type: 'invalid_request_error', ...error } }
+        return
+      }
       const started = performance.now()
       const nativeBody = { ...requestBody, model: target.model }
       const request = { url: chatCompletionsUrl(target), apiKey: target.apiKey,
