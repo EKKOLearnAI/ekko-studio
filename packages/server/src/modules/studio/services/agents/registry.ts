@@ -62,7 +62,7 @@ export async function agentRemove(id: string, identity: PluginIdentity, input: {
   if (!services.remove) throw new PluginError('Agent removal is unavailable', 'AGENT_UNSUPPORTED', 400)
   return services.remove(id, input)
 }
-export async function pluginAgentTelemetry(id: string, identity: PluginIdentity, refresh = false, signal?: AbortSignal) {
+export async function pluginAgentTelemetry(id: string, identity: PluginIdentity, refresh: boolean | 'after-login' = false, signal?: AbortSignal) {
   return pluginAgent(id).telemetry(identity, refresh, signal)
 }
 export async function pluginAgentStartLogin(id: string, identity: PluginIdentity) {

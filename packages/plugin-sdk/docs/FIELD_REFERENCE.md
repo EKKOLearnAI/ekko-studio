@@ -184,6 +184,8 @@ secret=true 从前端配置移除；前端未提交该字段时保存旧密钥�
 | usage | inputTokens/outputTokens 必填，可为 null 或非负安全整数；cacheReadTokens? 同规则；costUsd? null 或非负有限数，单位美元；isEstimated:boolean 必填。未知数量用 null，不编造 0 |
 | AgentCheckpoint | schemaVersion 必填正安全整数；data 必填 JSON（允许 null），不允许缺失；插件负责格式迁移。resume=false 时也可回传，但宿主不注入恢复状态 |
 
+Studio 后端按插件 Agent、用户和配置档缓存账号与用量五分钟。桌面端和 App 同时打开或刷新时会共用结果，过期后的下一次读取才会调用钩子。Studio 登录完成或关闭登录终端时会重新检查。
+
 宿主拥有的上述返回对象拒绝未声明字段；开放业务 JSON（options、data、工具 result 等）则按其业务契约校验。
 模型目录 ready 表示已取得可选目录，empty 表示目录为空，not_installed 表示原生引擎未安装，
 auth_required 表示需要原生登录，unsupported 表示不支持目录查询，timeout/error 表示查询失败，message 用于可读原因。

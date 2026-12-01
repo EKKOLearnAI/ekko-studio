@@ -329,9 +329,10 @@ export interface CodingAgentLoginSession {
   error?: string
 }
 
-export function fetchCodingAgentsTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+export function fetchCodingAgentsTelemetry(options: { refresh?: boolean; agent?: CodingAgentId; afterLogin?: boolean } = {}) {
   const params = new URLSearchParams()
   if (options.refresh) params.set('refresh', 'true')
+  if (options.afterLogin) params.set('afterLogin', 'true')
   if (options.agent) params.set('agent', options.agent)
   const query = params.toString()
   return request<{ agents: Record<string, CodingAgentTelemetryEntry> }>(`/api/coding-agents/telemetry${query ? `?${query}` : ''}`)

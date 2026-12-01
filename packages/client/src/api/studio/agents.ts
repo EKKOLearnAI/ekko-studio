@@ -65,8 +65,8 @@ export interface StudioAgentLoginSession {
   error?: string
 }
 
-export const getStudioAgentTelemetry = (id: string, options: { refresh?: boolean } = {}) => {
-  const query = options.refresh ? '?refresh=true' : ''
+export const getStudioAgentTelemetry = (id: string, options: { refresh?: boolean | 'after-login' } = {}) => {
+  const query = options.refresh === 'after-login' ? '?afterLogin=true' : options.refresh ? '?refresh=true' : ''
   return request<StudioAgentTelemetryEntry>(`/api/studio/agents/${encodeURIComponent(id)}/telemetry${query}`)
 }
 export const startStudioAgentLogin = (id: string) =>

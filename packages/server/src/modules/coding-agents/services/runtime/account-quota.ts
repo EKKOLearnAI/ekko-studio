@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { commandExecution } from '../../../studio/public/windows-command'
+import { AgentTelemetryCache } from '../../../studio/public/agent-telemetry-cache'
 import { accountRpc, withCopilotAccountRpc } from './account-cli'
 import { promisify } from 'node:util'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
@@ -35,7 +36,18 @@ interface QuotaCacheEntry {
   fetchedAt: number
 }
 
-const quotaCache = new Map<CodingAgentRuntime, QuotaCacheEntry>()
+type QuotaHistory = { last?: QuotaCacheEntry }
+const quotaCache = new Map<CodingAgentRuntime, QuotaHistory>()
+const telemetryCache = new AgentTelemetryCache<CodingAgentTelemetryEntry>()
+
+function quotaHistory(id: CodingAgentRuntime): QuotaHistory {
+  let history = quotaCache.get(id)
+  if (!history) {
+    history = {}
+    quotaCache.set(id, history)
+  }
+  return history
+}
 
 export interface QuotaFetchDependencies {
   fetchImpl?: typeof fetch
@@ -727,21 +739,27 @@ async function fetchLiveQuota(
 }
 
 export function invalidateCodingAgentTelemetryCache(id?: CodingAgentRuntime): void {
+  telemetryCache.invalidate(id)
   if (id) quotaCache.delete(id)
   else quotaCache.clear()
 }
 
 type TelemetryOptions = AccountDiscoveryOptions & QuotaFetchDependencies & { refresh?: boolean }
 
-export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}): Promise<CodingAgentTelemetryEntry> {
-  // Keep identity and quota on the same native CLI connection across a desktop account switch.
-  if (id === 'copilot' && options.command && !options.accountRpc) {
-    return withCopilotAccountRpc(options, read => collectTelemetry(id, { ...options, accountRpc: read }))
-  }
-  return collectTelemetry(id, options)
+export function getCachedCodingAgentTelemetry(id: CodingAgentRuntime, resolveOptions: () => Promise<TelemetryOptions>) {
+  const history = quotaHistory(id)
+  return telemetryCache.read(id, async () => getCodingAgentTelemetry(id, await resolveOptions(), history))
 }
 
-async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOptions): Promise<CodingAgentTelemetryEntry> {
+export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}, history = quotaHistory(id)): Promise<CodingAgentTelemetryEntry> {
+  // Keep identity and quota on the same native CLI connection across a desktop account switch.
+  if (id === 'copilot' && options.command && !options.accountRpc) {
+    return withCopilotAccountRpc(options, read => collectTelemetry(id, { ...options, accountRpc: read }, history))
+  }
+  return collectTelemetry(id, options, history)
+}
+
+async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOptions, history: QuotaHistory): Promise<CodingAgentTelemetryEntry> {
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
   // Keep at most one digest per runtime; never retain raw credentials in the quota cache.
@@ -749,11 +767,11 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
     (id === 'claude-code' && credential.account.label?.includes('@') ? credential.account.label : undefined)
   const identity = key && createHash('sha256')
     .update(JSON.stringify([credential.account.source, credential.baseUrl, credential.accountId, key, credential.account.label])).digest('hex')
-  const previous = quotaCache.get(id)
+  const previous = history.last
   const cached = identity && previous?.identity === identity ? previous : undefined
 
   if (!credential.account.signedIn) {
-    quotaCache.delete(id)
+    delete history.last
     return {
       id,
       account: credential.account,
@@ -775,7 +793,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
   try {
     const quota = await fetchLiveQuota(id, credential, options, options)
     if (!quota.error) {
-      if (identity) quotaCache.set(id, { identity, quota, fetchedAt: now.getTime() })
+      if (identity) history.last = { identity, quota, fetchedAt: now.getTime() }
     } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
