@@ -1,3 +1,4 @@
+import { builtinAgentPermissionModes } from '../contracts/agents/permission-mode'
 import type { Context } from 'koa'
 import { listAgentStatuses } from '../services/agents/inventory'
 import {
@@ -14,10 +15,10 @@ async function plugins(ctx: Context) {
 }
 export async function availability(ctx: Context) {
   const snapshot = getAgentAvailabilitySnapshot()
-  ctx.body = { ...snapshot, agents: [...snapshot.agents, ...await plugins(ctx)] }
+  ctx.body = { ...snapshot, agents: [...snapshot.agents.map(agent => ({ ...agent, permissionModes: builtinAgentPermissionModes(agent.id) })), ...await plugins(ctx)] }
 }
 
 export async function status(ctx: Context) {
   const snapshot = getAgentStatusSnapshot()
-  ctx.body = { ...snapshot, agents: [...snapshot.agents, ...await plugins(ctx)] }
+  ctx.body = { ...snapshot, agents: [...snapshot.agents.map(agent => ({ ...agent, permissionModes: builtinAgentPermissionModes(agent.id) })), ...await plugins(ctx)] }
 }

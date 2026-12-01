@@ -172,7 +172,7 @@ secret=true 从前端配置移除；前端未提交该字段时保存旧密钥�
 | AgentContent | text 分支必填 type:'text'/text:string；image/file 分支必填 type/assetId/name/mediaType 字符串且后三项非空。附件凭 assetId 经宿主授权，不传任意本地路径作为附件 |
 | scoped model | provider/model/apiMode/baseUrl/token 必填字符串；apiMode 取 scoped.protocols 支持值；reasoningEffort? 字符串；contextWindow/outputLimit 为必填 number 或 null（未知），表示 token 容量；token 是短期宿主代理凭证 |
 | global model | model?/reasoningEffort? 字符串，缺省使用插件原生默认；不注入 scoped 凭证 |
-| approve 输入 | operationId/title/details 为必填字符串，input? 为 JSON；返回 outcome=approved/denied/cancelled/timeout，只有 approved 允许继续操作。当宿主下发 `permissionMode='full_access'` 时，宿主自动短路返回 `approved` 不阻塞 |
+| approve 输入 | `operationId`、`title`、`details` 为必填字符串。`input` 可传结构化 JSON，`scopeKey` 可传最长 256 字符的完整操作摘要。单聊可按该摘要复用会话授权。返回 `outcome` 为 `approved`、`denied`、`cancelled` 或 `timeout`，只有 `approved` 允许继续。完全授权模式直接返回 `approved`。 |
 | clarify 输入 | question 必填字符串，choices? 字符串数组；返回 answered+text，或 dismissed/cancelled/timeout，不以超时当默认答案 |
 | AgentStatus | installed:boolean、version:string 必填；未安装可用空 version；source/path/error? 必须为字符串，表示安装来源、本地路径和诊断。缺省不是 null |
 | AgentSettingsTarget | viewId:string 必填，本插件 agent-settings 视图；query? 为字符串键值对象，不得用作权限身份 |

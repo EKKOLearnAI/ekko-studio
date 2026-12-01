@@ -17,6 +17,15 @@ const ASK_CAPABLE_BUILTIN_AGENTS = new Set([
   'codebuddy',
   'qoder',
   'copilot',
+  'claude-code',
+  'claude',
+  'codex',
+  'pi',
+  'opencode',
+  'antigravity',
+  'grok',
+  'cursor',
+  'zcode',
 ])
 
 export function isAgentPermissionMode(value: unknown): value is AgentPermissionMode {

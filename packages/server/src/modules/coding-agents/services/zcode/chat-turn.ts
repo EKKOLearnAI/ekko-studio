@@ -2,6 +2,7 @@ import { StringDecoder } from 'node:string_decoder'
 import type { ManagedCodingAgentRun } from '../runtime/run-manager'
 import type { NativeTurnHost } from '../runtime/turn-host'
 import { startNativeTurnProcess } from '../runtime/native-turn-process'
+import { startZcodeApprovalTurn } from './approval-turn'
 import { applyZcodeEvent } from './event-adapter'
 import type { CodingAgentImageInput } from '../../protocol/types'
 import { prepareZcodePrompt } from './prompt'
@@ -11,6 +12,33 @@ import { prepareZcodePrompt } from './prompt'
 const WINDOWS_PROMPT_BRIDGE = "let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',()=>{process.argv=[process.execPath,...JSON.parse(input)];require('node:module').runMain()})"
 
 export function startZcodeChatTurn(definition: { name: string }, run: ManagedCodingAgentRun, input: string, systemPrompt: string, host: NativeTurnHost, images: CodingAgentImageInput[] = []) {
+  if (run.launch.permissionMode === 'ask') {
+    const nativeSessionId = run.nativeResumeReady ? run.launch.agentNativeSessionId : undefined
+    const { child, text, session, finish } = startNativeTurnProcess(run, input, systemPrompt, host, {
+      name: definition.name, args: () => [...run.launch.args, 'app-server'],
+      emptyPrompt: images.length ? 'Inspect the attached images.' : '',
+    })
+    let usage: unknown
+    startZcodeApprovalTurn(child, { workspaceDir: run.launch.workspaceDir, nativeSessionId, text, images,
+      approve: host.requestApproval, session,
+      event: event => {
+        host.touch()
+        applyZcodeEvent(event, host)
+        if (event.type === 'turn.completed') {
+          usage = event.payload?.usage
+          if (!run.printText && event.payload?.response) host.text(String(event.payload.response), true)
+        }
+      },
+      finish: error => {
+        finish(error, usage)
+        if (host.isRunning(child)) {
+          run.currentChildKillTimer = setTimeout(() => host.forceKill(child), 1500)
+          run.currentChildKillTimer.unref()
+        }
+      },
+    })
+    return
+  }
   const bridge = process.platform === 'win32' && run.launch.command === process.execPath && /\.cjs$/i.test(run.launch.args[0] || '')
   const baseArgs = [...run.launch.args, '--output-format', 'stream-json', '--mode', run.launch.approvalRequired ? 'plan' : 'yolo',
     ...(run.nativeResumeReady && run.launch.agentNativeSessionId ? ['--resume', run.launch.agentNativeSessionId] : []),

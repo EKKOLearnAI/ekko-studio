@@ -128,7 +128,7 @@ export type AgentRunContext = Omit<RunContext, 'identity' | 'state'> & {
   /** Run-scoped Studio transports; the plugin writes its engine's native MCP configuration. */
   readonly mcpServers: Readonly<Record<string, Record<string, Json>>>
   readonly interactions: {
-    approve(input: { operationId: string; title: string; details: string; input?: Json }): Promise<{ outcome: 'approved' | 'denied' | 'cancelled' | 'timeout' }>
+    approve(input: { operationId: string; title: string; details: string; scopeKey?: string; input?: Json }): Promise<{ outcome: 'approved' | 'denied' | 'cancelled' | 'timeout' }>
     clarify(input: { question: string; choices?: string[] }): Promise<{ outcome: 'answered'; text: string } | { outcome: 'dismissed' | 'cancelled' | 'timeout' }>
   }
   /** Text, images and files are baseline inputs for every runtime. */

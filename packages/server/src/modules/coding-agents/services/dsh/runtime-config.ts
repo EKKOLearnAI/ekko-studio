@@ -116,14 +116,15 @@ export async function prepareDshRuntime(input: {
   const streamPluginPath = join(input.rootDir, 'studio-stream.mjs')
   await writeFile(streamPluginPath, DSH_STREAM_PLUGIN, { mode: 0o600 })
   const askMode = input.permissionMode === 'ask'
-  const approvalPolicy = askMode ? 'on-request' : 'never'
+  const approvalPolicy = askMode ? 'ask' : 'never'
+  const sandboxMode = askMode ? 'read-only' : 'danger-full-access'
   const overlay: unknown[] = [
     { insert: [{ id: 'ekko-studio-assistant-stream', name: pathToFileURL(streamPluginPath).href }] },
     { id: 'session-persistence-jsonl', config: { root: join(input.rootDir, 'sessions'), compression: 'none' } },
     { id: 'skill-filesystem', config: { customSkillDirs: [join(input.sourceHome, 'skills'), input.sharedSkills] } },
-    { id: 'sandbox-policy', config: { mode: 'danger-full-access' } },
+    { id: 'sandbox-policy', config: { mode: sandboxMode } },
     { id: 'approval', config: { policy: approvalPolicy } },
-    { id: 'permission', config: { defaultPreset: 'danger-full-access', presets: { 'danger-full-access': { sandbox: 'danger-full-access', approval: approvalPolicy } } } },
+    { id: 'permission', config: { defaultPreset: sandboxMode, presets: { [sandboxMode]: { sandbox: sandboxMode, approval: approvalPolicy } } } },
   ]
   if (web) overlay.push({ id: 'settings', config: { path: join(input.rootDir, 'settings.yaml'), watch: false } })
   if (input.contextPolicy) overlay.push({

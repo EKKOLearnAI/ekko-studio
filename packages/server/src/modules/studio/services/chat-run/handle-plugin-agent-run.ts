@@ -170,7 +170,8 @@ export async function handlePluginAgentRun(
     updateSession(sessionId, { model: model.model || '', provider: mode === 'global' ? '' : (model as AgentScopedModel).provider, agent_mode: mode,
       reasoning_effort: data.reasoning_effort || '', api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || stored?.api_mode || '' })
     emit('run.started', { model: model.model, agent: id })
-    const interactions = agentRunInteractions({ sessionId, runId, signal, deadlineAt, emit })
+    const interactions = agentRunInteractions({ sessionId, runId, signal, deadlineAt, emit,
+      scope: permissionMode === 'ask' ? { ownerUserId: userId, profile, sessionId, agentId: id, workspaceDir, mode } : undefined })
     const result = await agent.execute({ identity, mode, permissionMode, paths, model, signal, deadlineAt, mcpServers: mcpServers as any, interactions,
       request: { input, history, instructions: [{ kind: 'system', text: getSystemPrompt() }, ...(data.task_plan_context_id ? [{ kind: 'task' as const, text: withTaskPlanTurnContext('', data.task_plan_context_id, surface === 'chat') as string }] : []), ...(data.group_system_prompt ? [{ kind: 'role' as const, text: data.group_system_prompt }] : []), ...(data.instructions ? [{ kind: 'task' as const, text: data.instructions }] : [])], options: {} },
       attachments: {

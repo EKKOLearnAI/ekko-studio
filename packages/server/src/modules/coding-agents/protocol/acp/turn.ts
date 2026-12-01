@@ -23,6 +23,7 @@ export class NativeAcpTurn {
   constructor(private child: ChildProcess, private callbacks: {
     update(update: any): void
     session(id: string): void
+    usage?(usage: unknown): void
     permissionRequired?: boolean
     requestPermission?: (request: { toolCall?: any; options: any[] }) => Promise<string | null>
   }) {
@@ -84,7 +85,7 @@ export class NativeAcpTurn {
       if (message.method === 'session/update' && message.params?.sessionId === this.sessionId) {
         this.callbacks.update(message.params.update)
       } else if (message.id !== undefined) {
-        if (message.method === 'session/request_permission' && message.params?.sessionId === this.sessionId) {
+        if (message.method === 'session/request_permission' && this.sessionId && message.params?.sessionId === this.sessionId) {
           const options = Array.isArray(message.params.options) ? message.params.options : []
           if (this.callbacks.requestPermission) {
             const requestId = message.id
@@ -141,6 +142,7 @@ export class NativeAcpTurn {
     })
     this.sessionId = session?.sessionId || input.nativeSessionId
     if (!this.sessionId || typeof this.sessionId !== 'string') throw new Error('ACP returned no session ID')
+    if (input.nativeSessionId && this.sessionId !== input.nativeSessionId) throw new Error('ACP restored an unexpected session')
     this.callbacks.session(this.sessionId)
     let options = Array.isArray(session.configOptions) ? session.configOptions : []
     if (input.model) {
@@ -163,6 +165,7 @@ export class NativeAcpTurn {
       data: readFileSync(image.path).toString('base64'),
     })
     const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    if (result?.usage) this.callbacks.usage?.(result.usage)
     this.child.stdin?.end()
     return String(result?.stopReason || 'unknown')
   }

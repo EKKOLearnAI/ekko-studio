@@ -26,10 +26,10 @@ describe('agent permission mode contract', () => {
   })
 
   it('declares honest built-in agent permission capabilities', () => {
-    for (const id of ['ekko-agent', 'hermes', 'dsh', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot']) {
+    for (const id of ['ekko-agent', 'hermes', 'dsh', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'claude-code', 'claude', 'codex', 'pi', 'opencode', 'antigravity', 'grok', 'cursor', 'zcode']) {
       expect(builtinAgentPermissionModes(id)).toEqual(['full_access', 'ask'])
     }
-    for (const id of ['claude', 'codex', 'pi', 'grok', 'opencode', 'cursor', 'antigravity', 'zcode']) {
+    for (const id of ['unknown']) {
       expect(builtinAgentPermissionModes(id)).toEqual(['full_access'])
     }
   })
@@ -69,6 +69,7 @@ describe('agent permission mode contract', () => {
 describe('built-in coding agent permission integration', () => {
   it('configures full-access ACP flags for native ACP agents', () => {
     const byId = new Map(NATIVE_CODING_AGENTS.map(item => [item.id, item]))
+    expect(byId.get('qwen')?.acpArgs).toEqual(['--acp', '--approval-mode', 'default'])
     expect(byId.get('qwen')?.acpFullAccessArgs).toEqual(['--acp', '--yolo'])
     expect(byId.get('kimi')?.acpFullAccessArgs).toEqual(['--auto', 'acp'])
     expect(byId.get('codebuddy')?.acpFullAccessArgs).toEqual(['--acp', '--permission-mode', 'bypassPermissions'])
@@ -87,7 +88,7 @@ describe('built-in coding agent permission integration', () => {
     const { readFile } = await import('node:fs/promises')
     const raw = await readFile(new URL('./fixtures/dsh/acp-0.2.2-rc.1.txt', import.meta.url), 'utf8')
     const adapted = adaptDshAcpSource(raw, '0.2.2-rc.1')
-    expect(adapted).toContain('process.env.DSH_PERMISSION_MODE === "ask" ? "on-request" : "never"')
+    expect(adapted).toContain('process.env.DSH_PERMISSION_MODE === "ask" ? "ask" : "never"')
   })
 })
 

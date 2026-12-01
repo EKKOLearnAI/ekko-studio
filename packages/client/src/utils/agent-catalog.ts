@@ -5,6 +5,7 @@ import type { AgentPermissionMode, StudioAgent } from '@/api/studio/agents'
 
 const ASK_CAPABLE_BUILTIN_AGENTS = new Set([
   'ekko-agent', 'ekko', 'hermes', 'dsh', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot',
+  'claude-code', 'claude', 'codex', 'opencode', 'antigravity', 'pi', 'grok', 'cursor', 'zcode',
 ])
 
 const pluginMetadata = shallowRef<typeof catalog.agents>([])

@@ -96,7 +96,7 @@ export class DshAcpTurn {
       } else if (message.method === DSH_STREAM_METHOD && message.params?.sessionId === this.sessionId) {
         this.receiveStream(message.params.frame)
       } else if (message.id !== undefined) {
-        if (message.method === 'session/request_permission' && message.params?.sessionId === this.sessionId) {
+        if (message.method === 'session/request_permission' && this.sessionId && message.params?.sessionId === this.sessionId) {
           const options = Array.isArray(message.params.options) ? message.params.options : []
           if (this.callbacks.requestPermission) {
             const requestId = message.id
