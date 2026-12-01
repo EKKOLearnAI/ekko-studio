@@ -134,7 +134,7 @@ function pluginQuotaSummary(agent: StudioAgent): AgentQuotaSummary | undefined {
   }
 }
 
-async function refreshTelemetryFor(agent: StudioAgent, refresh = false) {
+async function refreshTelemetryFor(agent: StudioAgent, refresh: boolean | 'after-login' = false) {
   if (!agent.status.installed) return
   if (!agent.actions.account && !agent.actions.quota && !agent.actions.login) return
   const request = (telemetryRequests.get(agent.id) || 0) + 1
@@ -175,7 +175,7 @@ function handleLoginSuccess() {
 function handleTerminalLoginClosed() {
   const agent = terminalLoginAgent.value
   terminalLoginAgent.value = null
-  if (agent) void refreshTelemetryFor(agent, true)
+  if (agent) void refreshTelemetryFor(agent, terminalPurpose.value === 'login' ? 'after-login' : true)
 }
 
 function openQuotaModal(agent: StudioAgent) {

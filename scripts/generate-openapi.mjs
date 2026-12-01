@@ -327,6 +327,16 @@ function addEndpoint(paths, method, path, controllerMethod, tagInfo, content, ma
   }
 
   const parameters = generateParameters(openapiPath, controllerSource)
+  if (['/api/coding-agents/telemetry', '/api/studio/agents/{id}/telemetry'].includes(openapiPath)) {
+    operation.description = 'Read the last account and quota snapshot. Repeated requests within five minutes share the result, including ordinary refresh requests. The next request after expiry checks again.'
+    const query = []
+    if (openapiPath === '/api/coding-agents/telemetry') query.push({ name: 'agent', in: 'query', schema: { type: 'string' }, description: 'Optional runtime ID. Omit to read all supported runtimes.' })
+    query.push(
+      { name: 'refresh', in: 'query', schema: { type: 'boolean' }, description: 'Request fresh provider data when collecting a new snapshot.' },
+      { name: 'afterLogin', in: 'query', schema: { type: 'boolean' }, description: 'Recheck a single agent after closing its local login terminal.' },
+    )
+    parameters.splice(0, parameters.length, ...parameters.filter(p => p.in === 'path'), ...query)
+  }
   if (openapiPath === '/api/studio/agents/{id}/remove' && method === 'post') {
     operation.summary = 'Remove an Agent engine'
     operation.description = 'Interactive super administrator only. Remove the managed Agent engine, retaining the plugin, configuration and conversation data. Active runs, concurrent maintenance and stale versions are rejected.'

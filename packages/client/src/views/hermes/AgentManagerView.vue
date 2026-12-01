@@ -708,7 +708,7 @@ const refreshingQuotaAgent = ref<CodingAgentId | null>(null)
 let telemetryRequest = 0
 const appliedTelemetryRequest = new Map<string, number>()
 
-async function refreshTelemetry(options: { refresh?: boolean; agent?: CodingAgentId } = {}) {
+async function refreshTelemetry(options: Parameters<typeof fetchCodingAgentsTelemetry>[0] = {}) {
   const request = ++telemetryRequest
   try {
     const result = await fetchCodingAgentsTelemetry(options)
@@ -818,7 +818,7 @@ function openLoginModal(agent: CodingAgentCard) {
 function handleTerminalLoginClosed() {
   const agent = terminalLoginAgent.value
   terminalLoginAgent.value = null
-  if (agent) void refreshTelemetry({ refresh: true, agent: agent.id })
+  if (agent) void refreshTelemetry({ afterLogin: true, agent: agent.id })
 }
 
 function openQuotaModal(agent: CodingAgentCard) {

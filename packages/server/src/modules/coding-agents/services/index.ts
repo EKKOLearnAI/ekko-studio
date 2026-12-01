@@ -68,6 +68,7 @@ import type { CodingAgentRuntime } from '../../studio/contracts/agents/runtime'
 import { defaultCodingAgentWorkspace, requireExistingWorkspaceDirectory } from '../../studio/public/workspace-manager'
 import { isolateUnhealthyRuntimeMcpServers } from './mcp-runtime-isolation'
 import { getCodingAgentGlobalHome } from '../../studio/public/coding-agent-global-home'
+import { invalidateCodingAgentTelemetryCache } from './runtime/account-quota'
 import { codingAgentContextPolicy, compactionPercent, claudeCompactionPercent, piCompactionSettings, type CodingAgentContextPolicy } from './context-policy'
 import { createCodingAgentModelDiscovery } from './models'
 import { nativeModelVariant } from './models/variants'
@@ -2906,6 +2907,7 @@ export async function installCodingAgent(id: string, options: CodingAgentInstall
     }
   } finally {
     installingTools.delete(tool.id)
+    invalidateCodingAgentTelemetryCache(tool.id)
   }
 }
 
@@ -2978,6 +2980,7 @@ export async function deleteCodingAgent(id: string): Promise<CodingAgentMutation
     }
   } finally {
     deletingTools.delete(tool.id)
+    invalidateCodingAgentTelemetryCache(tool.id)
   }
 }
 

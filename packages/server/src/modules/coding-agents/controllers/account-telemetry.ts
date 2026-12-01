@@ -8,7 +8,8 @@ import {
   submitCodingAgentLoginInput,
 } from '../services/runtime/account-login'
 import {
-  getCodingAgentTelemetry,
+  getCachedCodingAgentTelemetry,
+  invalidateCodingAgentTelemetryCache,
   TELEMETRY_AGENT_IDS,
 } from '../services/runtime/account-quota'
 
@@ -24,11 +25,12 @@ export async function telemetry(ctx: Context) {
     const singleAgent = typeof ctx.query.agent === 'string' && ctx.query.agent.trim()
       ? [resolveValidRuntime(ctx.query.agent.trim())]
       : TELEMETRY_AGENT_IDS
-    const env = await codingAgentAccountEnvironment()
-    const entries = await Promise.all(singleAgent.map(async id => {
-      const options = await resolveCodingAgentAccountOptions(id, env)
-      return getCodingAgentTelemetry(id, { ...options, refresh })
-    }))
+    if (ctx.query.afterLogin === 'true' && singleAgent.length === 1) invalidateCodingAgentTelemetryCache(singleAgent[0])
+    let environment: ReturnType<typeof codingAgentAccountEnvironment> | undefined
+    const entries = await Promise.all(singleAgent.map(id => getCachedCodingAgentTelemetry(id, async () => {
+      environment ??= codingAgentAccountEnvironment()
+      return { ...await resolveCodingAgentAccountOptions(id, await environment), refresh }
+    })))
     ctx.body = { agents: Object.fromEntries(entries.map(entry => [entry.id, entry])) }
   } catch (err: any) {
     ctx.status = err.status || 500

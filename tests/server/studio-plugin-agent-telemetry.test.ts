@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { terminalCommand } from '../../packages/plugin-sdk/harness/agent-account.mjs'
 import {
   agentAccount,
@@ -75,6 +75,33 @@ describe('studio plugin agent account, quota, and login contracts', () => {
 
   it('rejects malformed management.login definitions', () => {
     expect(() => validateAgent(makeAgentDefinition({ login: {} as any }))).toThrow(/start and poll/)
+  })
+
+  it('shares account and quota hooks across refreshes while isolating users and profiles', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const getAccount = vi.fn<NonNullable<AgentDefinition['management']['getAccount']>>(async ctx => ({
+        signedIn: true, label: ctx.identity.userId + '/' + ctx.identity.profile,
+      }))
+      const getQuota = vi.fn(async () => ({ windows: [] }))
+      const runtime = new PluginAgentRuntime(makeMockOwner(), makeAgentDefinition({ getAccount, getQuota }))
+      const now = Date.now()
+      const [first, second] = await Promise.all([runtime.telemetry(identity), runtime.telemetry(identity, true)])
+      expect(first).toEqual(second)
+      vi.setSystemTime(now + 299_999)
+      expect(await runtime.telemetry(identity, true)).toEqual(first)
+      expect(getAccount).toHaveBeenCalledTimes(1)
+      expect(getQuota).toHaveBeenCalledTimes(1)
+      expect((await runtime.telemetry({ ...identity, userId: 2 })).account.label).toBe('2/default')
+      expect((await runtime.telemetry({ ...identity, profile: 'work' })).account.label).toBe('1/work')
+      vi.setSystemTime(now + 300_000)
+      expect((await runtime.telemetry(identity)).account.checkedAt).not.toBe(first.account.checkedAt)
+      expect(getQuota).toHaveBeenCalledTimes(4)
+      await runtime.telemetry(identity, 'after-login')
+      expect(getAccount).toHaveBeenCalledTimes(5)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('exposes actions flags, telemetry, and full login lifecycle on PluginAgentRuntime', async () => {

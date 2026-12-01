@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import type { AgentAccountInfo, AgentQuotaInfo, AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
+import { AgentTelemetryCache } from '../../public/agent-telemetry-cache'
 import { PluginEffects } from './effects'
 import { PluginError } from './errors'
 import { validatePluginLink } from './manifest-details'
@@ -50,6 +51,7 @@ export class PluginAgentRuntime {
   readonly id: `plugin:${string}/${string}`
   private readonly installGuideUrl?: string
   private sessions = new Map<string, Entry>()
+  private readonly telemetryCache = new AgentTelemetryCache<Awaited<ReturnType<PluginAgentRuntime['readTelemetry']>>>()
   private updating = false
   private activity = ++activitySequence
   isBusyForUpdate() { return this.updating || [...this.sessions.values()].some(entry => entry.busy) }
@@ -134,7 +136,7 @@ export class PluginAgentRuntime {
         if (!actual.installed || actual.version !== result.installedVersion || actual.version !== input.version) throw new PluginError('Agent upgrade did not install the requested version')
         return json(result)
       })
-    } finally { this.updating = false }
+    } finally { this.telemetryCache.invalidate(); this.updating = false }
   }
   async supportsAutoUpdate(identity: PluginIdentity): Promise<boolean> {
     if (!this.definition.management.supportsAutoUpdate) return false
@@ -159,77 +161,89 @@ export class PluginAgentRuntime {
         if (after.installed) throw new PluginError('Agent engine is still installed')
         return { removed: true }
       })
-    } finally { this.updating = false }
+    } finally { this.telemetryCache.invalidate(); this.updating = false }
   }
-  async telemetry(identity: PluginIdentity, refresh = false, signal?: AbortSignal) {
-    return this.manage(identity, signal, async ctx => {
-      const checkedAt = new Date().toISOString()
-      const hasAccount = typeof this.definition.management.getAccount === 'function'
-      const hasQuota = typeof this.definition.management.getQuota === 'function'
-      const hasLogin = Boolean(this.definition.management.login)
-
-      let account: AgentAccountInfo & { supported: boolean; checkedAt: string } = {
-        supported: hasAccount || hasLogin,
-        signedIn: false,
-        canLogin: hasLogin,
-        checkedAt,
-      }
-
-      if (hasAccount) {
-        const raw = agentAccount(await this.definition.management.getAccount!(ctx))
-        account = {
-          supported: true,
-          ...raw,
-          canLogin: raw.canLogin ?? (hasLogin || raw.loginMode === 'terminal'),
-          checkedAt: raw.checkedAt || checkedAt,
-        }
-      }
-
-      let quota: AgentQuotaInfo & { supported: boolean; checkedAt: string } = {
-        supported: hasQuota,
-        windows: [],
-        checkedAt,
-      }
-
-      if (hasQuota && (!hasAccount || account.signedIn)) {
-        try {
-          const rawQuota = agentQuota(await this.definition.management.getQuota!({ ...ctx, refresh }))
-          quota = {
-            supported: true,
-            ...rawQuota,
-            checkedAt: rawQuota.checkedAt || checkedAt,
-          }
-          if (quota.plan && !account.plan) account = { ...account, plan: quota.plan }
-        } catch (err: any) {
-          quota = {
-            supported: true,
-            windows: [],
-            checkedAt,
-            error: err instanceof Error ? err.message : String(err),
-          }
-        }
-      }
-
-      return { id: this.id, account, quota }
+  async telemetry(identity: PluginIdentity, refresh: boolean | 'after-login' = false, signal?: AbortSignal) {
+    return this.manage(identity, signal, ctx => {
+      const key = JSON.stringify([identity.userId, identity.profile, identity.surface, identity.sessionId, identity.runId, identity.runtime, identity.workspace])
+      if (refresh === 'after-login') this.telemetryCache.invalidate(key)
+      const collect = () => this.readTelemetry(ctx, Boolean(refresh))
+      // A caller-owned cancellation signal must not interrupt another reader's probe.
+      return signal ? collect() : this.telemetryCache.read(key, collect)
     })
+  }
+  private async readTelemetry(ctx: AgentManagementContext, refresh: boolean) {
+    const checkedAt = new Date().toISOString()
+    const hasAccount = typeof this.definition.management.getAccount === 'function'
+    const hasQuota = typeof this.definition.management.getQuota === 'function'
+    const hasLogin = Boolean(this.definition.management.login)
+
+    let account: AgentAccountInfo & { supported: boolean; checkedAt: string } = {
+      supported: hasAccount || hasLogin,
+      signedIn: false,
+      canLogin: hasLogin,
+      checkedAt,
+    }
+
+    if (hasAccount) {
+      const raw = agentAccount(await this.definition.management.getAccount!(ctx))
+      account = {
+        supported: true,
+        ...raw,
+        canLogin: raw.canLogin ?? (hasLogin || raw.loginMode === 'terminal'),
+        checkedAt: raw.checkedAt || checkedAt,
+      }
+    }
+
+    let quota: AgentQuotaInfo & { supported: boolean; checkedAt: string } = {
+      supported: hasQuota,
+      windows: [],
+      checkedAt,
+    }
+
+    if (hasQuota && (!hasAccount || account.signedIn)) {
+      try {
+        const rawQuota = agentQuota(await this.definition.management.getQuota!({ ...ctx, refresh }))
+        quota = {
+          supported: true,
+          ...rawQuota,
+          checkedAt: rawQuota.checkedAt || checkedAt,
+        }
+        if (quota.plan && !account.plan) account = { ...account, plan: quota.plan }
+      } catch (err: any) {
+        quota = {
+          supported: true,
+          windows: [],
+          checkedAt,
+          error: err instanceof Error ? err.message : String(err),
+        }
+      }
+    }
+
+    return { id: this.id, account, quota }
+  }
+  private loginResult(raw: unknown) {
+    const session = agentLoginSession(raw)
+    if (session.state === 'done') this.telemetryCache.invalidate()
+    return session
   }
   async startLogin(identity: PluginIdentity) {
     return this.manage(identity, undefined, async ctx => {
       if (!this.definition.management.login) throw new PluginError('Agent interactive login is unsupported', 'AGENT_UNSUPPORTED', 400)
-      return agentLoginSession(await this.definition.management.login.start(ctx))
+      return this.loginResult(await this.definition.management.login.start(ctx))
     })
   }
   async pollLogin(identity: PluginIdentity, sessionId: string) {
     return this.manage(identity, undefined, async ctx => {
       if (!this.definition.management.login) throw new PluginError('Agent interactive login is unsupported', 'AGENT_UNSUPPORTED', 400)
-      return agentLoginSession(await this.definition.management.login.poll(sessionId, ctx))
+      return this.loginResult(await this.definition.management.login.poll(sessionId, ctx))
     })
   }
   async submitLoginInput(identity: PluginIdentity, sessionId: string, value: string) {
     return this.manage(identity, undefined, async ctx => {
       const submit = this.definition.management.login?.submitInput
       if (!submit) throw new PluginError('Agent login does not accept manual input', 'AGENT_UNSUPPORTED', 400)
-      return agentLoginSession(await submit(sessionId, value, ctx))
+      return this.loginResult(await submit(sessionId, value, ctx))
     })
   }
   async cancelLogin(identity: PluginIdentity, sessionId: string) {

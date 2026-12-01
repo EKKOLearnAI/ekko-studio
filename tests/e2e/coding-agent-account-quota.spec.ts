@@ -7,6 +7,7 @@ test('renders compact account row with quota modal and completes device login fl
 
   let expiredSession = true
   let copilotSignedIn = false
+  let codebuddySignedIn = false
   let claudeSessionPercent = 34
   let pollCount = 0
   const twoHoursLater = new Date(Date.now() + 2 * 3600_000 + 15 * 60_000).toISOString()
@@ -84,7 +85,8 @@ test('renders compact account row with quota modal and completes device login fl
         id: 'codebuddy',
         account: {
           supported: true,
-          signedIn: false,
+          signedIn: codebuddySignedIn,
+          label: codebuddySignedIn ? 'terminal-user' : undefined,
           canLogin: true,
           loginMode: 'terminal',
           checkedAt: new Date().toISOString(),
@@ -162,6 +164,7 @@ test('renders compact account row with quota modal and completes device login fl
       })
     }
     if (path === '/api/coding-agents/telemetry') {
+      if (url.searchParams.get('afterLogin') === 'true' && url.searchParams.get('agent') === 'codebuddy') codebuddySignedIn = true
       if (url.searchParams.get('refresh') === 'true' && url.searchParams.get('agent') === 'claude-code') {
         claudeSessionPercent = 41
       }
@@ -256,6 +259,7 @@ test('renders compact account row with quota modal and completes device login fl
   await expect(terminalDrawer).toContainText('/login')
   await page.keyboard.press('Escape')
   await expect(terminalDrawer).toBeHidden()
+  await expect(codebuddyCard).toContainText('terminal-user')
 
   const pluginCard = page.getByTestId('agent-card-plugin:acme/helper')
   await expect(pluginCard).toContainText('plugin@acme.dev')

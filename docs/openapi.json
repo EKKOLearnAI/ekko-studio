@@ -3436,7 +3436,7 @@
           "Coding Agents"
         ],
         "summary": "Get telemetry",
-        "description": "GET /api/coding-agents/telemetry",
+        "description": "Read the last account and quota snapshot. Repeated requests within five minutes share the result, including ordinary refresh requests. The next request after expiry checks again.",
         "operationId": "telemetry",
         "security": [
           {
@@ -3458,24 +3458,26 @@
           {
             "name": "agent",
             "in": "query",
-            "required": false,
             "schema": {
-              "type": "string",
-              "enum": [
-                "string"
-              ]
-            }
+              "type": "string"
+            },
+            "description": "Optional runtime ID. Omit to read all supported runtimes."
           },
           {
             "name": "refresh",
             "in": "query",
-            "required": false,
             "schema": {
-              "type": "boolean",
-              "enum": [
-                "true"
-              ]
-            }
+              "type": "boolean"
+            },
+            "description": "Request fresh provider data when collecting a new snapshot."
+          },
+          {
+            "name": "afterLogin",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Recheck a single agent after closing its local login terminal."
           }
         ]
       }
@@ -13345,7 +13347,7 @@
           "Studio Agents"
         ],
         "summary": "Get telemetry",
-        "description": "GET /api/studio/agents/:id/telemetry",
+        "description": "Read the last account and quota snapshot. Repeated requests within five minutes share the result, including ordinary refresh requests. The next request after expiry checks again.",
         "operationId": "telemetry",
         "security": [
           {
@@ -13371,6 +13373,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Request fresh provider data when collecting a new snapshot."
+          },
+          {
+            "name": "afterLogin",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Recheck a single agent after closing its local login terminal."
           }
         ]
       }

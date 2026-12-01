@@ -60,7 +60,8 @@ export const setUpdatePolicy = (ctx: Context) => respond(ctx, () => {
   return isPluginAgentId(ctx.params.id) ? getPluginAgentUpdates().set(ctx.params.id, enabled, who) : builtinAgentUpdatePolicy(ctx.params.id, enabled, true)
 })
 export const telemetry = (ctx: Context) => respond(ctx, () => {
-  return pluginAgentTelemetry(ctx.params.id, identity(ctx), ctx.query.refresh === 'true')
+  const refresh = ctx.query.afterLogin === 'true' ? 'after-login' : ctx.query.refresh === 'true'
+  return pluginAgentTelemetry(ctx.params.id, identity(ctx), refresh)
 })
 export const startLogin = (ctx: Context) => respond(ctx, () => {
   return pluginAgentStartLogin(ctx.params.id, identity(ctx))
