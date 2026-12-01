@@ -378,7 +378,14 @@ async function syncRouteSession() {
   const sessionId = routeSessionId.value
   if (!sessionId) return
 
-  const summary = findHistorySession(sessionId)
+  let summary = findHistorySession(sessionId)
+  if (!summary) {
+    // A search result can be older than the loaded page. The groups request
+    // includes the selected ID independently of each group's page limit.
+    const requestedRoute = route.fullPath
+    if (!await loadHermesSessions() || route.fullPath !== requestedRoute) return
+    summary = findHistorySession(sessionId)
+  }
   if (!summary) {
     historySessionId.value = null
     historySession.value = null

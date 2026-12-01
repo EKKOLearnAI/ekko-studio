@@ -15,6 +15,7 @@ const message = useMessage()
 const router = useRouter()
 const route = useRoute()
 const personScope = computed(() => route.name === 'hermes.person')
+const historyScope = computed(() => route.name === 'hermes.history' || route.name === 'hermes.historySession')
 const chatStore = useChatStore()
 const { sessionSearchOpen } = useSessionSearch()
 
@@ -101,9 +102,7 @@ async function runSearch(text: string) {
     const results = text.trim()
       ? personScope.value
         ? (await personRequest<{ sessions: Array<SessionSummary & { matched_message_id?: number | null; snippet?: string }> }>(`/conversations?search=${encodeURIComponent(text.trim())}`, undefined, 'GET')).sessions.map(session => ({ ...session, matched_message_id: session.matched_message_id ?? null, snippet: session.snippet || session.preview || '', rank: 0 }))
-        : profileFilter.value
-        ? await searchSessions(text.trim(), runtimeSource.value, 10, profileFilter.value)
-        : await searchSessions(text.trim(), runtimeSource.value, 10)
+        : await searchSessions(text.trim(), runtimeSource.value, 10, profileFilter.value, historyScope.value)
       : []
     if (seq !== requestSeq) return
     searchResults.value = results
@@ -130,6 +129,14 @@ async function openItem(item: SearchItem) {
 
   if (personScope.value) {
     await router.push({ name: 'hermes.person', query: { session: item.id, ...(messageId ? { message: messageId } : {}) } })
+    return
+  }
+  if (historyScope.value && item.is_archived) {
+    await router.push({
+      name: 'hermes.historySession',
+      params: { sessionId: item.id },
+      query: item.profile ? { profile: item.profile } : undefined,
+    })
     return
   }
   await ensureChatSessionsLoaded()
@@ -229,6 +236,8 @@ watch(query, (value) => {
     void runSearch(value)
   }, 160)
 })
+
+watch(historyScope, closeModal)
 
 watch(items, () => {
   if (activeIndex.value >= items.value.length) {

@@ -772,19 +772,19 @@ export async function search(ctx: any) {
     ? undefined
     : listProfileNamesFromDisk().filter(name => !allowedProfiles || allowedProfiles.has(name))
   const pendingDeletedIds = [...getPendingDeletedSessionIds()]
+  const includeArchived = ctx.query.includeArchived === 'true'
   const results = localSearchSessions(profile, q, limit && limit > 0 ? limit : 20, {
     sources: requestedSessionSources(source),
     profiles: searchableProfiles,
-    includeArchived: false,
+    includeArchived,
     excludeSessionIds: pendingDeletedIds,
   })
   const knownProfiles = profile ? null : new Set(searchableProfiles)
-  ctx.body = {
-    results: filterPendingDeletedSessions(filterArchivedSessions(filterByAllowedProfiles(ctx, results).filter(s =>
-      isRequestedSessionSource(source, s.source) &&
-      (!knownProfiles || knownProfiles.has(s.profile || 'default')),
-    ))),
-  }
+  const visible = filterByAllowedProfiles(ctx, results).filter(s =>
+    isRequestedSessionSource(source, s.source) &&
+    (!knownProfiles || knownProfiles.has(s.profile || 'default')),
+  )
+  ctx.body = { results: filterPendingDeletedSessions(includeArchived ? visible : filterArchivedSessions(visible)) }
 }
 
 function personDisplaySession<T extends { id: string; messages?: any[] }>(session: T): T {
