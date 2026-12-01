@@ -168,6 +168,12 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_33_1: "Ajan Yöneticisi, kurulu ajanları, eklenti ajanlarını ve kurulu olmayan ajanları gruplandıran kompakt bir listeye geçti. Kurulum durumuna göre filtreleyebilir veya ada göre arayabilirsiniz. (#3927)",
+    new_0_8_33_2: "Desteklenen yerleşik kodlama ajanlarının oturum durumunu görebilir, cihaz yetkilendirmesiyle veya yerleşik terminalden oturum açabilirsiniz. Kullanım verisi sunan ajanlar abonelik limitlerini, sıfırlama zamanını veya bakiyeyi gösterebilir. (#3928)",
+    new_0_8_33_3: "Eklenti ajanları, Studio Plugin SDK ile hesap durumunu, kullanım bilgilerini ve oturum açmayı Ajan Yöneticisi’nin ortak pencerelerinde sunabilir. (#3928)",
+    new_0_8_33_4: "Uyumlu mobil uygulamalarda süper yöneticiler, bazı ajanların kullanımını CLI üzerinden sorgulamak için Ajan Yöneticisi’nden etkileşimli terminal açabilir. Ajan oturumu Studio’yu çalıştıran cihazda açılır. (#3929)",
+    new_0_8_33_5: "Studio, masaüstü ve mobil uygulamalardan gelen tekrar sorgularını azaltmak için ajan hesap ve kota bilgilerini beş dakika önbelleğe alır. Studio üzerinden oturum açıldıktan sonra bilgiler yeniden alınır. (#3930)",
+    new_0_8_33_6: "xAI ve ElevenLabs ile sesli transkripsiyonda sessiz kayıtların hata olarak görünmesi düzeltildi. Başarıyla dönen boş transkripsiyon, konuşma algılanmadığı şeklinde işlenir. (#3922)",
     new_0_8_32_1: "Model ağ geçidinde protokol dönüştürülürken Claude, Qwen OAuth ve resmî OpenAI Chat istem önbelleği ayarlarının kaybolması düzeltildi. Ardışık OpenCode Go ve Zen istekleri aynı oturum kimliğini kullanabilir. (#3913)",
     new_0_8_32_2: "Moonshot önbellek isabetlerinin sıfır sayılabilmesi düzeltildi. Akışlı ve akışsız yanıtlar ile Ekko kullanım istatistiklerinde normal girdi, önbellek okuma ve yazma ayrı gösterilir. (#3913)",
     new_0_8_32_3: "Studio’nun Çince ve İngilizce çıktı yönergeleri, değişiklik özetleri ve kod incelemelerinde tıklanabilir yerel dosya bağlantıları için ajanlara mutlak yol kullanmalarını söylüyor. (#3919)",

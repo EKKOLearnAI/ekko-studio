@@ -3581,6 +3581,12 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_33_1: "Die Agent-Verwaltung zeigt eine kompakte Liste mit installierten Agents, Plugin-Agents und nicht installierten Agents. Die Liste lässt sich nach Installationsstatus filtern und nach Namen durchsuchen. (#3927)",
+    new_0_8_33_2: "Für unterstützte integrierte Coding-Agents zeigt die Agent-Verwaltung den Anmeldestatus. Die Anmeldung ist per Geräteautorisierung oder im integrierten Terminal möglich. Je nach Agent werden Abonnementlimits, Rücksetzzeiten oder Guthaben angezeigt. (#3928)",
+    new_0_8_33_3: "Plugin-Agents können über das Studio Plugin SDK Kontostatus, Nutzung und Anmeldung in den gleichen Dialogen der Agent-Verwaltung bereitstellen. (#3928)",
+    new_0_8_33_4: "In kompatiblen mobilen Apps können Superadmins über die Agent-Verwaltung ein interaktives Terminal öffnen, um die CLI-Nutzung einiger Agents abzufragen. Die Anmeldung erfolgt weiterhin auf dem Gerät, auf dem Studio läuft. (#3929)",
+    new_0_8_33_5: "Studio speichert Konto- und Kontingentdaten der Agents fünf Minuten zwischen, um wiederholte Anfragen von Desktop und mobilen Apps zu reduzieren. Nach einer Anmeldung über Studio werden die Daten erneut abgerufen. (#3930)",
+    new_0_8_33_6: "Ein Fehler bei der Spracherkennung mit xAI und ElevenLabs wurde behoben. Liefert die Transkription einer stillen Aufnahme erfolgreich einen leeren Text, wird sie als Aufnahme ohne erkannte Sprache behandelt. (#3922)",
     new_0_8_32_1: "Die Prompt-Cache-Einstellungen bleiben bei der Protokollumwandlung im Modell-Gateway für Claude, Qwen OAuth und den offiziellen OpenAI-Chat erhalten. Aufeinanderfolgende Anfragen für OpenCode Go und Zen können dieselbe Sitzungs-ID verwenden. (#3913)",
     new_0_8_32_2: "Ein Fehler wurde behoben, bei dem Cache-Treffer von Moonshot als null gezählt werden konnten. Antworten mit und ohne Streaming sowie die Nutzungsstatistik von Ekko unterscheiden reguläre Eingaben, Cache-Lesezugriffe und Cache-Schreibzugriffe. (#3913)",
     new_0_8_32_3: "Die chinesischen und englischen Ausgabehinweise von Studio geben Agents vor, in Änderungsübersichten und Code-Reviews anklickbare lokale Dateilinks mit absoluten Pfaden zu erstellen. (#3919)",

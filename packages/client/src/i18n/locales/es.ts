@@ -3581,6 +3581,12 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_33_1: "El gestor de agentes muestra una lista compacta con agentes instalados, agentes de complementos y agentes sin instalar. Puedes filtrar por estado de instalación o buscar por nombre. (#3927)",
+    new_0_8_33_2: "Consulta el estado de inicio de sesión de los agentes de programación integrados compatibles e inicia sesión mediante autorización de dispositivo o desde el terminal integrado. Según el agente, también se muestran los límites de suscripción, la fecha de restablecimiento o el saldo. (#3928)",
+    new_0_8_33_3: "Los agentes de complementos pueden usar el SDK de complementos de Studio para mostrar el estado de la cuenta, el uso y el inicio de sesión en los mismos diálogos del gestor. (#3928)",
+    new_0_8_33_4: "Las apps móviles compatibles permiten que los superadministradores abran un terminal interactivo desde el gestor para consultar el uso por CLI de algunos agentes. El inicio de sesión se realiza en el dispositivo que ejecuta Studio. (#3929)",
+    new_0_8_33_5: "Studio guarda durante cinco minutos los datos de cuenta y cuota de los agentes para reducir las consultas repetidas desde el escritorio y el móvil. Los vuelve a consultar tras iniciar sesión desde Studio. (#3930)",
+    new_0_8_33_6: "Se corrigió un error de transcripción con xAI y ElevenLabs. Cuando el servicio devuelve correctamente una transcripción vacía de una grabación silenciosa, se interpreta como ausencia de voz. (#3922)",
     new_0_8_32_1: "Se corrigió la pérdida de los ajustes de caché de prompts al convertir protocolos en la pasarela de modelos para Claude, Qwen OAuth y OpenAI Chat oficial. Las solicitudes consecutivas de OpenCode Go y Zen pueden reutilizar el mismo ID de sesión. (#3913)",
     new_0_8_32_2: "Se corrigió un problema que podía contabilizar como cero los aciertos de caché de Moonshot. Las respuestas con y sin streaming y las estadísticas de Ekko distinguen la entrada habitual, las lecturas y las escrituras de caché. (#3913)",
     new_0_8_32_3: "Las instrucciones de salida de Studio en chino e inglés piden a los agentes que utilicen rutas absolutas para los enlaces a archivos locales en resúmenes de cambios y revisiones de código. (#3919)",
