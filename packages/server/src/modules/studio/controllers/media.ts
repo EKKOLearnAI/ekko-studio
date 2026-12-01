@@ -10,6 +10,7 @@ import { canChooseMediaOutputPath } from '../services/auth/media-output-access'
 const XAI_VIDEO_GENERATIONS_URL = 'https://api.x.ai/v1/videos/generations'
 const XAI_VIDEO_STATUS_URL = 'https://api.x.ai/v1/videos'
 const XAI_VIDEO_MODEL = 'grok-imagine-video'
+const MINIMAX_H3_VIDEO_MODEL = 'MiniMax-H3'
 const MINIMAX_VIDEO_DEFAULT_MODEL = 'MiniMax-Hailuo-2.3'
 const MINIMAX_VIDEO_MODELS = new Set([
   'MiniMax-Hailuo-2.3',
@@ -24,19 +25,11 @@ const MINIMAX_HAILUO_VIDEO_MODELS = new Set([
   'MiniMax-Hailuo-2.3-Fast',
   'MiniMax-Hailuo-02',
 ])
-const MINIMAX_VIDEO_REGIONS = {
-  global_en: {
-    generateUrl: 'https://api.minimax.io/v1/video_generation',
-    queryUrl: 'https://api.minimax.io/v1/query/video_generation',
-    downloadUrl: 'https://api.minimax.io/v1/files/retrieve',
-  },
-  cn_zh: {
-    generateUrl: 'https://api.minimaxi.com/v1/video_generation',
-    queryUrl: 'https://api.minimaxi.com/v1/query/video_generation',
-    downloadUrl: 'https://api.minimaxi.com/v1/files/retrieve',
-  },
+const MINIMAX_VIDEO_ORIGINS = {
+  global_en: 'https://api.minimax.io',
+  cn_zh: 'https://api.minimaxi.com',
 } as const
-type MiniMaxVideoRegion = keyof typeof MINIMAX_VIDEO_REGIONS
+type MiniMaxVideoRegion = keyof typeof MINIMAX_VIDEO_ORIGINS
 const APIKEY_IMAGE_PROVIDER = 'fun-codex'
 const APIKEY_IMAGE_MODEL = 'gpt-image-2'
 const APIKEY_IMAGE_TO_IMAGE_MODEL = 'gpt-5.4-mini'
@@ -767,16 +760,11 @@ async function requestMiniMaxJson(url: string, token: string, init: RequestInit 
   return data
 }
 
-function miniMaxVideoUrls(region: MiniMaxVideoRegion) {
-  return MINIMAX_VIDEO_REGIONS[region]
-}
-
 function miniMaxV1ImageRequest(
   body: any,
   prompt: string,
   image: string,
   model: string,
-  region: MiniMaxVideoRegion,
 ): Record<string, unknown> {
   if (!MINIMAX_VIDEO_MODELS.has(model)) {
     const err: any = new Error(`unsupported MiniMax image-to-video model: ${model}`)
@@ -834,6 +822,32 @@ function miniMaxV1ImageRequest(
     }
     requestBody[field] = value
   }
+  return requestBody
+}
+
+function miniMaxH3ImageRequest(body: any, prompt: string, image: string): Record<string, unknown> {
+  if (!prompt || Array.from(prompt).length > 7000) {
+    throw Object.assign(new Error('MiniMax-H3 requires a prompt of 1 to 7000 characters'), { status: 400 })
+  }
+  const duration = Number(body.duration ?? 6)
+  if (!Number.isInteger(duration) || duration < 4 || duration > 15) {
+    throw Object.assign(new Error('duration must be an integer from 4 to 15'), { status: 400 })
+  }
+  if (body.resolution !== undefined && body.resolution !== '2K') {
+    throw Object.assign(new Error('This endpoint supports 2K resolution for MiniMax-H3'), { status: 400 })
+  }
+  return {
+    model: MINIMAX_H3_VIDEO_MODEL,
+    content: [
+      { type: 'text', text: prompt },
+      { type: 'image_url', image_url: { url: image }, role: 'first_frame' },
+    ],
+    resolution: '2K',
+    duration,
+  }
+}
+
+function addMiniMaxVideoOptions(requestBody: Record<string, unknown>, body: any, region: MiniMaxVideoRegion) {
   if (typeof body.callback_url === 'string' && body.callback_url.trim()) {
     requestBody.callback_url = body.callback_url.trim()
   }
@@ -845,7 +859,6 @@ function miniMaxV1ImageRequest(
     }
     requestBody.aigc_watermark = body.aigc_watermark
   }
-  return requestBody
 }
 
 export async function miniMaxImageToVideo(ctx: Context) {
@@ -897,14 +910,19 @@ export async function miniMaxImageToVideo(ctx: Context) {
       throw err
     }
     const region = tokenInfo.region
-    const urls = miniMaxVideoUrls(region)
+    const useH3 = model === MINIMAX_H3_VIDEO_MODEL
+    const apiVersion = useH3 ? 'v2' : 'v1'
+    const apiRoot = `${MINIMAX_VIDEO_ORIGINS[region]}/${apiVersion}`
     const rawTimeoutMs = Number(body.timeout_ms || DEFAULT_TIMEOUT_MS)
     const timeoutMs = Number.isFinite(rawTimeoutMs)
       ? Math.max(10000, Math.min(rawTimeoutMs, 30 * 60 * 1000))
       : DEFAULT_TIMEOUT_MS
-    const requestBody = miniMaxV1ImageRequest(body, prompt, image, model, region)
+    const requestBody = useH3
+      ? miniMaxH3ImageRequest(body, prompt, image)
+      : miniMaxV1ImageRequest(body, prompt, image, model)
+    addMiniMaxVideoOptions(requestBody, body, region)
 
-    const started = await requestMiniMaxJson(urls.generateUrl, tokenInfo.token, {
+    const started = await requestMiniMaxJson(`${apiRoot}/video_generation`, tokenInfo.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
@@ -917,27 +935,32 @@ export async function miniMaxImageToVideo(ctx: Context) {
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, DEFAULT_POLL_INTERVAL_MS))
       latest = await requestMiniMaxJson(
-        `${urls.queryUrl}?task_id=${encodeURIComponent(taskId)}`,
+        useH3
+          ? `${apiRoot}/query/video_generation/${encodeURIComponent(taskId)}`
+          : `${apiRoot}/query/video_generation?task_id=${encodeURIComponent(taskId)}`,
         tokenInfo.token,
       )
-      const task = latest
+      const task = useH3 ? latest?.task : latest
       const status = String(task?.status || '').toLowerCase()
       if (status === 'succeeded' || status === 'succeed' || status === 'success' || status === 'done') {
         const fileId = String(task?.file_id || '').trim()
-        if (!fileId) throw new Error('MiniMax response missing generated file_id')
-        const fileData = await requestMiniMaxJson(`${urls.downloadUrl}?file_id=${encodeURIComponent(fileId)}`, tokenInfo.token)
-        const videoUrl = String(fileData?.file?.download_url || fileData?.download_url || '').trim()
+        let videoUrl = String(task?.content?.url || '').trim()
+        if (!useH3) {
+          if (!fileId) throw new Error('MiniMax response missing generated file_id')
+          const fileData = await requestMiniMaxJson(`${apiRoot}/files/retrieve?file_id=${encodeURIComponent(fileId)}`, tokenInfo.token)
+          videoUrl = String(fileData?.file?.download_url || fileData?.download_url || '').trim()
+        }
         if (!videoUrl) throw new Error('MiniMax response missing generated video URL')
         const outputPath = requestedOutputPath || defaultMediaOutputPath(taskId)
         await downloadVideo(videoUrl, outputPath)
         ctx.body = {
           task_id: taskId,
           status: task?.status,
-          file_id: fileId,
+          ...(!useH3 && { file_id: fileId }),
           video_url: videoUrl,
           output_path: outputPath,
           model,
-          api_version: 'v1',
+          api_version: apiVersion,
           region,
           token_source: tokenInfo.source,
           profile,
@@ -958,7 +981,7 @@ export async function miniMaxImageToVideo(ctx: Context) {
     ctx.status = 504
     ctx.body = {
       task_id: taskId,
-      status: latest?.status || 'pending',
+      status: (useH3 ? latest?.task?.status : latest?.status) || 'pending',
       error: 'Timed out waiting for MiniMax video generation',
     }
   } catch (err: any) {
