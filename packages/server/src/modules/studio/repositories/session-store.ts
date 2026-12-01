@@ -31,6 +31,7 @@ export interface HermesSessionRow {
   api_mode: string
   reasoning_effort: string
   title: string | null
+  title_manually_set?: number
   parent_session_id: string | null
   fork_point_message_id: string | null
   started_at: number
@@ -159,6 +160,7 @@ function mapStoredSessionRow(row: Record<string, unknown>): HermesSessionRow {
     api_mode: String(row.api_mode || ''),
     reasoning_effort: String(row.reasoning_effort || ''),
     title,
+    title_manually_set: Number(row.title_manually_set || 0),
     parent_session_id: row.parent_session_id != null ? String(row.parent_session_id) : null,
     fork_point_message_id: row.fork_point_message_id != null ? String(row.fork_point_message_id) : null,
     started_at: Number(row.started_at || 0),
@@ -558,7 +560,7 @@ export function clearSessionMessages(id: string): number {
 export function renameSession(id: string, title: string): boolean {
   if (!isSqliteAvailable()) return false
   const db = getDb()!
-  const result = db.prepare(`UPDATE ${SESSIONS_TABLE} SET title = ? WHERE id = ?`).run(title, id)
+  const result = db.prepare(`UPDATE ${SESSIONS_TABLE} SET title = ?, title_manually_set = 1 WHERE id = ?`).run(title, id)
   return result.changes > 0
 }
 
