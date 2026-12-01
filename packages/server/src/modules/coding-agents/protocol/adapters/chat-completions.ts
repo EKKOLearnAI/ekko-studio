@@ -1,4 +1,20 @@
+import { isChatFunctionCall, isToolArgumentObjectString } from '../../../studio/public/chat-tool-arguments'
 import type { CanonicalResponsesEvent } from './responses-stream'
+
+export function nativeChatToolArgumentError(messages: unknown): { param: string; message: string } | undefined {
+  if (!Array.isArray(messages)) return { param: 'messages', message: 'messages must be an array.' }
+  for (const [i, message] of messages.entries()) {
+    const calls = message?.tool_calls
+    if (calls == null) continue
+    const field = `messages[${i}].tool_calls`
+    if (!Array.isArray(calls)) return { param: field, message: `${field} must be an array.` }
+    const j = calls.findIndex(call => isChatFunctionCall(call) && !isToolArgumentObjectString(call?.function?.arguments))
+    if (j >= 0) {
+      const param = `${field}[${j}].function.arguments`
+      return { param, message: `${param} must be a valid JSON object string.` }
+    }
+  }
+}
 
 /** Chat Completions clients use the same provider gateway as Responses clients. */
 export function chatCompletionsToResponses(body: any): any {

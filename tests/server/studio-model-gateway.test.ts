@@ -269,6 +269,38 @@ it('passes native Chat fields and response extensions through without a Response
   expect(ctx.body).toMatchObject({ model: 'deepseek/family/model', vendor_result: { trace: 42 } })
 })
 
+it.each(['{"x":', '[]', 'null', 'false', '42', '"text"', '', undefined, { x: 1 }])(
+  'rejects a native Chat function call with invalid arguments before dispatch (%j)', async args => {
+    const ctx = context({ model: 'deepseek/family/model', stream: true, messages: [
+      { role: 'user', content: 'Earlier turn' },
+      { role: 'assistant', tool_calls: [
+        { id: 'ok', type: 'function', function: { name: 'read', arguments: '{}' } },
+        { id: 'bad', type: 'function', function: { name: 'read', arguments: args } },
+      ] },
+    ] })
+    await serveModelGateway(ctx, 'chat_completions', ['default'])
+    expect(ctx.status).toBe(400)
+    expect(ctx.body.error).toMatchObject({ type: 'invalid_request_error', param: 'messages[1].tool_calls[1].function.arguments' })
+    expect(fixtures.calls).toHaveLength(0)
+  },
+)
+
+it('preserves native Chat function argument bytes and free-form custom tool input', async () => {
+  const calls = [
+    { id: 'read', function: { name: 'read', arguments: ' { "paths": ["a", "b"] } ' } },
+    { id: 'edit', type: 'custom', custom: { name: 'edit', input: 'free-form text' } },
+  ]
+  const ctx = context({ model: 'deepseek/family/model', messages: [
+    { role: 'assistant', content: null, tool_calls: calls },
+    { role: 'tool', tool_call_id: 'edit', content: 'done' },
+    { role: 'tool', tool_call_id: 'read', content: 'contents' },
+  ] })
+  await serveModelGateway(ctx, 'chat_completions', ['default'])
+  expect(ctx.status).toBe(200)
+  expect(fixtures.calls).toHaveLength(1)
+  expect(fixtures.calls[0].body.messages[0].tool_calls).toEqual(calls)
+})
+
 it('forwards native Messages extensions and beta headers, including token counting', async () => {
   fixtures.mode = 'anthropic_messages'
   fixtures.respond = () => Response.json({ input_tokens: 71 })

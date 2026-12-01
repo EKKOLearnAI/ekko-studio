@@ -29,6 +29,7 @@ import {
 } from '../../public/chat-agent-runtime'
 import { logger } from '../../public/logging'
 import { logicalModelSelection } from '../../public/model-routing'
+import { projectReplayToolCalls } from '../chat-run/tool-call-history'
 import { truncateToolResultForContext } from '../chat-run/tool-result-context'
 import { estimateUsageTokensFromMessages } from '../chat-run/usage'
 import {
@@ -748,19 +749,23 @@ export class ChatContextCompressor {
   private async generateSummary(
     upstream: string,
     apiKey: string | undefined,
-    prompt: string,
-    source: { transcript: string; messages: readonly ChatMessage[] },
+    messages: ChatMessage[],
     previousSummary: string | undefined,
     options?: string | SummarizerOptions,
   ): Promise<string> {
+    const replay = projectReplayToolCalls(messages)
+    const transcript = serializeForSummary(replay)
     if (this.summarize) {
       const summary = await this.summarize({
-        transcript: source.transcript,
+        transcript,
         ...(previousSummary === undefined ? {} : { previousSummary }),
         summaryBudget: this.config.summaryBudget,
-      }, source.messages)
+      }, replay)
       if (summary !== null) return summary
     }
+    const prompt = previousSummary === undefined
+      ? buildFullPrompt(transcript, this.config.summaryBudget)
+      : buildIncrementalPrompt(previousSummary, transcript, this.config.summaryBudget)
     return callSummarizer(upstream, apiKey, prompt, [], this.config.summarizationTimeoutMs, previousSummary, options)
   }
 
@@ -932,13 +937,8 @@ export class ChatContextCompressor {
 
     let summary: string | null = null
     try {
-      const contentToSummarize = serializeForSummary(toCompress)
-      const prompt = buildIncrementalPrompt(previousSummary, contentToSummarize, this.config.summaryBudget)
-
       const t0 = Date.now()
-      summary = await this.generateSummary(upstream, apiKey, prompt, {
-        transcript: contentToSummarize, messages: toCompress,
-      }, previousSummary, summarizer)
+      summary = await this.generateSummary(upstream, apiKey, toCompress, previousSummary, summarizer)
       logger.info('[context-compressor] incremental-llm done in %dms, %d chars', Date.now() - t0, summary.length)
     } catch (err: any) {
       if (force || resummarize) throw err
@@ -1049,15 +1049,10 @@ export class ChatContextCompressor {
       headCount, tailStart - 1, head.length, tail.length,
     )
 
-    const contentToSummarize = serializeForSummary(toCompress)
-    const prompt = buildFullPrompt(contentToSummarize, this.config.summaryBudget)
-
     let summary: string | null = null
     try {
       const t0 = Date.now()
-      summary = await this.generateSummary(upstream, apiKey, prompt, {
-        transcript: contentToSummarize, messages: toCompress,
-      }, undefined, summarizer)
+      summary = await this.generateSummary(upstream, apiKey, toCompress, undefined, summarizer)
       logger.info('[context-compressor] full-llm done in %dms, %d chars', Date.now() - t0, summary.length)
     } catch (err: any) {
       if (typeof summarizer === 'object' && summarizer.force) throw err

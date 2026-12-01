@@ -22,6 +22,7 @@ import type {
   PrimaryAgentBridgeOutput as AgentBridgeOutput,
 } from '../../public/chat-agent-runtime'
 import { contentBlocksToString, convertContentBlocksForAgent, extractTextForPreview, isContentBlockArray } from './content-blocks'
+import { projectReplayToolCalls } from './tool-call-history'
 import { buildCompressedHistory, buildDbSnapshotAwareHistory, forceCompressBridgeHistory, getOrCreateSession, pushState, replaceState } from './compression'
 import {
   calcAndUpdateUsage,
@@ -717,7 +718,7 @@ async function handleBridgeRunImpl(
   // Inside the run's failure cleanup: a pre-run error (e.g. context window too small) must settle this run.
   try {
     const history = callbackContext
-      ? structuredClone(callbackContext.messages)
+      ? projectReplayToolCalls(structuredClone(callbackContext.messages))
       : await buildCompressedHistory(
         session_id, profile,
         '',
