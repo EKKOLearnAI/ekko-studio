@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observeStudioUse, pendingInboxQuiet } from '@/composables/useStarInvitation'
 import { h, onMounted, onUnmounted, reactive, ref, shallowReactive, watch } from 'vue'
 import { NButton, NInput, useMessage, useNotification, type NotificationReactive } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
@@ -36,6 +37,9 @@ const pendingNotificationKeys = new Set<string>()
 const clarifyDrafts = reactive<Record<string, string>>({})
 const submitting = reactive<Record<string, boolean>>({})
 const copiedCommandKey = ref<string | null>(null)
+const chatInboxReady = ref(false)
+const workflowInboxReady = ref(false)
+let stopUsage: (() => void) | undefined
 const workflowStatuses = reactive(new Map<string, PendingWorkflowApprovals>())
 const visibleWorkflowApprovalKeys = reactive(new Set<string>())
 let pendingBaselineEstablished = false
@@ -448,7 +452,11 @@ watch(pendingActions, actions => {
   }
 }, { deep: true, immediate: true })
 
+watch(() => chatInboxReady.value && workflowInboxReady.value && !pendingSoundActionKeys().length
+  && groupChatStore.connected && !groupChatStore.activeAgentRuns.size, quiet => { pendingInboxQuiet.value = quiet }, { immediate: true, flush: 'sync' })
+
 onMounted(() => {
+  stopUsage = observeStudioUse(router)
   if (!getChatRunSocket()) connectChatRun(profilesStore.activeProfileName)
   window.addEventListener(PENDING_INTERACTION_EXPIRED_EVENT, showPendingInteractionExpired)
   window.addEventListener('hermes:workflow-approval-visible', handleVisibleWorkflowApproval)
@@ -462,7 +470,8 @@ const stopChatInbox = observeAccountPending<PendingInboxEvent>('/chat-run', chat
     if (event.clarify_id) announcedKeys.add(`chat-clarify:${event.session_id}:${event.clarify_id}`)
   }
   chatStore.restorePendingInbox(events)
-})
+  chatInboxReady.value = true
+}, () => { chatInboxReady.value = false })
 const stopWorkflowInbox = observeAccountPending<PendingWorkflowApprovals>('/workflow', applyWorkflowStatus, statuses => {
   workflowStatuses.clear()
   for (const status of statuses) {
@@ -473,7 +482,8 @@ const stopWorkflowInbox = observeAccountPending<PendingWorkflowApprovals>('/work
     }
     applyWorkflowStatus(status)
   }
-})
+  workflowInboxReady.value = true
+}, () => { workflowInboxReady.value = false })
 watch(() => profilesStore.activeProfileName, loadApprovalSoundSetting)
 
 onUnmounted(() => {
@@ -483,6 +493,8 @@ onUnmounted(() => {
   settingsLoadGeneration++
   pendingSoundKeys.clear()
   pendingNotificationKeys.clear()
+  stopUsage?.()
+  pendingInboxQuiet.value = false
   stopChatInbox()
   stopWorkflowInbox()
   groupChatStore.disconnect()

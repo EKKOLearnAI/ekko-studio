@@ -5,6 +5,7 @@ import { onAuthInvalidated } from '@/api/auth-invalidation'
 import type { SessionListState, SessionStateSnapshot } from '../../../../shared/session-state'
 
 export const useSessionStateStore = defineStore('sessionState', () => {
+  const ready = ref(false)
   const sessions = ref(new Map<string, SessionListState>())
   let socket: ReturnType<typeof connectSessionState> | null = null
   let stopAuth: (() => void) | null = null
@@ -16,6 +17,7 @@ export const useSessionStateStore = defineStore('sessionState', () => {
     socket = owner
     owner.on('sessions.state.snapshot', (snapshot: SessionStateSnapshot) => {
       if (socket !== owner) return
+      ready.value = true
       pendingReads.clear()
       sessions.value = new Map(snapshot.sessions.map(state => [state.sessionId, state]))
     })
@@ -26,11 +28,12 @@ export const useSessionStateStore = defineStore('sessionState', () => {
       if (pending && state.readMessageId >= pending.messageId && (state.readAttentionId || 0) >= pending.attentionId) pendingReads.delete(state.sessionId)
     })
     // Do not replay buffered read receipts after a reconnect; use its fresh snapshot.
-    owner.on('disconnect', () => pendingReads.clear())
+    owner.on('disconnect', () => { ready.value = false; pendingReads.clear() })
     stopAuth = onAuthInvalidated(stop)
   }
 
   function stop() {
+    ready.value = false
     const previous = socket
     socket = null
     previous?.removeAllListeners(); previous?.disconnect()
@@ -53,7 +56,7 @@ export const useSessionStateStore = defineStore('sessionState', () => {
   }
 
   onScopeDispose(stop)
-  return { sessions, start, stop, markRead,
+  return { sessions, ready, start, stop, markRead,
     isWorking: (id: string, initialActivity = false) => sessions.value.get(id)?.working ?? initialActivity,
     isUnread: (id: string, initialUnread = false) => {
       const state = sessions.value.get(id)
