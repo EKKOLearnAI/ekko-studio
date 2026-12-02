@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,8 +7,15 @@ import { parsePersonResultQueueId, personResultQueueId } from '../../packages/se
 import type { PersonChatAgentOptions } from '../../packages/server/src/modules/studio/public/person-runtime'
 
 let f: AcceptanceFixture
-beforeEach(async () => { f = await acceptanceFixture() })
-afterEach(async context => { await f?.close(context.task.name) })
+// A fresh module graph can take longer to load on a busy CI runner.
+beforeEach(async ({ onTestFinished, signal, task }) => {
+  const setup = acceptanceFixture()
+  // A timed-out hook can keep importing modules. Finish its own cleanup before the next test resets the mocks.
+  onTestFinished(async () => { await (await setup).close(task.name) })
+  const fixture = await setup
+  signal.throwIfAborted()
+  f = fixture
+}, 30_000)
 const complete = (id: string) => f.db.prepare("UPDATE session_tasks SET status='completed' WHERE id=?").run(id)
 
 it('opens the original execution for a cross-Bot acceptance return and keeps its pending report visible', async () => {
