@@ -25806,6 +25806,70 @@
         "x-session-share-permission": "switchModel"
       }
     },
+    "/api/studio/sessions/{id}/permission-mode": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Change the permission mode for future turns in a direct chat",
+        "description": "An interactive Studio user may change the mode on a direct chat in their Profile. A running turn keeps the permission mode it started with.",
+        "operationId": "setPermissionMode",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Unsupported mode or session type"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Interactive login and access to the Profile are required"
+          },
+          "404": {
+            "description": "Session not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "permission_mode"
+                ],
+                "properties": {
+                  "permission_mode": {
+                    "type": "string",
+                    "enum": [
+                      "full_access",
+                      "ask"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/sessions/{id}/pin": {
       "post": {
         "tags": [

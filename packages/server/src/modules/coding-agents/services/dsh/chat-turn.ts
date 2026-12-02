@@ -1,3 +1,5 @@
+import { requestAcpPermission } from '../../protocol/acp/permission'
+import type { RequestToolApproval } from '../../protocol/acp/permission'
 import type { ChildProcess } from 'node:child_process'
 import type { ManagedCodingAgentRun } from '../runtime/run-manager'
 import type { CodingAgentImageInput } from '../../protocol/types'
@@ -27,6 +29,7 @@ export interface DshTurnHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(): void
   fail(message: string): void
+  requestApproval?: RequestToolApproval
 }
 
 /** ACP lifecycle and event translation belong to DSH; the shared manager only
@@ -49,8 +52,12 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
     env: run.launch.mode === 'global' ? { ...process.env, ...run.launch.env } : isolatedCodingAgentChildEnv(run.launch.env),
   })
   run.currentChild = child
+  const isAsk = run.launch.permissionMode === 'ask'
   const turn = new DshAcpTurn(child, {
     permissionRequired: run.launch.approvalRequired,
+    ...(isAsk ? {
+      requestPermission: ({ toolCall, options }) => requestAcpPermission('DSH', toolCall, options, host.requestApproval),
+    } : {}),
     usage: event => {
       // Scoped calls are already owned by the provider proxy ledger.
       if (run.launch.mode !== 'global' || !event || typeof event.requestId !== 'string' || !event.requestId) return

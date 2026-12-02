@@ -59,6 +59,7 @@ export interface AgentBridgeChatOptions {
   /** Local patch (reasoning-effort): per-session reasoning effort override.
    * Empty/undefined = use config.yaml default. */
   reasoning_effort?: string
+  permission_mode?: 'full_access' | 'ask'
 }
 
 export type AgentBridgeMessage =
@@ -77,6 +78,7 @@ export interface AgentBridgeChatStarted extends AgentBridgeResponse {
 }
 
 export interface AgentBridgeOutput extends AgentBridgeResponse {
+  permission_mode?: 'full_access' | 'ask'
   run_id: string
   session_id: string
   status: AgentBridgeStatus
@@ -548,6 +550,7 @@ export class AgentBridgeClient {
         ? { background_delegation_enabled: options.background_delegation_enabled }
         : {}),
       ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+      ...(options.permission_mode ? { permission_mode: options.permission_mode } : {}),
     })
   }
 

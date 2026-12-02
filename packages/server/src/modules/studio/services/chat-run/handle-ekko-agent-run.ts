@@ -16,6 +16,7 @@ import { completeRunUsage } from '../../repositories/run-usage-store'
 import { studioMcpUsageGuidelines } from '../../public/runs/prompt'
 import { leaseEkkoMcpServers } from './ekko-mcp-lease'
 import { studioMcpCapabilities } from '../../public/runs/mcp-capabilities'
+import { builtinAgentPermissionModes, resolveEffectiveAgentPermissionMode } from '../../contracts/agents/permission-mode'
 import { saveTaskPlan } from '../../repositories/task-plan-store'
 import { getSessionTasks, updateSessionTasks } from '../session-tasks'
 import type { SessionTasksUpdate } from '../../contracts/session-task'
@@ -128,6 +129,7 @@ export interface EkkoAgentRunSocketData {
   peerExcludeSocketId?: string
   queue_id?: string
   reasoning_effort?: string
+  permission_mode?: string
   push_enabled?: boolean
   background_delegation_enabled?: boolean
   background_delegation_id?: string
@@ -551,6 +553,13 @@ async function handleEkkoAgentRunImpl(
       : data.session_source === 'workflow' || data.source === 'workflow'
         ? 'workflow'
         : 'builtin_agent'
+  const permissionMode = resolveEffectiveAgentPermissionMode({
+    requested: data.permission_mode,
+    stored: storedSession?.permission_mode,
+    source: sessionSource,
+    supportedModes: builtinAgentPermissionModes('ekko-agent'),
+    isBot: isPersonSession(sessionId) || Boolean(storedSession?.bot_type),
+  })
   const projectDisplayEvent = createPersonDisplayStream(sessionId)
   const emit = (event: string, payload: any) => {
     const tagged = { ...payload, session_id: sessionId }
@@ -582,6 +591,7 @@ async function handleEkkoAgentRunImpl(
       source: sessionSource,
       agent: 'ekko-agent',
       agent_mode: 'scoped',
+      permission_mode: permissionMode,
       user_id: authenticatedUserId,
       model: modelConfig.model,
       provider: modelConfig.provider,
@@ -1370,6 +1380,9 @@ async function handleEkkoAgentRunImpl(
         const automaticChoice = socket.data?.internalToolApprovalChoice
         if (automaticChoice === 'once' || automaticChoice === 'session' || automaticChoice === 'always') {
           return Promise.resolve(!abortController.signal.aborted && request.choices.includes(automaticChoice) ? automaticChoice : 'deny')
+        }
+        if (permissionMode === 'full_access') {
+          return Promise.resolve(!abortController.signal.aborted && request.choices.includes('once') ? 'once' : 'deny')
         }
         return waitForEkkoToolApproval(request, {
           sessionId,

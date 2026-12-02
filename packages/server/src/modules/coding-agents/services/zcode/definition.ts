@@ -8,6 +8,7 @@ export const ZCODE_DEFINITION = {
   packageName: '',
   docsUrl: 'https://github.com/zai-org/ZCode',
   acpArgs: [],
+  acpFullAccessArgs: [],
   capabilities: { modes: ['scoped', 'global'], installation: 'manual', images: true, nativeCompact: false, automaticUpdates: false },
 } as const
 

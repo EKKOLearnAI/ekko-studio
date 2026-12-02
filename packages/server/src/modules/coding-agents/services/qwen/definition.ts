@@ -8,7 +8,8 @@ export const QWEN_DEFINITION = {
   command: 'qwen',
   packageName: '@qwen-code/qwen-code',
   docsUrl: 'https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/',
-  acpArgs: ['--acp'],
+  acpArgs: ['--acp', '--approval-mode', 'default'],
+  acpFullAccessArgs: ['--acp', '--yolo'],
   capabilities: { modes: ['scoped', 'global'], installation: 'npm', images: true, nativeCompact: false, automaticUpdates: true },
 } as const
 

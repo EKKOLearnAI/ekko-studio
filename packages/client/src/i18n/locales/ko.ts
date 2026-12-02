@@ -1150,6 +1150,13 @@ export default {
 
   // 채팅
   chat: {
+    permissionMode: "권한 모드",
+    permissionModeNextTurn: "다음 대화 차례부터 적용",
+    permissionModeFullAccess: "전체 허용",
+    permissionModeFullAccessHint: "확인 없이 모든 도구 호출을 자동 허용합니다",
+    permissionModeAsk: "실행 전 승인",
+    permissionModeAskHint: "민감한 작업이나 도구 실행 전에 승인을 요청합니다",
+    permissionModeAskUnsupported: "이 Agent는 전체 허용 모드만 지원합니다",
     selectMessages: "메시지 선택",
     messagesSelected: "{count}개 선택됨",
     deleteSelectedMessages: "선택 항목 삭제",

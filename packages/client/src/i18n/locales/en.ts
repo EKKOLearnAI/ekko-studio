@@ -1171,6 +1171,13 @@ export default {
 
   // Chat
   chat: {
+    permissionMode: "Permission Mode",
+    permissionModeNextTurn: "Applies from the next turn",
+    permissionModeFullAccess: "Full Access",
+    permissionModeFullAccessHint: "Automatically approve all tool calls without prompting",
+    permissionModeAsk: "Ask",
+    permissionModeAskHint: "Ask for approval before sensitive actions or tool calls",
+    permissionModeAskUnsupported: "This Agent only supports Full Access mode",
     selectMessages: "Select messages",
     messagesSelected: "{count} selected",
     deleteSelectedMessages: "Delete selected",

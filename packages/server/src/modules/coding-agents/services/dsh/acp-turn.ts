@@ -32,6 +32,7 @@ export class DshAcpTurn {
     config(options: any[]): void
     usage?(event: any): void
     permissionRequired?: boolean
+    requestPermission?: (request: { toolCall?: any; options: any[] }) => Promise<string | null>
   }) {
     child.stdout?.on('data', (chunk: Buffer) => {
       try {
@@ -95,9 +96,25 @@ export class DshAcpTurn {
       } else if (message.method === DSH_STREAM_METHOD && message.params?.sessionId === this.sessionId) {
         this.receiveStream(message.params.frame)
       } else if (message.id !== undefined) {
-        if (message.method === 'session/request_permission' && message.params?.sessionId === this.sessionId) {
-          const kind = this.callbacks.permissionRequired ? 'reject_once' : 'allow_once'
-          const option = message.params.options?.find((entry: any) => entry.kind === kind)
+        if (message.method === 'session/request_permission' && this.sessionId && message.params?.sessionId === this.sessionId) {
+          const options = Array.isArray(message.params.options) ? message.params.options : []
+          if (this.callbacks.requestPermission) {
+            const requestId = message.id
+            void this.callbacks.requestPermission({ toolCall: message.params.toolCall, options })
+              .then(optionId => {
+                if (this.closed) return
+                const valid = typeof optionId === 'string' && options.some((entry: any) => entry?.optionId === optionId)
+                this.write({ id: requestId, result: { outcome: valid ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } })
+              })
+              .catch(() => {
+                if (!this.closed) this.write({ id: requestId, result: { outcome: { outcome: 'cancelled' } } })
+              })
+            return
+          }
+          const preferredKinds = this.callbacks.permissionRequired
+            ? ['reject_once', 'reject_always']
+            : ['allow_once', 'allow_always']
+          const option = preferredKinds.map(kind => options.find((entry: any) => entry?.kind === kind)).find(Boolean)
           this.write({ id: message.id, result: { outcome: option
             ? { outcome: 'selected', optionId: option.optionId }
             : { outcome: 'cancelled' } } })

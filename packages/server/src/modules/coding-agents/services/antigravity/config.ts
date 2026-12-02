@@ -41,6 +41,7 @@ export async function prepareAntigravityRuntime(input: {
   rootDir: string
   systemPrompt: string
   managedMcp: Record<string, unknown>
+  permissionMode?: string
   externalModel?: { baseUrl: string; token: string }
 }): Promise<{ env: Record<string, string>; files: Array<{ key: string; path: string; absolutePath: string }>; promptFile: string }> {
   const source = join(input.home, '.gemini')
@@ -110,7 +111,7 @@ export async function prepareAntigravityRuntime(input: {
   // Only grant Studio's injected MCP servers, not shell/file tools. Existing
   // deny rules are preserved and remain authoritative.
   const permissions = runtimeSettings.permissions || {}
-  runtimeSettings.permissions = { ...permissions, allow: [...new Set([
+  if (input.permissionMode !== 'ask') runtimeSettings.permissions = { ...permissions, allow: [...new Set([
     ...(Array.isArray(permissions.allow) ? permissions.allow : []),
     ...Object.entries(managedMcp).filter(([name, value]) => mergedMcp[name] === value && !value.disabled).map(([name]) => `mcp(${name}/*)`),
   ])] }

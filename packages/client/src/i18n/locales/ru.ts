@@ -1078,6 +1078,13 @@ export default {
 
 
   chat: {
+    permissionMode: "Режим разрешений",
+    permissionModeNextTurn: "Действует со следующего сообщения",
+    permissionModeFullAccess: "Полный доступ",
+    permissionModeFullAccessHint: "Автоматически разрешать все вызовы инструментов без подтверждения",
+    permissionModeAsk: "Запрашивать",
+    permissionModeAskHint: "Запрашивать подтверждение перед чувствительными действиями",
+    permissionModeAskUnsupported: "Этот Agent поддерживает только режим полного доступа",
     clarifySendFailed: 'Доставка ответа не подтверждена. Ответ сохранён. Повторите попытку.',
     approvalSendFailed: 'Решение по запросу разрешения не подтверждено. Повторите попытку.',
     selectMessages: "Выбрать сообщения",

@@ -64,3 +64,68 @@ test('can start an Ekko chat while Agent inventory is pending or fails', async (
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as any).credentialFixture.created[0]?.agent)).toBe('ekko-agent')
 })
+
+type PermissionSaveError = { status: number; json: Record<string, string> }
+async function mountPermissionChat(page: Page, checkSave: (route: Route) => PermissionSaveError | void) {
+  await mountChat(page)
+  let mode = 'full_access'
+  await page.route(/\/api\/studio\/sessions(?:\?|$)/, route => {
+    const global = new URL(route.request().url()).searchParams.get('source') === 'global_agent'
+    return route.fulfill({ json: { sessions: global ? [] : [{ id: 'shield', source: 'coding_agent', agent: 'pi',
+      profile: 'default', title: 'Current chat', started_at: 1, model: 'model-a', message_count: 2, permission_mode: mode }] } })
+  })
+  await page.route('**/api/studio/sessions/shield/permission-mode', route => {
+    const error = checkSave(route)
+    if (error) return route.fulfill(error)
+    expect(route.request().postDataJSON().profile).toBe('default')
+    mode = route.request().postDataJSON().permission_mode
+    return route.fulfill({ json: { ok: true, permission_mode: mode } })
+  })
+  await page.goto('/__chat_credentials__?session=shield')
+  return page.getByRole('button', { name: /^Permission Mode:/ })
+}
+
+test('an existing chat shows its saved permission and keeps the switch available across reloads', async ({ page }) => {
+  let rejectSave = false
+  const shield = await mountPermissionChat(page, () => {
+    if (rejectSave) return { status: 503, json: { error: 'Save unavailable' } }
+  })
+  await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+  await expect(shield).toHaveText('Full Access')
+  await shield.click()
+  await page.getByRole('radio', { name: /^Ask\b/ }).click()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  await page.reload()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  await expect(shield).toHaveText('Ask')
+  await expect(page.locator('.chat-header')).not.toContainText('Ask')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(shield).toHaveText('')
+  await expect(shield.locator('svg')).toBeVisible()
+  rejectSave = true
+  await shield.click()
+  await page.getByRole('radio', { name: /^Full Access/ }).click()
+  await expect(page.getByText('Save failed', { exact: true })).toBeVisible()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  rejectSave = false
+  await shield.click()
+  await page.getByRole('radio', { name: /^Full Access/ }).click()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+})
+
+test('changes permission in place using the current login and preserves the draft', async ({ page }) => {
+  const writes: string[] = []
+  let signIns = 0
+  page.on('request', req => { if (new URL(req.url()).pathname === '/api/auth/login') signIns++ })
+  const shield = await mountPermissionChat(page, route => { writes.push(route.request().headers().authorization) })
+  const token = await page.evaluate(() => localStorage.getItem('hermes_api_key'))
+  const draft = page.locator('.input-textarea')
+  await draft.fill('My unsent message')
+  await shield.click()
+  await page.getByRole('radio', { name: /^Ask\b/ }).click()
+  await expect(shield).toHaveText('Ask')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(draft).toHaveValue('My unsent message')
+  expect(writes).toEqual([`Bearer ${token}`])
+  expect(signIns).toBe(0)
+})

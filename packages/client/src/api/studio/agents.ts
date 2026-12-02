@@ -2,10 +2,11 @@ import { request } from '@/api/client'
 import type { CodingAgentLoginMode, CodingAgentQuotaStatus } from '@/api/coding-agents'
 
 export type PluginAgentId = `plugin:${string}/${string}`
+export type AgentPermissionMode = 'full_access' | 'ask'
 export interface StudioAgent {
   installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: Array<'scoped' | 'global'>; surfaces: string[]
+  modes: Array<'scoped' | 'global'>; permissionModes?: AgentPermissionMode[]; surfaces: string[]
   actions: {
     settings: boolean
     checkUpdate: boolean

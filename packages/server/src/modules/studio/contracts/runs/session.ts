@@ -103,6 +103,7 @@ export interface QueuedRun {
   originSocketId?: string
   goalContinuation?: boolean
   reasoningEffort?: string
+  permissionMode?: string
   backgroundDelegationId?: string
   backgroundClaimId?: string
   /** Internal-only origin history for a background callback. Never accepted from socket input. */

@@ -5,6 +5,7 @@ import { updateSession } from '../../../studio/public/sessions'
 export function startNativeTurnProcess(run: ManagedCodingAgentRun, message: string, systemPrompt: string, host: NativeTurnHost, input: {
   name: string
   args(text: string): string[]
+  env?: NodeJS.ProcessEnv
   emptyPrompt?: string
   cleanup?(): void
   exitError?(code: number | null): string | undefined
@@ -24,7 +25,7 @@ export function startNativeTurnProcess(run: ManagedCodingAgentRun, message: stri
   const child = (() => {
     try {
       return host.spawn(run.launch.command, input.args(text), {
-        cwd: run.launch.workspaceDir, pipeStdin: true, env: { ...process.env, ...run.launch.env },
+        cwd: run.launch.workspaceDir, pipeStdin: true, env: input.env || { ...process.env, ...run.launch.env },
       })
     } catch (error) { input.cleanup?.(); throw error }
   })()

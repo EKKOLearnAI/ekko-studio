@@ -1709,6 +1709,15 @@ const nativeModelSchema = {
     inputModalities: { type: 'array', items: { type: 'string' } },
   },
 }
+const permissionOperation = openapi.paths['/api/studio/sessions/{id}/permission-mode'].post
+permissionOperation.summary = 'Change the permission mode for future turns in a direct chat'
+permissionOperation.description = 'An interactive Studio user may change the mode on a direct chat in their Profile. A running turn keeps the permission mode it started with.'
+permissionOperation.requestBody = shareBody({ type: 'object', required: ['permission_mode'], properties: {
+  permission_mode: { type: 'string', enum: ['full_access', 'ask'] },
+} })
+permissionOperation.responses['400'] = { description: 'Unsupported mode or session type' }
+permissionOperation.responses['403'] = { description: 'Interactive login and access to the Profile are required' }
+permissionOperation.responses['404'] = { description: 'Session not found' }
 const reasoningOperation = openapi.paths['/api/studio/sessions/{id}/reasoning-effort']?.post
 if (reasoningOperation) {
   reasoningOperation.requestBody = { required: true, content: { 'application/json': { schema: {

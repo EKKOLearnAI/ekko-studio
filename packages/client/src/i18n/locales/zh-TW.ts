@@ -1164,6 +1164,13 @@ export default {
 
   // 對話
   chat: {
+    permissionMode: "權限模式",
+    permissionModeNextTurn: "從下一輪對話起生效",
+    permissionModeFullAccess: "完全授權",
+    permissionModeFullAccessHint: "自動放行所有工具呼叫，不彈窗審批",
+    permissionModeAsk: "執行前審批",
+    permissionModeAskHint: "敏感操作或工具呼叫前彈窗確認",
+    permissionModeAskUnsupported: "目前 Agent 僅支援完全授權模式",
     selectMessages: "多選訊息",
     messagesSelected: "已選 {count} 則",
     deleteSelectedMessages: "刪除所選",

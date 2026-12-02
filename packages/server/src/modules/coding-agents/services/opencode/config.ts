@@ -131,6 +131,7 @@ export function createOpenCodeConfig(host: {
       baseUrl?: string
       systemPrompt?: string
       contextPolicy?: CodingAgentContextPolicy
+      permissionMode?: string
       studioMcpTokenFile?: string
     },
     ...existingContents: Array<string | null | undefined>
@@ -192,7 +193,7 @@ export function createOpenCodeConfig(host: {
         ])],
       } : {}),
       mcp: mergePluginMcpServers(externalMcp, managedMcp),
-      permission: { '*': 'allow' },
+      permission: { '*': runtime.permissionMode === 'ask' ? 'ask' : 'allow' },
     }, null, 2)}\n`
   }
   return { opencodeRuntimeConfig }

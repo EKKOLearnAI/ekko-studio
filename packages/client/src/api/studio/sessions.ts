@@ -1,5 +1,6 @@
 import { request, getApiKey, getBaseUrlValue } from '../client'
 import type { ProviderApiMode } from './provider-api-mode'
+import type { AgentPermissionMode } from './agents'
 import { fetchAuthenticatedBlob, saveBlob } from './binary-content'
 
 export interface SessionSummary {
@@ -16,6 +17,7 @@ export interface SessionSummary {
   api_mode?: ProviderApiMode
   reasoning_effort?: string
   agent_preset?: string
+  permission_mode?: 'full_access' | 'ask' | string
   bot_type?: string
   title: string | null
   parent_session_id?: string | null
@@ -600,6 +602,13 @@ export async function setSessionPushEnabled(id: string, pushEnabled: boolean): P
   } catch {
     return false
   }
+}
+
+export function setSessionPermissionMode(id: string, mode: AgentPermissionMode, profile: string) {
+  return request<{ permission_mode: AgentPermissionMode }>(`/api/studio/sessions/${encodeURIComponent(id)}/permission-mode`, {
+    method: 'POST',
+    body: JSON.stringify({ permission_mode: mode, profile }),
+  })
 }
 
 export async function setSessionWorkspace(id: string, workspace: string | null): Promise<boolean> {

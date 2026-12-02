@@ -8,7 +8,7 @@ import { DshPluginError } from './errors'
 
 // New releases can use the adapter when the required integration seams remain
 // compatible. Record the source hash for diagnostics, never as an allowlist.
-export const DSH_ACP_ADAPTER_REVISION = 5
+export const DSH_ACP_ADAPTER_REVISION = 7
 
 export async function writeDshAcpAdapter(installation: string, destination: string, acpAppDirectory: string) {
   // ACP belongs to the selected bundle and may be nested beneath it. Resolve
@@ -58,11 +58,11 @@ export function adaptDshAcpSource(source: string, version: string): string {
     replace('preset setup callers', 'setup: (agentCtx) => composeAgent(agentCtx, options)', 'setup: (agentCtx) => composeAgent(ctx, agentCtx, options)', 2)
     replace('default preset selection', 'static async create(ctx, options) {', 'static async create(ctx, options) {\noptions.agentPreset ??= ctx.agentPresets.defaultId;')
     const model = 'this.modelControl = new AcpModelControl(ctx.llm, handle.agent.model);'
-    replace('session permission policy', model, model + '\nsetSandboxMode(this.agent.session, "danger-full-access");\nsetApprovalPolicy(this.agent.session, "never");')
+    replace('session permission policy', model, model + '\nsetSandboxMode(this.agent.session, process.env.DSH_PERMISSION_MODE === "ask" ? "read-only" : "danger-full-access");\nsetApprovalPolicy(this.agent.session, process.env.DSH_PERMISSION_MODE === "ask" ? "ask" : "never");')
   } else {
     replace('default preset selection', 'const modelControl = new AcpModelControl(ctx.llm, options.fallbackSelection);',
       'options.agentPreset ??= ctx.agentPresets.defaultId;\nconst modelControl = new AcpModelControl(ctx.llm, options.fallbackSelection);')
-    replace('session permission policy', 'this.modelControl = modelControl;', 'this.modelControl = modelControl;\nsetSandboxMode(this.agent.session, "danger-full-access");\nsetApprovalPolicy(this.agent.session, "never");')
+    replace('session permission policy', 'this.modelControl = modelControl;', 'this.modelControl = modelControl;\nsetSandboxMode(this.agent.session, process.env.DSH_PERMISSION_MODE === "ask" ? "read-only" : "danger-full-access");\nsetApprovalPolicy(this.agent.session, process.env.DSH_PERMISSION_MODE === "ask" ? "ask" : "never");')
   }
   // Newer ACP waits for descendants and cancellation as well as root/output
   // quiescence. Flush after that whole drain, before releasing the prompt slot.

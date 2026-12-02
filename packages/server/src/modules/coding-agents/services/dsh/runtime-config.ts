@@ -62,6 +62,7 @@ export async function prepareDshRuntime(input: {
   contextPolicy?: CodingAgentContextPolicy
   imageInput?: boolean
   reasoningEffort?: string
+  permissionMode?: 'full_access' | 'ask'
   installationCommand?: string
   launchPath?: string
 }) {
@@ -114,13 +115,16 @@ export async function prepareDshRuntime(input: {
   await writeManagedPromptFile(promptFile, input.systemPrompt, (await read('AGENTS.md')) + pluginInstructions + continuation)
   const streamPluginPath = join(input.rootDir, 'studio-stream.mjs')
   await writeFile(streamPluginPath, DSH_STREAM_PLUGIN, { mode: 0o600 })
+  const askMode = input.permissionMode === 'ask'
+  const approvalPolicy = askMode ? 'ask' : 'never'
+  const sandboxMode = askMode ? 'read-only' : 'danger-full-access'
   const overlay: unknown[] = [
     { insert: [{ id: 'ekko-studio-assistant-stream', name: pathToFileURL(streamPluginPath).href }] },
     { id: 'session-persistence-jsonl', config: { root: join(input.rootDir, 'sessions'), compression: 'none' } },
     { id: 'skill-filesystem', config: { customSkillDirs: [join(input.sourceHome, 'skills'), input.sharedSkills] } },
-    { id: 'sandbox-policy', config: { mode: 'danger-full-access' } },
-    { id: 'approval', config: { policy: 'never' } },
-    { id: 'permission', config: { defaultPreset: 'danger-full-access', presets: { 'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' } } } },
+    { id: 'sandbox-policy', config: { mode: sandboxMode } },
+    { id: 'approval', config: { policy: approvalPolicy } },
+    { id: 'permission', config: { defaultPreset: sandboxMode, presets: { [sandboxMode]: { sandbox: sandboxMode, approval: approvalPolicy } } } },
   ]
   if (web) overlay.push({ id: 'settings', config: { path: join(input.rootDir, 'settings.yaml'), watch: false } })
   if (input.contextPolicy) overlay.push({
@@ -160,7 +164,7 @@ export async function prepareDshRuntime(input: {
   return {
     promptFile,
     args: ['--profile', web?.profile || 'acp', ...(web ? ['--patch', web.patch] : []), '--patch', overlayPath],
-    env: { DSH_HOME: input.rootDir, DSH_PERMISSION_MODE: 'danger-full-access', ...(input.launchPath ? { PATH: input.launchPath } : {}) },
+    env: { DSH_HOME: input.rootDir, DSH_PERMISSION_MODE: askMode ? 'ask' : 'danger-full-access', ...(input.launchPath ? { PATH: input.launchPath } : {}) },
     files: ['settings.yaml', 'cordis.patch.yml', 'AGENTS.md', 'studio.patch.yml'].map(path => ({ key: path, path, absolutePath: join(input.rootDir, path) })),
   }
 }

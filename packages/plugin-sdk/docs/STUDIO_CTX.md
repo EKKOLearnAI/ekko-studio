@@ -10,13 +10,14 @@
 | RunContext | identity、signal、config、permissions、features、host、state、session.get、workspace.read/write、tools.call、messages.notify/emit、lifecycle | RPC、命令、工具、钩子或动作本次调用，最长 120 秒 |
 | ClientContext / mount | plugin、identity、locale、view/slot/location/data、signal、config、host、state、rpc.call、events.on、messages.on、ui、lifecycle | 当前 iframe 页面 |
 | AgentManagementContext | identity.agentId、可选 mode、signal、log、lifecycle、progress | 单次管理调用，最长 120 秒 |
-| AgentSessionContext | identity.agentId/sessionId、mode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
-| AgentRunContext | 普通 RunContext 加 paths/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
+| AgentSessionContext | identity.agentId/sessionId、mode、可选 permissionMode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
+| AgentRunContext | 普通 RunContext 加 paths/permissionMode/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
 
 身份来自宿主，不可信任浏览器传入的 userId/Profile。config 为插件全局配置，前端不可见 secret。
 paths.dataDir 保存稳定插件私有文件；Agent paths.runtimeDir/workspaceDir 分别为原生会话运行目录和实际工作区。
 权限不因 global/scoped 模式扩大；global 使用插件原生配置，scoped 使用宿主注入的短期模型代理，不暴露上游 key。
 同一 Agent 会话实例串行运行，按 Agent、账号、Profile、会话和模式隔离。
+用户在单聊切换审批模式后，当前轮继续使用启动时的权限。下一轮启动时，宿主按新权限重建原生实例，沿用同一 Studio 会话，并为支持恢复的插件传入已有 checkpoint。
 
 RPC、事件及动作回调中创建的定时器或 HTTP 服务会继承该调用的异步上下文，闭包里的 ctx.host/state/signal
 也绑定该调用；回调结束后继续读取会被取消。ctx.lifecycle 负责资源清理，不会延长调用或切换身份。
@@ -240,3 +241,5 @@ events 是有界游标轮询，每批最多 64 条；保留 64 条，过期游�
 单条事件超过 16000 字节时返回空 params 并标记 truncated=true。调用者自行启用需要的 CDP 域。
 标签页控制沿用现有租约、串行队列和用户接管；release 释放控制，不拆卸宿主共用 debugger。
 取消后不接收迟到结果，已发送到 Chromium 的命令可能已执行，禁止据此自动重放。
+
+在单聊的运行前审批中，`interactions.approve` 可传可选的 `scopeKey`（最长 256 个字符）。使用工具名称和完整操作参数的摘要作为键，相同账号、Profile、Agent、工作区和会话中的同一操作才可复用「本会话允许」。缺少键时宿主可使用结构化 `input` 匹配；只有展示文字的请求逐次询问。插件仍只处理本次返回的 `outcome`。

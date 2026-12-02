@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { agentSupportsSurface } from "@/utils/agent-catalog"
+import { agentSupportsSurface, agentSupportsAskPermission } from "@/utils/agent-catalog"
 import { agentMetadata, isNativeCodingAgent, isGlobalOnlyCodingAgent, isPluginAgentId } from '@/utils/agent-catalog'
 import SessionListSidebar from "./SessionListSidebar.vue"
 import SessionSelectionToolbar from "./SessionSelectionToolbar.vue"
@@ -70,6 +70,8 @@ import ChatToolsPanel from "./ChatToolsPanel.vue";
 import SubagentStreamPanel from "./SubagentStreamPanel.vue";
 import { chatSessionAgentAvatar } from "@/utils/chat-agent-avatar";
 import { isHermesSession } from "@/utils/hermes/session-agent";
+import { isDirectChatPermissionSurface } from '../../../../../shared/agent-permission';
+import type { AgentPermissionMode } from '@/api/studio/agents';
 import { buildVisibleSessionCategoryGroups, partitionRecentSessions } from "./session-category-groups";
 import { buildSessionCategoryMenuChildren, resolveRecentSessionCategoryLabel } from "./session-category-menu";
 import { buildActiveSessionMenuOptions, buildSessionContextMenuOptions } from "./session-menu-options";
@@ -931,6 +933,7 @@ function loadNewChatAgent(): "hermes" | ChatCodingAgentId {
 let preferredNewChatAgent = loadNewChatAgent();
 const newChatAgent = ref<"hermes" | ChatCodingAgentId>(preferredNewChatAgent);
 const newChatAgentMode = ref<"global" | "scoped">("scoped");
+const newChatPermissionMode = ref<"full_access" | "ask">("full_access");
 const newChatProfile = ref<string>("default");
 const newChatProvider = ref<string>("");
 const newChatModel = ref<string>("");
@@ -1091,6 +1094,48 @@ function handleNewChatLaunchModeKeydown(event: KeyboardEvent) {
   handleNewChatLaunchModeChange(event.key === "End" || (event.key !== "Home" && newChatAgentMode.value !== "global"));
   const group = event.currentTarget as HTMLElement;
   nextTick(() => group.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
+}
+
+const newChatSupportsAskPermission = computed(() => agentSupportsAskPermission(newChatAgent.value));
+const effectiveNewChatPermissionMode = computed<"full_access" | "ask">(() =>
+  chatStore.runtimeMode === "global_agent"
+    ? "full_access"
+    : newChatPermissionMode.value === "ask" && newChatSupportsAskPermission.value
+      ? "ask"
+      : "full_access",
+);
+
+function handleNewChatPermissionModeChange(mode: "full_access" | "ask") {
+  if (newChatLoading.value) return;
+  if (mode === "ask" && !newChatSupportsAskPermission.value) return;
+  newChatPermissionMode.value = mode;
+}
+
+const permissionSaves = ref(new Set<string>());
+const activePermissionSession = computed(() => {
+  const session = chatStore.activeSession;
+  if (chatStore.runtimeMode !== "default" || !session || session.botType || /^person-(main|task)-/.test(session.id)) return null;
+  return isDirectChatPermissionSurface(session.source) ? session : null;
+});
+const activeSupportsAskPermission = computed(() => {
+  const session = activePermissionSession.value;
+  return !!session && agentSupportsAskPermission(session.codingAgentId || session.agent || (session.source === "builtin_agent" ? "ekko-agent" : "hermes"));
+});
+const savingActivePermission = computed(() => !!activePermissionSession.value && permissionSaves.value.has(activePermissionSession.value.id));
+
+async function changeActivePermissionMode(mode: AgentPermissionMode) {
+  const session = activePermissionSession.value;
+  if (!session || savingActivePermission.value || (session.permissionMode || "full_access") === mode) return;
+  permissionSaves.value.add(session.id);
+  try {
+    await chatStore.setSessionPermissionMode(session, mode);
+  } catch (error) {
+    if ((error as { status?: number }).status !== 403) {
+      message.error(t("common.saveFailed"));
+    }
+  } finally {
+    permissionSaves.value.delete(session.id);
+  }
 }
 
 function effectiveNewChatMode(
@@ -1398,6 +1443,7 @@ async function openNewChatPage(options: { preserveSidebar?: boolean } = {}) {
   preferredNewChatAgent = saved?.agent || loadNewChatAgent();
   selectPreferredNewChatAgent();
   newChatAgentMode.value = saved?.mode || "scoped";
+  newChatPermissionMode.value = "full_access";
   newChatAgentPreset.value = saved?.agentPreset;
   newChatReasoningEffort.value = saved?.reasoningEffort || "";
   newChatNativeSelections.value = saved?.nativeModels || {};
@@ -1492,6 +1538,7 @@ async function submitNewChat(text: string, attachments?: Attachment[]): Promise<
       agent,
       codingAgentId: newChatAgent.value === "hermes" ? undefined : newChatAgent.value,
       codingAgentMode: source === "coding_agent" || source === "builtin_agent" ? codingAgentMode : undefined,
+      permissionMode: effectiveNewChatPermissionMode.value,
       agentPreset: newChatAgent.value === "dsh" ? newChatAgentPreset.value : undefined,
       workspace: newChatWorkspace.value || null,
       categoryId: newChatCategoryId.value,
@@ -3132,11 +3179,17 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
                 </div>
                 <ChatInput :key="newChatComposerRevision" ref="chatInputRef" draft :send-disabled="!canConfirmNewChat"
                   :draft-config="newChatDraftConfig" v-model:reasoning-effort="newChatComposerReasoningEffort"
+                  :show-permission-action="chatStore.runtimeMode !== 'global_agent'"
+                  :permission-mode="effectiveNewChatPermissionMode"
+                  :permission-disabled="newChatLoading"
+                  :ask-permission-disabled="!newChatSupportsAskPermission"
                   :native-reasoning-efforts="isNewChatGlobalCodingAgent ? newChatNativeReasoningEfforts : undefined"
                   :native-effort-choices="isNewChatGlobalCodingAgent ? newChatNativeEffortChoices : undefined"
                   :submit="submitNewChat" :model-label="newChatModelLabel" :model-disabled="newChatLoading || (!isNewChatGlobalCodingAgent && newChatModelsLoading)"
                   :model-expanded="showSessionModelPicker && sessionModelIsDraft"
-                  :persist-draft="false" :initial-text="initialComposerText" @model-click="openSessionModelPicker(null, $event)" />
+                  :persist-draft="false" :initial-text="initialComposerText"
+                  @update:permission-mode="handleNewChatPermissionModeChange"
+                  @model-click="openSessionModelPicker(null, $event)" />
                 <button v-if="newChatHasNoModels" type="button" class="new-chat-config-hint" @click="openNewChatModelSettings">
                   {{ t('models.noModels') }} · {{ t('models.noProviderPromptAction') }}
                 </button>
@@ -3153,6 +3206,12 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
             />
             <ChatInput
               ref="chatInputRef"
+              :show-permission-action="!!activePermissionSession"
+              :permission-mode="activePermissionSession?.permissionMode"
+              :ask-permission-disabled="!activeSupportsAskPermission"
+              :permission-disabled="savingActivePermission"
+              :send-disabled="savingActivePermission"
+              @update:permission-mode="changeActivePermissionMode"
               :model-label="activeSessionModelLabel"
               :model-disabled="activeSessionUsesGlobalCodingAgentConfig"
               :native-reasoning-efforts="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeReasoningEfforts : undefined"
@@ -3649,17 +3708,6 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.source-badge {
-  font-size: calc(var(--font-size-base, 14px) * 10 / 14);
-  color: $text-muted;
-  background: rgba($text-muted, 0.12);
-  padding: calc(1px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 8px);
-  flex-shrink: 0;
-  white-space: nowrap;
-  line-height: var(--line-height, calc(var(--font-size-base, 14px) * 16 / 14));
 }
 
 .header-actions {

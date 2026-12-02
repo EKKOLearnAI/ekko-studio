@@ -9,6 +9,7 @@ export const KIMI_DEFINITION = {
   packageName: '@moonshot-ai/kimi-code',
   docsUrl: 'https://www.kimi.com/code/docs/en/kimi-code-cli/guides/getting-started.html',
   acpArgs: ['acp'],
+  acpFullAccessArgs: ['--auto', 'acp'],
   capabilities: { modes: ['scoped', 'global'], installation: 'npm', images: true, nativeCompact: false, automaticUpdates: true },
 } as const
 
