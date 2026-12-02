@@ -1,9 +1,24 @@
+# FIX H5: BASE_IMAGE must be pinned to an immutable @sha256 digest for production.
+# The mutable ':latest' default is overridable for local/dev only; a non-fatal
+# build-time guard (in the runtime stage) warns when it is not digest-pinned.
 ARG BASE_IMAGE=nousresearch/hermes-agent:latest
 FROM ${BASE_IMAGE} AS runtime
 
 ARG NODE_VERSION=24.22.1
+# Re-declare the global ARG so it is available to RUN in this stage.
+ARG BASE_IMAGE
 
 USER root
+
+# FIX H5: non-fatal guard — warn (never fail) when BASE_IMAGE is not pinned to an
+# @sha256 digest. Keeps builds working while nudging toward immutable bases.
+RUN base="${BASE_IMAGE}"; \
+    case "$base" in \
+      *@sha256:*) echo "BASE_IMAGE is digest-pinned: $base" ;; \
+      *:latest) echo "WARNING: BASE_IMAGE '$base' uses the mutable ':latest' tag; pin to an @sha256 digest for production." ;; \
+      *@*) echo "BASE_IMAGE is digest-pinned: $base" ;; \
+      *) echo "WARNING: BASE_IMAGE '$base' is not pinned to an @sha256 digest; pin it for production." ;; \
+    esac
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

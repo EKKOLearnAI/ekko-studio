@@ -40,11 +40,13 @@ jobs:
       HERMES_SOURCE_REF: ${{ inputs.hermes_source_ref }}
       HERMES_SOURCE_COMMIT: ${{ inputs.hermes_source_commit }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
       - run: npm ci --prefix packages/desktop --no-audit --no-fund
       - name: Prepare ARM64 OpenSSL for locked Python dependencies
         shell: pwsh
@@ -55,7 +57,7 @@ jobs:
         run: npm --prefix packages/desktop run prepare:runtime
       - name: Package and verify runtime
         run: npm --prefix packages/desktop run package:runtime
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-arm64-runtime
           path: packages/desktop/release/runtime/*

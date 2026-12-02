@@ -24,7 +24,7 @@ async function startLogin() {
     authorizationUrl.value = data.authorization_url
     sessionId.value = data.session_id
     status.value = 'waiting'
-    window.open(authorizationUrl.value, '_blank')
+    window.open(authorizationUrl.value, '_blank', 'noopener,noreferrer')
     startPolling()
   } catch (err: any) {
     status.value = 'error'
@@ -71,7 +71,7 @@ function handleClose() {
 }
 
 function openLink() {
-  window.open(authorizationUrl.value, '_blank')
+  window.open(authorizationUrl.value, '_blank', 'noopener,noreferrer')
 }
 
 async function copyLink() {

@@ -82,6 +82,7 @@ import { ekkoConfigRoutes } from '../modules/ekko/routes/config'
 import { petdexPublicRoutes, petdexRoutes } from '../modules/studio/routes/petdex'
 import { petRoutes } from '../modules/studio/routes/pets'
 import { legacyAppApiCompatibility } from '../modules/studio/middleware/legacy-app-api'
+import { logger } from '../modules/studio/public/logging'
 
 /**
  * Register all routes on the Koa app.
@@ -89,6 +90,21 @@ import { legacyAppApiCompatibility } from '../modules/studio/middleware/legacy-a
  * then all protected routes.
  */
 export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, next: Next) => Promise<void>>) {
+  // Outermost error boundary: log any unhandled route error through the shared
+  // logger and return a safe 500 without leaking error details to clients.
+  app.use(async (ctx: Context, next: Next) => {
+    try {
+      await next()
+    } catch (err) {
+      logger.error({ err }, 'Unhandled route error')
+      ctx.app.emit('error', err, ctx)
+      if (!ctx.status || ctx.status === 200) {
+        ctx.status = 500
+        ctx.body = { error: 'Internal Server Error' }
+      }
+    }
+  })
+
   app.use(legacyAppApiCompatibility)
 
   // --- Public routes (no auth required) ---

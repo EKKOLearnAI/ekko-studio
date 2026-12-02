@@ -95,7 +95,7 @@ async function copyCode() {
 }
 
 function openLink() {
-  window.open(verificationUrl.value, '_blank')
+  window.open(verificationUrl.value, '_blank', 'noopener,noreferrer')
 }
 
 function retry() {

@@ -173,7 +173,7 @@ async function startWeixinQrLogin() {
     const data = await fetchWeixinQrCode()
     wxQrId.value = data.qrcode
     wxQrUrl.value = data.qrcode_url
-    window.open(data.qrcode_url, '_blank')
+    window.open(data.qrcode_url, '_blank', 'noopener,noreferrer')
     wxQrStatus.value = 'waiting'
     pollWeixinStatus()
   } catch (err: any) {

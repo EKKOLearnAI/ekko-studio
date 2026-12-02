@@ -27,7 +27,7 @@ async function startLogin() {
     userCode.value = result.user_code
     verificationUrl.value = result.verification_url
     status.value = 'waiting'
-    window.open(verificationUrl.value, '_blank')
+    window.open(verificationUrl.value, '_blank', 'noopener,noreferrer')
     schedulePoll()
   } catch (err: any) {
     status.value = 'error'
@@ -89,7 +89,7 @@ async function copyCode() {
 }
 
 function openLink() {
-  window.open(verificationUrl.value, '_blank')
+  window.open(verificationUrl.value, '_blank', 'noopener,noreferrer')
 }
 
 onUnmounted(stopPolling)

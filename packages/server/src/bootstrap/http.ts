@@ -141,10 +141,29 @@ process.on('uncaughtException', (err) => {
   void shutdownAfterFatal('uncaught-exception')
 })
 
+// FIX M6: a single stray rejection must not take down a long-running host that
+// relies on fire-and-forget promises. Only escalate to the fatal shutdown path
+// after repeated unhandled rejections within a short window.
+let unhandledRejectionCount = 0
+let unhandledRejectionWindowStart = 0
+const UNHANDLED_REJECTION_FATAL_THRESHOLD = 5
+const UNHANDLED_REJECTION_WINDOW_MS = 60_000
+
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection')
   console.error(reason)
   logger.error(reason, 'Unhandled rejection')
+  const now = Date.now()
+  if (now - unhandledRejectionWindowStart > UNHANDLED_REJECTION_WINDOW_MS) {
+    unhandledRejectionWindowStart = now
+    unhandledRejectionCount = 0
+  }
+  unhandledRejectionCount++
+  if (unhandledRejectionCount >= UNHANDLED_REJECTION_FATAL_THRESHOLD) {
+    logger.fatal('Too many unhandled rejections (%d) within %dms; shutting down',
+      unhandledRejectionCount, UNHANDLED_REJECTION_WINDOW_MS)
+    void shutdownAfterFatal('unhandled-rejection')
+  }
 })
 
 interface ListenResult {

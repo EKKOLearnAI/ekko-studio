@@ -48,6 +48,14 @@ export function inferDownloadFileName(filePath: string, fileName?: string): stri
 /**
  * Construct a download URL with auth token as query parameter.
  * Token is passed via query param because <a> tags cannot set headers.
+ *
+ * SECURITY (H7): the returned URL embeds the raw API token in the query string.
+ * Do NOT place it in DOM `src`/`href` (e.g. <img>, <video>, <audio>, <a>) where
+ * it can leak via the DOM, referrer headers, history, or screenshots. For file
+ * downloads prefer the blob-based `downloadFile` helper below, which keeps the
+ * token out of the DOM. This URL builder remains only for non-DOM fetch callers
+ * (e.g. `fetchFileText`) and legacy media/preview paths that cannot yet stream
+ * from a blob.
  */
 export function getDownloadUrl(filePath: string, fileName?: string, profile?: string | null): string {
   const base = getBaseUrlValue()

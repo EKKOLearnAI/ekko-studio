@@ -4,10 +4,12 @@ import {
   createFileProvider,
   localProvider,
   isInUploadDir,
+  isSensitivePath,
   validatePath,
   resolveProfileFilePath,
 } from '../services/files/file-provider'
-import { getActiveProfileName } from '../public/profile-config'
+import { isRealPathWithin } from '../services/files/path'
+import { getActiveProfileName, getProfileDir } from '../public/profile-config'
 import { createAppImagePreview } from '../services/files/app-image-preview'
 
 // MIME type mapping for common extensions
@@ -67,6 +69,15 @@ function requestedProfile(ctx: any): string {
 }
 
 export async function download(ctx: any) {
+  // Session-share downloads are authorized by the share token itself and must
+  // remain available to share recipients. Every other download requires a
+  // super administrator.
+  if (!ctx.state?.sessionShare && ctx.state?.user?.role !== 'super_admin') {
+    ctx.status = 403
+    ctx.body = { error: 'Super administrator privileges are required' }
+    return
+  }
+
   const filePath = ctx.query.path as string | undefined
   const fileName = ctx.query.name as string | undefined
   const variant = ctx.query.variant as string | undefined
@@ -79,11 +90,27 @@ export async function download(ctx: any) {
 
   try {
     const profile = requestedProfile(ctx)
-    // Validate the path first
-    // Support both absolute and relative paths
-    const validPath = ctx.state?.sessionShare
-      ? await authorizeShareDownload(ctx.state.sessionShare, filePath)
-      : isAbsolute(filePath) ? validatePath(filePath) : resolveProfileFilePath(filePath, profile)
+    // Validate the path first.
+    // Session shares authorize their own path; otherwise the resolved path must
+    // stay contained within the active profile home or the upload directory.
+    let validPath: string
+    if (ctx.state?.sessionShare) {
+      validPath = await authorizeShareDownload(ctx.state.sessionShare, filePath)
+    } else {
+      if (isSensitivePath(filePath) || basename(filePath).toLowerCase() === '.token') {
+        throw Object.assign(new Error('Invalid file path'), { code: 'invalid_path' })
+      }
+      const resolved = isAbsolute(filePath)
+        ? validatePath(filePath)
+        : resolveProfileFilePath(filePath, profile)
+      const homeDir = getProfileDir(profile)
+      const withinProfile = await isRealPathWithin(resolved, homeDir)
+      const withinUpload = isInUploadDir(resolved)
+      if (!withinProfile && !withinUpload) {
+        throw Object.assign(new Error('Invalid file path'), { code: 'invalid_path' })
+      }
+      validPath = resolved
+    }
 
     // Choose provider: always use local for upload directory files
     let data: Buffer

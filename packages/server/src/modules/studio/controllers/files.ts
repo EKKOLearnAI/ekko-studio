@@ -7,6 +7,12 @@ import {
 import { fileContent } from '../services/files/file-operations'
 import { MultipartParseError, parseMultipartBoundary, parseMultipartFilename, splitMultipart } from '../public/multipart'
 
+// Streaming upload limits. The whole multipart body is still buffered for
+// parsing, but we stop reading and reject as soon as the request exceeds the
+// byte cap so a single upload cannot exhaust memory.
+const MAX_UPLOAD_REQUEST_BYTES = parseInt(process.env.MAX_UPLOAD_REQUEST_BYTES || '', 10) || 64 * 1024 * 1024
+const MAX_UPLOAD_PARTS = 64
+
 function requestedProfile(ctx: any): string | undefined {
   return ctx.state?.profile?.name
 }
@@ -238,10 +244,31 @@ export async function upload(ctx: any) {
   }
 
   const chunks: Buffer[] = []
-  for await (const chunk of ctx.req) chunks.push(chunk)
+  let totalBytes = 0
+  let tooLarge = false
+  for await (const chunk of ctx.req) {
+    totalBytes += chunk.length
+    if (totalBytes > MAX_UPLOAD_REQUEST_BYTES) {
+      tooLarge = true
+      // Stop reading and tear down the incoming stream.
+      ;(ctx.req as any).destroy?.()
+      break
+    }
+    chunks.push(chunk)
+  }
+  if (tooLarge) {
+    ctx.status = 413
+    ctx.body = { error: 'Upload too large', code: 'file_too_large' }
+    return
+  }
   const raw = Buffer.concat(chunks)
 
   const parts = splitMultipart(raw, boundaryBuf)
+  if (parts.length > MAX_UPLOAD_PARTS) {
+    ctx.status = 400
+    ctx.body = { error: 'Too many parts in upload', code: 'invalid_request' }
+    return
+  }
   const provider = await createRequestFileProvider(ctx)
   const results: { name: string; path: string }[] = []
 

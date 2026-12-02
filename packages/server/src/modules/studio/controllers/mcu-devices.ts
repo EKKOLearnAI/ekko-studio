@@ -1,7 +1,7 @@
 import type { Context } from 'koa'
 import { config } from '../public/config'
 import { getLanEndpointKind } from '../services/network/lan-discovery'
-import { getPublicSystemInfo } from '../public/system-info'
+import { getPublicHandshakeInfo, getPublicSystemInfo } from '../public/system-info'
 import {
   getGlobalAgentServer,
   getOutboundRelayClient,
@@ -11,9 +11,12 @@ import {
 import { createMcuDevice, deleteMcuDevice, getMcuDevice, listMcuDevices, updateMcuDeviceName, type McuDeviceRecord } from '../services/devices/mcu-devices'
 
 export async function mcuBackendInfoController(ctx: Context) {
-  ctx.set('Access-Control-Allow-Origin', '*')
+  // FIX M2: unauthenticated handshake. Removed host fingerprint (computer_name),
+  // OS details and version strings; dropped the static wildcard CORS header so
+  // the central CORS policy applies. Non-sensitive transport hints
+  // (endpoint_kind, relay_url) are retained for firmware compatibility.
   ctx.body = {
-    ...await getPublicSystemInfo(),
+    ...await getPublicHandshakeInfo(),
     http_port: config.port,
     endpoint_kind: getLanEndpointKind(config.port),
     relay_url: config.remoteRelay.url,

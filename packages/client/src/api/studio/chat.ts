@@ -6,6 +6,7 @@ import { onAuthInvalidated } from '../auth-invalidation'
 import { getBaseUrlValue, getApiKey } from '../client'
 import type { ChatCodingAgentId } from '../coding-agents'
 import type { ProviderApiMode } from './provider-api-mode'
+import { useProfilesStore } from '@/stores/hermes/profiles'
 
 export type ContentBlock =
   | { type: 'text'; text: string }
@@ -893,15 +894,8 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
 
   // Get active profile from store (authoritative source)
   let profile = normalizedRequestedProfile || 'default'
-  try {
-    if (!normalizedRequestedProfile) {
-      const { useProfilesStore } = require('@/stores/hermes/profiles')
-      const profilesStore = useProfilesStore()
-      profile = profilesStore.activeProfileName || 'default'
-    }
-  } catch {
-    // Fallback to localStorage during early initialization
-    profile = normalizedRequestedProfile || localStorage.getItem('hermes_active_profile_name') || 'default'
+  if (!normalizedRequestedProfile) {
+    profile = useProfilesStore().activeProfileName || 'default'
   }
   chatRunSocketProfile = profile
   chatRunSocketTransport = transport

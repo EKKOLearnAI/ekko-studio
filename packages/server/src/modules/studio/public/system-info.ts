@@ -212,3 +212,19 @@ export async function getPublicSystemInfo(): Promise<PublicSystemInfo> {
     hermes_web_ui_version: getHermesWebUiVersion(),
   }
 }
+
+export type PublicHandshakeInfo = {
+  device_id: string
+  device_public_key: string
+}
+
+// Minimal, unauthenticated handshake payload for the public MCU endpoint.
+// Exposes only the fields the firmware needs to establish trust; never leaks
+// host/OS fingerprints. Authenticated callers keep using getPublicSystemInfo().
+export async function getPublicHandshakeInfo(): Promise<PublicHandshakeInfo> {
+  const identity = await getDeviceIdentity()
+  return {
+    device_id: identity.device_id,
+    device_public_key: identity.device_public_key,
+  }
+}

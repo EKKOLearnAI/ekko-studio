@@ -49,6 +49,10 @@ function isSameHostOrigin(origin: string, host: string): boolean {
 }
 
 function isLocalAppDevelopmentOrigin(origin: string | undefined | null): boolean {
+  // These allowances exist only for local app development (App-Plus native
+  // uni.connectSocket client and the Vite dev server). Never trust them in
+  // production, where a same-host/allowlist check must stand on its own.
+  if (process.env.NODE_ENV === 'production') return false
   const normalized = normalizeOrigin(origin)
   if (!normalized) return false
   // App-Plus' native uni.connectSocket client sends this fixed Origin for

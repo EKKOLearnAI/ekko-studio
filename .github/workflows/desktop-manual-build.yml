@@ -118,10 +118,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.22.1'
           cache: npm
@@ -157,7 +159,7 @@ jobs:
 
       - name: Upload Windows screenshot geometry reports
         if: always() && needs.validate.outputs.target_os == 'win32' && steps.screenshot_geometry.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-win32-${{ needs.validate.outputs.target_arch }}-screenshot-geometry
           path: packages/desktop/screenshot-geometry/*.json
@@ -185,7 +187,6 @@ jobs:
         run: |
           if [ "${{ needs.validate.outputs.target_os }}" = "darwin" ]; then
             ulimit -n 10240 || true
-            echo "File descriptor limit: $(ulimit -n)"
           fi
           npm --prefix packages/desktop run dist -- ${{ needs.validate.outputs.electron_target }} ${MAC_BUILD_EXTRA_ARGS:-} --publish never
 
@@ -194,7 +195,7 @@ jobs:
         run: node packages/desktop/scripts/configure-macos-signing.mjs --cleanup
 
       - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ needs.validate.outputs.artifact_name }}
           path: ${{ needs.validate.outputs.artifact_files }}
@@ -203,7 +204,7 @@ jobs:
 
       - name: Upload artifacts to release
         if: github.event.inputs.release_tag != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.event.inputs.release_tag }}
           fail_on_unmatched_files: true
