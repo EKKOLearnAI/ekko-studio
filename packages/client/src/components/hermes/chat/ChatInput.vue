@@ -1384,7 +1384,7 @@ function openAttachmentPreview(attachment: Attachment) {
                 <template #trigger>
                   <NButton
                     quaternary
-                    size="medium"
+                    size="small"
                     circle
                     class="permission-mode-button"
                     :class="{ 'permission-mode-button--ask': permissionMode === 'ask' }"
@@ -1395,7 +1395,7 @@ function openAttachmentPreview(attachment: Attachment) {
                     @keydown.esc.stop="showPermissionPopover = false"
                   >
                     <template #icon>
-                      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 2.8 4.8 5.8v5.5c0 4.6 3.1 8.8 7.2 9.9 4.1-1.1 7.2-5.3 7.2-9.9V5.8L12 2.8Z"/>
                         <path v-if="permissionMode === 'ask'" d="m9.2 12.2 1.9 1.9 3.9-4.1"/>
                         <path v-else d="M12 8.2v3.6M12 15.2h.01"/>
