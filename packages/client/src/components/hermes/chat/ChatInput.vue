@@ -1387,7 +1387,7 @@ function openAttachmentPreview(attachment: Attachment) {
                     size="small"
                     :circle="isMobileViewport"
                     class="permission-mode-button"
-                    :class="{ 'permission-mode-button--ask': permissionMode === 'ask' }"
+                    :color="permissionMode === 'ask' ? 'var(--success)' : 'var(--warning)'"
                     :disabled="permissionDisabled || submitting"
                     :aria-label="`${t('chat.permissionMode')}: ${permissionModeLabel}`"
                     aria-haspopup="menu"
@@ -2538,11 +2538,6 @@ function openAttachmentPreview(attachment: Attachment) {
 .permission-mode-button svg {
   display: block;
   flex: none;
-  color: $error;
-}
-
-.permission-mode-button--ask svg {
-  color: $success;
 }
 
 .permission-mode-popover {
