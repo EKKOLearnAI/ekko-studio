@@ -1685,9 +1685,9 @@ export async function setPushEnabled(ctx: any) {
 }
 
 export function setPermissionMode(ctx: any) {
-  if (!ctx.state?.interactiveLogin && !ctx.state?.legacyAccessToken) {
+  if (ctx.state.agentRunCredential) {
     ctx.status = 403
-    ctx.body = { error: 'Sign in to Studio to change the session permission mode' }
+    ctx.body = { error: 'An agent cannot change its approval policy' }
     return
   }
   const session = localGetSession(ctx.params.id)
@@ -1708,11 +1708,6 @@ export function setPermissionMode(ctx: any) {
   if (!isAgentPermissionMode(mode) || !supported?.includes(mode)) {
     ctx.status = 400
     ctx.body = { error: 'Unsupported permission mode for this Agent' }
-    return
-  }
-  if (ctx.state.legacyAccessToken) {
-    ctx.status = 428
-    ctx.body = { code: 'SESSION_PERMISSION_REAUTH_REQUIRED', error: 'Confirm your Studio password to change the permission mode' }
     return
   }
   localUpdateSession(session.id, { permission_mode: mode })

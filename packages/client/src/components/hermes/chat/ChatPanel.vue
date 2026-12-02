@@ -57,7 +57,6 @@ import FolderPicker from "./FolderPicker.vue";
 import StarIcon from "@/components/common/StarIcon.vue";
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue';
 import ChatInput from "./ChatInput.vue";
-import PermissionModeSignIn from "./PermissionModeSignIn.vue";
 import NewChatAgentCards from "./NewChatAgentCards.vue";
 import NewChatPage from "./NewChatPage.vue";
 import { prepareAgentDeployment, type AgentDeploymentController } from "./agentDeployment.mjs";
@@ -1123,8 +1122,6 @@ const activeSupportsAskPermission = computed(() => {
   return !!session && agentSupportsAskPermission(session.codingAgentId || session.agent || (session.source === "builtin_agent" ? "ekko-agent" : "hermes"));
 });
 const savingActivePermission = computed(() => !!activePermissionSession.value && permissionSaves.value.has(activePermissionSession.value.id));
-const permissionSignIn = ref<{ sessionId: string; mode: AgentPermissionMode } | null>(null);
-watch(() => activePermissionSession.value?.id, () => { permissionSignIn.value = null; });
 
 async function changeActivePermissionMode(mode: AgentPermissionMode) {
   const session = activePermissionSession.value;
@@ -1133,24 +1130,12 @@ async function changeActivePermissionMode(mode: AgentPermissionMode) {
   try {
     await chatStore.setSessionPermissionMode(session, mode);
   } catch (error) {
-    const failure = error as { status?: number; code?: string };
-    if (failure.code === "SESSION_PERMISSION_REAUTH_REQUIRED") {
-      if (activePermissionSession.value?.id === session.id) permissionSignIn.value = { sessionId: session.id, mode };
-    } else if (failure.status !== 403) {
+    if ((error as { status?: number }).status !== 403) {
       message.error(t("common.saveFailed"));
     }
   } finally {
     permissionSaves.value.delete(session.id);
   }
-}
-
-async function finishPermissionSignIn() {
-  const pending = permissionSignIn.value;
-  permissionSignIn.value = null;
-  if (!pending || activePermissionSession.value?.id !== pending.sessionId) return;
-  await changeActivePermissionMode(pending.mode);
-  // Signing in replaces the socket. Rejoin this conversation, including any active turn.
-  if (activePermissionSession.value?.id === pending.sessionId) void chatStore.switchSession(pending.sessionId);
 }
 
 function effectiveNewChatMode(
@@ -3304,8 +3289,6 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
       />
       </template>
     </div>
-    <PermissionModeSignIn v-if="permissionSignIn" :mode="permissionSignIn.mode"
-      @cancel="permissionSignIn = null" @confirmed="finishPermissionSignIn" />
     <Teleport to="body">
       <RealtimeVoiceStage
         v-if="showRealtimeVoice"

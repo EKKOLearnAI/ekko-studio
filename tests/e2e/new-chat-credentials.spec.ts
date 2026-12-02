@@ -113,38 +113,19 @@ test('an existing chat shows its saved permission and keeps the switch available
   await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
 })
 
-test('an older login can confirm its password and finish the selected permission change in the same chat', async ({ page }) => {
-  const renewed = 'renewed-session-token'
-  let saved = 0
-  const shield = await mountPermissionChat(page, route => {
-    if (route.request().headers().authorization !== `Bearer ${renewed}`) {
-      return { status: 428, json: { code: 'SESSION_PERMISSION_REAUTH_REQUIRED' } }
-    }
-    saved += 1
-  })
-  await page.route('**/api/auth/login', route => route.request().postDataJSON().password === 'correct'
-    ? route.fulfill({ json: { userId: 1, token: renewed } })
-    : route.fulfill({ status: 401, json: { error: 'Invalid username or password' } }))
+test('changes permission in place using the current login and preserves the draft', async ({ page }) => {
+  const writes: string[] = []
+  let signIns = 0
+  page.on('request', req => { if (new URL(req.url()).pathname === '/api/auth/login') signIns++ })
+  const shield = await mountPermissionChat(page, route => { writes.push(route.request().headers().authorization) })
+  const token = await page.evaluate(() => localStorage.getItem('hermes_api_key'))
   const draft = page.locator('.input-textarea')
   await draft.fill('My unsent message')
-  const ask = async () => {
-    await shield.click()
-    await page.getByRole('radio', { name: /^Ask\b/ }).click()
-  }
-  await ask()
-  const prompt = page.getByRole('dialog', { name: 'Permission Mode' })
-  await prompt.getByRole('button', { name: 'Cancel' }).click()
-  await expect(shield).toHaveText('Full Access')
-  await ask()
-  const password = prompt.getByLabel('Current Password')
-  await password.fill('wrong')
-  await password.press('Enter')
-  await expect(prompt.getByText('Invalid username or password')).toBeVisible()
-  expect(saved).toBe(0)
-  await password.fill('correct')
-  await prompt.getByRole('button', { name: 'Confirm' }).click()
-  await expect(prompt).toHaveCount(0)
+  await shield.click()
+  await page.getByRole('radio', { name: /^Ask\b/ }).click()
   await expect(shield).toHaveText('Ask')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(draft).toHaveValue('My unsent message')
-  expect(saved).toBe(1)
+  expect(writes).toEqual([`Bearer ${token}`])
+  expect(signIns).toBe(0)
 })

@@ -63,7 +63,7 @@ declare module 'koa' {
     user?: AuthenticatedUser
     profile?: RequestProfile
     interactiveLogin?: boolean
-    legacyAccessToken?: boolean
+    agentRunCredential?: boolean
     serverTokenAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
     modelGateway?: { userId: number; profile: string; sessionId?: string }
@@ -471,6 +471,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
       return
     }
     ctx.state.profile = { name: binding.profile }
+    ctx.state.agentRunCredential = true
     await next()
     return
   }
@@ -516,7 +517,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   ctx.state.user = toAuthenticatedUser(user)
   // Legacy access JWTs cannot distinguish a browser login from a model run.
   ctx.state.interactiveLogin = isInteractiveLogin(payload)
-  ctx.state.legacyAccessToken = payload.type === 'access' && payload.purpose === undefined
+  ctx.state.agentRunCredential = payload.purpose === 'model_run'
   touchUserLogin(user.id)
   await next()
 }

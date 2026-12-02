@@ -1152,7 +1152,6 @@ export default {
   chat: {
     permissionMode: "권한 모드",
     permissionModeNextTurn: "다음 대화 차례부터 적용",
-    permissionModeConfirmPassword: "‘{mode}’ 모드로 전환하려면 Studio 비밀번호를 입력하세요.",
     permissionModeFullAccess: "전체 허용",
     permissionModeFullAccessHint: "확인 없이 모든 도구 호출을 자동 허용합니다",
     permissionModeAsk: "실행 전 승인",

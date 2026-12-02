@@ -6,7 +6,10 @@ vi.mock('../../packages/server/src/modules/studio/repositories/app-connections-s
   isAppConnectionTokenActive: (code: string) => code === 'paired-device',
 }))
 vi.mock('../../packages/server/src/modules/studio/services/session-shares/http-access', () => ({ handleSessionShareHttp: async () => false }))
-vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: { recognizes: () => false } }))
+vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: {
+  recognizes: (token: string) => token === 'turn-credential',
+  authenticate: () => ({ userId: 1, contextId: 'turn', profile: 'work' }),
+} }))
 vi.mock('../../packages/server/src/modules/studio/repositories/users-store', () => ({
   findUserById: () => ({ id: 1, username: 'fixture', role: fixture.role, status: fixture.active ? 'active' : 'disabled' }),
   touchUserLogin: vi.fn(),
@@ -64,6 +67,23 @@ it('allows only an interactive super-admin login to manage agent accounts', asyn
   await requireInteractiveSuperAdmin(runBound, next)
   expect(runBound.status).toBe(403)
   expect(next).not.toHaveBeenCalled()
+})
+
+it('distinguishes an agent credential from the owning account when changing a session setting', async () => {
+  const user = { id: 1, username: 'fixture', role: 'super_admin' as const }
+  fixture.role = user.role
+  for (const [token, isAgent] of [
+    [await issueUserJwt(user), false], [await issueAppJwt(user, 'paired-device', 'lan'), false],
+    [await issueModelRunJwt(user), true], ['turn-credential', true],
+  ] as const) {
+    const request = ctx('/api/studio/sessions/chat/permission-mode', token)
+    request.headers['x-studio-run-context'] = 'turn'
+    const next = vi.fn()
+    await requireUserJwt(request, next)
+    expect(next).toHaveBeenCalledOnce()
+    expect(request.state.user.id).toBe(user.id)
+    expect(request.state.agentRunCredential).toBe(isAgent)
+  }
 })
 
 it('never authenticates the non-secret legacy readiness marker', async () => {

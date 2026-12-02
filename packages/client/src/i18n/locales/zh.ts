@@ -1173,7 +1173,6 @@ export default {
   chat: {
     permissionMode: "权限模式",
     permissionModeNextTurn: "从下一轮对话起生效",
-    permissionModeConfirmPassword: "输入当前账号的 Studio 密码，即可切换到「{mode}」。",
     permissionModeFullAccess: "完全授权",
     permissionModeFullAccessHint: "自动放行所有工具调用，不弹窗审批",
     permissionModeAsk: "运行前审批",

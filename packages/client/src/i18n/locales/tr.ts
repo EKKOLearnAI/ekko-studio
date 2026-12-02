@@ -643,7 +643,6 @@ export default {
   chat: {
     permissionMode: "İzin Modu",
     permissionModeNextTurn: "Sonraki mesajdan itibaren geçerli",
-    permissionModeConfirmPassword: "“{mode}” moduna geçmek için Studio parolanızı girin.",
     permissionModeFullAccess: "Tam Erişim",
     permissionModeFullAccessHint: "Tüm araç çağrılarını sormadan otomatik onayla",
     permissionModeAsk: "Sor",

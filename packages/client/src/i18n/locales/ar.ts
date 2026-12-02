@@ -1166,7 +1166,6 @@ export default {
   chat: {
     permissionMode: "وضع الأذونات",
     permissionModeNextTurn: "يسري بدءًا من الرسالة التالية",
-    permissionModeConfirmPassword: "أدخل كلمة مرور Studio للتبديل إلى «{mode}».",
     permissionModeFullAccess: "وصول كامل",
     permissionModeFullAccessHint: "الموافقة تلقائيًا على جميع استدعاءات الأدوات دون مطالبة",
     permissionModeAsk: "طلب الموافقة",
