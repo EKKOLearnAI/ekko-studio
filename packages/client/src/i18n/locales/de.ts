@@ -3595,6 +3595,9 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_35_1: "Die Cursor-Integration erkennt die bisherige Cursor CLI und Grok Build 2.x. Die verfügbaren Modelle, der Anmeldestatus und das Kontingent richten sich nach der lokal installierten CLI. (#3945)",
+    new_0_8_35_2: "Mit Grok Build in Cursor können Sie im Einzelchat zwischen Vollzugriff und Bestätigung vor der Ausführung wechseln. Gruppenchats setzen die Unterhaltung mit separaten Tool-Zugangsdaten pro Runde fort. (#3945)",
+    new_0_8_35_3: "Wenn Sie den Verlauf öffnen und kurz inaktiv sind, kann Studio Sie einladen, dem Projekt auf GitHub einen Stern zu geben. Sie können die Einladung schließen oder sich nach frühestens 30 Tagen einmal erinnern lassen. (#3952)",
     new_0_8_34_1: "Werkzeugaufrufe von Agents nutzen standardmäßig Vollzugriff und werden von Studio automatisch genehmigt. In Einzelchats mit interaktiver Genehmigung lässt sich über das Schild im Eingabefeld der Modus Nachfragen wählen. Die Einstellung wird pro Unterhaltung gespeichert und gilt ab dem nächsten Zug. (#3939)",
     new_0_8_34_2: "Das Studio Plugin SDK ermöglicht Plugin-Agents, Berechtigungsmodi anzugeben und auszulesen, damit sie dieselbe Genehmigungseinstellung der Unterhaltung verwenden können. (#3939)",
     new_0_8_34_3: "Ungültige Werkzeugargumente konnten fortgesetzte Unterhaltungen oder die Kontextkomprimierung unterbrechen. Studio überspringt nun den ungültigen Aufruf und sein Ergebnis und behält andere Nachrichten sowie gültige Aufrufe bei. Bei nativen Chat-Completions-Anfragen nennt das Modell-Gateway das Feld mit ungültigen Argumenten. (#3938)",

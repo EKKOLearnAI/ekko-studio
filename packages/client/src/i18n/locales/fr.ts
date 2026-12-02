@@ -3595,6 +3595,9 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_35_1: "L’intégration Cursor reconnaît aussi bien l’ancienne CLI Cursor que Grok Build 2.x. Les modèles disponibles, l’état de connexion et le quota du compte correspondent à la CLI installée sur votre machine. (#3945)",
+    new_0_8_35_2: "Avec Grok Build dans Cursor, vous pouvez passer de l’accès complet à l’approbation avant exécution dans une conversation individuelle. Les discussions de groupe gardent le fil de la conversation et utilisent des identifiants distincts pour les outils à chaque tour. (#3945)",
+    new_0_8_35_3: "Après l’ouverture de l’historique et un court moment d’inactivité, Studio peut vous inviter à donner une étoile au projet sur GitHub. Vous pouvez fermer l’invitation ou demander un seul rappel, au plus tôt 30 jours plus tard. (#3952)",
     new_0_8_34_1: "Les appels d’outils des agents utilisent par défaut l’accès complet et Studio les approuve automatiquement. Dans les conversations directes compatibles avec l’approbation interactive, choisissez le mode de confirmation dans le menu du bouclier de la zone de saisie. Le réglage est enregistré par conversation et s’applique dès le tour suivant. (#3939)",
     new_0_8_34_2: "Le SDK de plugins Studio permet aux agents de plugins de déclarer et de lire les modes d’autorisation pour utiliser le même réglage d’approbation de la conversation. (#3939)",
     new_0_8_34_3: "Correction d’une interruption des conversations reprises ou de la compression du contexte à cause d’arguments d’outil invalides. Studio ignore l’appel invalide et son résultat et conserve les autres messages et appels valides. Pour les requêtes Chat Completions natives, la passerelle de modèles indique le champ contenant des arguments invalides. (#3938)",

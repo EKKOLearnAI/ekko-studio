@@ -3595,6 +3595,9 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_35_1: "La integración con Cursor reconoce tanto la CLI clásica de Cursor como Grok Build 2.x. Los modelos disponibles, el estado de la sesión y la cuota de la cuenta corresponden a la CLI instalada en tu equipo. (#3945)",
+    new_0_8_35_2: "Con Grok Build en Cursor puedes alternar entre el acceso completo y la aprobación previa en un chat individual. Los chats de grupo mantienen el hilo de la conversación y usan credenciales de herramientas distintas en cada turno. (#3945)",
+    new_0_8_35_3: "Al abrir el historial y dejarlo inactivo unos instantes, Studio puede invitarte a dar una estrella al proyecto en GitHub. Puedes cerrar la invitación o pedir un único recordatorio que llegará como mínimo 30 días después. (#3952)",
     new_0_8_34_1: "Las llamadas a herramientas de los agentes usan Acceso completo de forma predeterminada y Studio las aprueba automáticamente. En los chats directos con aprobación interactiva, puedes elegir Preguntar en el menú del escudo del cuadro de mensaje. El ajuste se guarda por conversación y se aplica a partir del siguiente turno. (#3939)",
     new_0_8_34_2: "El SDK de complementos de Studio permite a los agentes de complementos declarar y consultar los modos de permiso para usar el mismo ajuste de aprobación de la conversación. (#3939)",
     new_0_8_34_3: "Se corrigió un fallo por el que los argumentos de herramientas no válidos podían interrumpir una conversación reanudada o la compresión del contexto. Studio omite la llamada no válida y su resultado y conserva los demás mensajes y llamadas válidas. En las solicitudes nativas de Chat Completions, la pasarela de modelos indica el campo con argumentos no válidos. (#3938)",

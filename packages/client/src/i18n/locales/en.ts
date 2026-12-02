@@ -4012,6 +4012,9 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_35_1: "The Cursor integration now recognizes both the legacy Cursor CLI and Grok Build 2.x. Available models, sign-in status and account quota reflect the CLI installed on your machine. (#3945)",
+    new_0_8_35_2: "With Grok Build in Cursor, you can switch between full access and approval before execution in a direct chat. Group chats can pick up the same conversation across turns, with separate tool credentials for each turn. (#3945)",
+    new_0_8_35_3: "After you open History and leave it idle briefly, Studio may invite you to star the project on GitHub. Dismiss the invitation or choose a single reminder after at least 30 days. (#3952)",
     new_0_8_34_1: "Agent tool calls default to Full Access, so Studio approves them automatically. In direct chats that support interactive approval, choose Ask from the shield menu in the composer. The setting is saved per conversation and applies from the next turn. (#3939)",
     new_0_8_34_2: "The Studio Plugin SDK lets plugin agents declare and read permission modes so they can use the same conversation approval setting. (#3939)",
     new_0_8_34_3: "Fixed invalid tool arguments interrupting resumed conversations or context compression. Studio skips the invalid call and its result while preserving other messages and valid calls. For native Chat Completions requests, the model gateway identifies the field with invalid arguments. (#3938)",
