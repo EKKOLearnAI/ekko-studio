@@ -3588,6 +3588,12 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_34_1: "Werkzeugaufrufe von Agents nutzen standardmäßig Vollzugriff und werden von Studio automatisch genehmigt. In Einzelchats mit interaktiver Genehmigung lässt sich über das Schild im Eingabefeld der Modus Nachfragen wählen. Die Einstellung wird pro Unterhaltung gespeichert und gilt ab dem nächsten Zug. (#3939)",
+    new_0_8_34_2: "Das Studio Plugin SDK ermöglicht Plugin-Agents, Berechtigungsmodi anzugeben und auszulesen, damit sie dieselbe Genehmigungseinstellung der Unterhaltung verwenden können. (#3939)",
+    new_0_8_34_3: "Ungültige Werkzeugargumente konnten fortgesetzte Unterhaltungen oder die Kontextkomprimierung unterbrechen. Studio überspringt nun den ungültigen Aufruf und sein Ergebnis und behält andere Nachrichten sowie gültige Aufrufe bei. Bei nativen Chat-Completions-Anfragen nennt das Modell-Gateway das Feld mit ungültigen Argumenten. (#3938)",
+    new_0_8_34_4: "Die Videoerstellung aus Bildern unterstützt MiniMax H3. Mit diesem Modell lässt sich aus einem Bild als erstem Frame ein 2K-Video erstellen. (#3934)",
+    new_0_8_34_5: "Verzögert erzeugte automatische Titel wurden bei Hermes-Unterhaltungen teilweise nicht synchronisiert. Sie aktualisieren nun die betreffende Unterhaltung und lassen manuell gesetzte Titel bestehen. (#3935)",
+    new_0_8_34_6: "Die Verlaufssuche umfasst jetzt auch archivierte Unterhaltungen. Sie können nach Titel, Vorschau, Nachrichtentext oder Werkzeugnamen suchen. Beim Öffnen eines Ergebnisses bleibt die Unterhaltung archiviert. (#3936)",
     new_0_8_33_1: "Die Agent-Verwaltung zeigt eine kompakte Liste mit installierten Agents, Plugin-Agents und nicht installierten Agents. Die Liste lässt sich nach Installationsstatus filtern und nach Namen durchsuchen. (#3927)",
     new_0_8_33_2: "Für unterstützte integrierte Coding-Agents zeigt die Agent-Verwaltung den Anmeldestatus. Die Anmeldung ist per Geräteautorisierung oder im integrierten Terminal möglich. Je nach Agent werden Abonnementlimits, Rücksetzzeiten oder Guthaben angezeigt. (#3928)",
     new_0_8_33_3: "Plugin-Agents können über das Studio Plugin SDK Kontostatus, Nutzung und Anmeldung in den gleichen Dialogen der Agent-Verwaltung bereitstellen. (#3928)",

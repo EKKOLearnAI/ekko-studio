@@ -3588,6 +3588,12 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_34_1: "As chamadas de ferramentas dos agentes usam Acesso total por predefinição e são aprovadas automaticamente pelo Studio. Nas conversas diretas com aprovação interativa, pode escolher o modo de confirmação no menu do escudo da caixa de mensagem. A definição é guardada por conversa e aplica-se a partir do turno seguinte. (#3939)",
+    new_0_8_34_2: "O Studio Plugin SDK permite aos agentes de extensões declarar e ler os modos de permissão para usarem a mesma definição de aprovação da conversa. (#3939)",
+    new_0_8_34_3: "Foi corrigida uma falha em que argumentos inválidos de ferramentas interrompiam conversas retomadas ou a compressão de contexto. O Studio ignora a chamada inválida e o respetivo resultado, preservando as restantes mensagens e chamadas válidas. Nos pedidos nativos de Chat Completions, o gateway de modelos identifica o campo com argumentos inválidos. (#3938)",
+    new_0_8_34_4: "A geração de vídeo a partir de imagens suporta MiniMax H3. Selecione este modelo para gerar vídeo em 2K usando uma imagem como primeiro fotograma. (#3934)",
+    new_0_8_34_5: "Foi corrigida a sincronização de títulos automáticos gerados com atraso em conversas Hermes. O título gerado atualiza a conversa correspondente e preserva os títulos definidos manualmente. (#3935)",
+    new_0_8_34_6: "A pesquisa no histórico inclui as conversas arquivadas. Pode pesquisar por título, pré-visualização, texto da mensagem ou nome da ferramenta. Abrir um resultado mantém a conversa arquivada. (#3936)",
     new_0_8_33_1: "O gestor de agentes passou a usar uma lista compacta, organizada em agentes instalados, agentes de extensões e agentes não instalados. É possível filtrar pelo estado da instalação ou pesquisar pelo nome. (#3927)",
     new_0_8_33_2: "Consulte o estado de sessão dos agentes de programação integrados compatíveis e inicie sessão por autorização de dispositivo ou no terminal integrado. Conforme o agente, também são apresentados os limites da subscrição, os horários de reposição ou o saldo. (#3928)",
     new_0_8_33_3: "Os agentes de extensões podem usar o Studio Plugin SDK para disponibilizar o estado da conta, consultas de utilização e início de sessão nas mesmas janelas do gestor. (#3928)",

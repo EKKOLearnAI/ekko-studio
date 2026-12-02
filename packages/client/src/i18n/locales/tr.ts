@@ -168,6 +168,12 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_34_1: "Ajan araç çağrıları varsayılan olarak Tam Erişim modunu kullanır ve Studio bunları otomatik olarak onaylar. Etkileşimli onayı destekleyen bire bir sohbetlerde yazma alanındaki kalkan menüsünden onay isteme modunu seçebilirsiniz. Ayar sohbet başına kaydedilir ve bir sonraki turdan itibaren uygulanır. (#3939)",
+    new_0_8_34_2: "Studio Plugin SDK, eklenti ajanlarının izin modlarını tanımlamasına ve okumasına olanak verir. Böylece aynı sohbet onayı ayarını kullanabilirler. (#3939)",
+    new_0_8_34_3: "Geçersiz araç argümanlarının sohbeti sürdürmeyi veya bağlam sıkıştırmayı kesintiye uğratması düzeltildi. Studio geçersiz çağrıyı ve sonucunu atlar, diğer mesajları ve geçerli çağrıları korur. Yerel Chat Completions isteklerinde model ağ geçidi geçersiz argüman içeren alanı gösterir. (#3938)",
+    new_0_8_34_4: "Görüntüden video oluşturma MiniMax H3 modelini destekliyor. Bir görüntüyü ilk kare olarak kullanıp 2K video üretmek için bu modeli seçin. (#3934)",
+    new_0_8_34_5: "Hermes sohbetlerinde gecikmeli oluşturulan otomatik başlıkların eşitlenmemesi düzeltildi. Oluşturulan başlık ilgili sohbeti günceller ve elle ayarlanan başlıklar korunur. (#3935)",
+    new_0_8_34_6: "Geçmiş araması artık arşivlenmiş sohbetleri de kapsar. Başlık, önizleme, mesaj metni veya araç adına göre arayabilirsiniz. Sonucu açmak sohbeti arşivden çıkarmaz. (#3936)",
     new_0_8_33_1: "Ajan Yöneticisi, kurulu ajanları, eklenti ajanlarını ve kurulu olmayan ajanları gruplandıran kompakt bir listeye geçti. Kurulum durumuna göre filtreleyebilir veya ada göre arayabilirsiniz. (#3927)",
     new_0_8_33_2: "Desteklenen yerleşik kodlama ajanlarının oturum durumunu görebilir, cihaz yetkilendirmesiyle veya yerleşik terminalden oturum açabilirsiniz. Kullanım verisi sunan ajanlar abonelik limitlerini, sıfırlama zamanını veya bakiyeyi gösterebilir. (#3928)",
     new_0_8_33_3: "Eklenti ajanları, Studio Plugin SDK ile hesap durumunu, kullanım bilgilerini ve oturum açmayı Ajan Yöneticisi’nin ortak pencerelerinde sunabilir. (#3928)",
