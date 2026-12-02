@@ -3,10 +3,20 @@ import { isolatedCodingAgentChildEnv } from './child-env'
 import { requestAcpPermission } from '../../protocol/acp/permission'
 import { NativeAcpTurn } from '../../protocol/acp/turn'
 import { acpMcpServers, applyNativeAcpUpdate } from '../../protocol/acp/events'
-import type { ManagedCodingAgentRun } from './run-manager'
+import type { CodingAgentRunLaunch, ManagedCodingAgentRun } from './run-manager'
 import type { NativeTurnHost } from './turn-host'
 import { startNativeTurnProcess } from './native-turn-process'
 import type { CodingAgentImageInput } from '../../protocol/types'
+
+export function acpApprovalArgs(launch: Pick<CodingAgentRunLaunch, 'agentId' | 'cursorCli' | 'permissionMode' | 'args'>): string[] | undefined {
+  if (launch.permissionMode !== 'ask') return
+  if (launch.agentId === 'opencode') return ['acp']
+  if (launch.agentId === 'antigravity') return ['acp', '--stdio']
+  const unifiedCursor = launch.agentId === 'cursor' && launch.cursorCli === 'grok-build'
+  if (launch.agentId !== 'grok' && !unifiedCursor) return
+  const args = launch.args.filter(arg => arg !== '--no-auto-update' && arg !== '--always-approve')
+  return ['--no-auto-update', '--permission-mode', 'default', ...args, 'agent', ...(unifiedCursor ? ['--no-leader'] : []), 'stdio']
+}
 
 export function startAcpChatTurn(definition: { name: string; acpArgs: readonly string[]; acpFullAccessArgs?: readonly string[]; standaloneArgs?: boolean }, run: ManagedCodingAgentRun, input: string, systemPrompt: string, host: NativeTurnHost, images: CodingAgentImageInput[] = []) {
   const isAsk = run.launch.permissionMode === 'ask'
