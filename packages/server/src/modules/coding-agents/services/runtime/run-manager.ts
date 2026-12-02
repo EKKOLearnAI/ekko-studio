@@ -1,6 +1,6 @@
 import { startCodexApprovalTurn } from '../codex/approval-turn'
 import type { NativeTurnHost } from './turn-host'
-import { startAcpChatTurn } from './acp-chat-turn'
+import { acpApprovalArgs, startAcpChatTurn } from './acp-chat-turn'
 import { approvalChoices, approvalGrantKey, hasApprovalGrant, rememberApprovalGrant, type ApprovalChoice, type ToolApproval } from '../../../studio/public/agent-approvals'
 import { codingAgentWorkingDirectory } from './workspace'
 import { startOpenCodeTurn as startOpenCodeTurnProcess } from '../opencode/chat-turn'
@@ -101,6 +101,7 @@ try {
 }
 
 export interface CodingAgentRunLaunch {
+  cursorCli?: 'grok-build'
   ownerUserId?: number
   agentPreset?: string
   agentSessionId: string
@@ -923,9 +924,9 @@ export class CodingAgentRunManager {
     this.touch(run)
     this.emitTerminalStatus(run, 'Input sent to coding agent.')
     this.startWorkspaceRunDiff(run)
-    if (isNativeCodingAgent(run.launch.agentId) ||
-      (run.launch.permissionMode === 'ask' && ['opencode', 'antigravity', 'grok'].includes(run.launch.agentId))) {
-      this.startNativeTurn(run, text, systemPrompt, images)
+    const approvalArgs = acpApprovalArgs(run.launch)
+    if (isNativeCodingAgent(run.launch.agentId) || approvalArgs) {
+      this.startNativeTurn(run, text, systemPrompt, images, approvalArgs)
       return { runId: run.id, messageId }
     }
     if (run.launch.agentId === 'claude-code') {
@@ -2848,7 +2849,7 @@ export class CodingAgentRunManager {
     })
   }
 
-  private startNativeTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[]) {
+  private startNativeTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[], approvalArgs?: string[]) {
     const host: NativeTurnHost = {
       spawn: spawnCodingAgentChild, isRunning: childIsRunning,
       terminate: terminateChildProcess, forceKill: forceKillChildProcess,
@@ -2861,12 +2862,8 @@ export class CodingAgentRunManager {
       complete: usage => this.completeClaudePrintTurn(run, usage), fail: message => this.failClaudePrintTurn(run, message),
       requestApproval: request => this.requestCodingAgentApproval(run, request),
     }
-    const id = run.launch.agentId
-    if (run.launch.permissionMode === 'ask' && (id === 'opencode' || id === 'antigravity' || id === 'grok')) {
-      const args = id === 'grok'
-        ? ['--no-auto-update', '--permission-mode', 'default', ...run.launch.args.filter(arg => arg !== '--no-auto-update' && arg !== '--always-approve'), 'agent', 'stdio']
-        : id === 'opencode' ? ['acp'] : ['acp', '--stdio']
-      startAcpChatTurn({ name: id, acpArgs: args, standaloneArgs: true }, run, input, systemPrompt, host, images)
+    if (approvalArgs) {
+      startAcpChatTurn({ name: run.launch.agentId, acpArgs: approvalArgs, standaloneArgs: true }, run, input, systemPrompt, host, images)
     } else {
       startNativeChatTurn(run, input, systemPrompt, host, images)
     }

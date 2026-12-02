@@ -1,7 +1,7 @@
 import { readTomlAssignment } from '../toml-assignment'
 import { existsSync } from 'fs'
 import { compactionPercent, type CodingAgentContextPolicy } from '../context-policy'
-import { copyFile, cp, lstat, mkdir, readFile, readdir, writeFile } from 'fs/promises'
+import { copyFile, cp, lstat, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { writeManagedPromptFile } from '../prompt-file'
 import { GROK_API_KEY_ENV, GROK_PROVIDER_ID } from './definition'
@@ -225,7 +225,12 @@ export function mergeGrokUserMcpConfig(existingContent: string, mcpContent: stri
 }
 
 export function mergeGrokConfigWithManagedMcp(content: string, managedMcpToml: string): string {
-  return [stripManagedGrokMcp(content), managedMcpToml.trim()]
+  const userConfig = stripManagedGrokMcp(content)
+  const userServers = new Set(grokConfigBlocks(userConfig).map(block => mcpServerName(block[0] || '')).filter(Boolean))
+  // A user-defined server can share a name with a Studio plugin. Keep the
+  // user's definition, including its subtables, without emitting duplicate TOML.
+  const managed = grokConfigBlocks(managedMcpToml).filter(block => !userServers.has(mcpServerName(block[0] || '')))
+  return [userConfig, joinGrokConfigBlocks(managed)]
     .filter(Boolean)
     .join('\n\n')
     .concat('\n')
@@ -262,8 +267,25 @@ function shouldCopyGlobalFile(name: string): boolean {
   return !name.endsWith('.log')
 }
 
+// A group turn receives its own MCP credentials and configuration. The native
+// session index, transcripts and writer locks must survive the next turn.
+export async function shareGrokSessionStorage(sessionHome: string, runHome: string): Promise<void> {
+  await mkdir(runHome, { recursive: true, mode: 0o700 })
+  for (const name of ['agent-host', 'sessions']) {
+    const source = join(sessionHome, name)
+    const target = join(runHome, name)
+    await mkdir(source, { recursive: true, mode: 0o700 })
+    try {
+      await symlink(source, target, 'junction')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await realpath(target) !== await realpath(source)) throw error
+    }
+  }
+}
+
 export async function prepareGlobalGrokRuntime(input: {
   sourceHome: string
+  sharedAuth?: boolean
   rootDir: string
   systemPrompt: string
   managedMcpToml: string
@@ -271,9 +293,14 @@ export async function prepareGlobalGrokRuntime(input: {
   await mkdir(input.rootDir, { recursive: true, mode: 0o700 })
   if (input.sourceHome !== input.rootDir && existsSync(input.sourceHome)) {
     for (const entry of await readdir(input.sourceHome, { withFileTypes: true })) {
+      if (input.sharedAuth && entry.name === 'auth.json') continue
       const source = join(input.sourceHome, entry.name)
       const target = join(input.rootDir, entry.name)
-      if (entry.isFile() && shouldCopyGlobalFile(entry.name)) {
+      // Re-read the user's policy at launch, including policies supplied via
+      // symlinks. A cached copy must not hide a newly tightened requirement.
+      if (entry.name === 'requirements.toml' || entry.name === 'managed_config.toml') {
+        await copyFile(source, target)
+      } else if (entry.isFile() && shouldCopyGlobalFile(entry.name)) {
         if (!await pathExists(target)) await copyFile(source, target)
       } else if (entry.isDirectory() && COPIED_GLOBAL_DIRS.has(entry.name)) {
         await copyGlobalDirectory(source, target)
@@ -287,7 +314,7 @@ export async function prepareGlobalGrokRuntime(input: {
   await writeFile(
     configPath,
     mergeGrokConfigWithManagedMcp(await readText(join(input.sourceHome, 'config.toml')), input.managedMcpToml),
-    'utf-8',
+    { encoding: 'utf-8', mode: 0o600 },
   )
   await writeManagedPromptFile(
     promptFile,

@@ -9,6 +9,7 @@ import { claudeCodeModels } from '../claude-code/models'
 import { piModels } from '../pi/models'
 import { grokModels } from '../grok/models'
 import { openCodeModels } from '../opencode/models'
+import { isGrokBuildCli } from '../cursor/definition'
 import { cursorModels } from '../cursor/models'
 import { antigravityModels } from '../antigravity/models'
 import { qoderModels } from '../qoder/models'
@@ -69,7 +70,8 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
       await mkdir(directory, { recursive: true })
       cwd = await mkdtemp(join(directory, `${definition.id}-`))
       const context = createModelDiscoveryContext({ command, cwd, home: host.home(), env, host })
-      const discovered = await adapter.discover(context)
+      const unifiedCursor = definition.id === 'cursor' && isGrokBuildCli((await context.run(['--version'])).stdout)
+      const discovered = await (unifiedCursor ? grokModels : adapter).discover(context)
       const models = normalizeModels(discovered.models)
       return { ...base, models, scope: discovered.scope || adapter.scope,
         status: models.length ? 'ready' : 'empty', checkedAt: new Date().toISOString() }

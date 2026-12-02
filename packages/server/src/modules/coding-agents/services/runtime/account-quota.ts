@@ -760,6 +760,7 @@ export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: Telemet
 }
 
 async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOptions, history: QuotaHistory): Promise<CodingAgentTelemetryEntry> {
+  const quotaAgent = id === 'cursor' && options.cursorCli === 'grok-build' ? 'grok' : id
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
   // Keep at most one digest per runtime; never retain raw credentials in the quota cache.
@@ -776,7 +777,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
       id,
       account: credential.account,
       quota: {
-        supported: QUOTA_SUPPORTED_AGENTS.has(id),
+        supported: QUOTA_SUPPORTED_AGENTS.has(quotaAgent),
         windows: [],
         checkedAt: now.toISOString(),
       },
@@ -791,7 +792,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
   }
 
   try {
-    const quota = await fetchLiveQuota(id, credential, options, options)
+    const quota = await fetchLiveQuota(quotaAgent, credential, options, options)
     if (!quota.error) {
       if (identity) history.last = { identity, quota, fetchedAt: now.getTime() }
     } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText)) {
@@ -830,7 +831,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
       id,
       account: credential.account,
       quota: {
-        supported: QUOTA_SUPPORTED_AGENTS.has(id),
+        supported: QUOTA_SUPPORTED_AGENTS.has(quotaAgent),
         windows: [],
         checkedAt: now.toISOString(),
         error: detail,

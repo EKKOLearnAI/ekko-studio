@@ -23,6 +23,7 @@ export interface DetectedCodingAgentCredential {
 }
 
 export interface AccountDiscoveryOptions extends AccountCliOptions {
+  cursorCli?: 'grok-build'
   platform?: NodeJS.Platform
   username?: string
   readKeychain?: (service: string, account?: string) => Promise<string | null>
@@ -461,7 +462,7 @@ async function detectGrok(
     checkedAt: nowIso(),
   }
 
-  const auth = await readJsonFile(join(grokHome, 'auth.json'))
+  const auth = await readJsonFile(env.GROK_AUTH_PATH?.trim() || join(grokHome, 'auth.json'))
   if (auth) {
     const entries = Object.keys(auth).sort().map(key => auth[key])
     for (const entry of entries) {
@@ -494,6 +495,16 @@ async function detectGrok(
         source: 'grok-env',
       },
       apiKey,
+    }
+  }
+
+  if (options.cursorCli === 'grok-build' && options.command) {
+    // The unified binary can sign in through the existing Cursor account.
+    const execJson = options.execJson || defaultExecJson
+    const status = await execJson(options.command, ['whoami', '--format', 'json'], env) as Record<string, unknown> | null
+    if (status?.isAuthenticated === true) {
+      const label = typeof status.userEmail === 'string' ? status.userEmail : 'Grok'
+      return { account: { ...baseAccount, signedIn: true, label, source: 'cursor-cli' } }
     }
   }
 
@@ -834,7 +845,7 @@ export async function readCodingAgentCredential(
     case 'grok':
       return detectGrok(home, env, options)
     case 'cursor':
-      return detectCursor(env, options)
+      return options.cursorCli === 'grok-build' ? detectGrok(home, env, options) : detectCursor(env, options)
     case 'zcode':
       return detectZcode(home, env, options)
     case 'kimi':

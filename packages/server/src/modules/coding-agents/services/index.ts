@@ -48,6 +48,7 @@ import { ANTIGRAVITY_DEFAULT_SETTINGS, ANTIGRAVITY_INSTALL_URL, prepareAntigravi
 import { CURSOR_DEFAULT_SETTINGS, cursorSettingsPath, validateCursorSettings } from './cursor/settings'
 import { normalizePiThinkingLevel, PI_EXTENDED_THINKING_LEVEL_MAP, piModelSupportsThinking } from './pi/thinking'
 import { GROK_API_KEY_ENV, GROK_PROVIDER_ID } from './grok/definition'
+import { isGrokBuildCli } from './cursor/definition'
 import { getDisabledManagedMcpServers, getManagedMcpServerOverride } from './mcp-overrides'
 import {
   grokSettingsConfig,
@@ -56,6 +57,7 @@ import {
   mergeGrokSettingsConfig,
   mergeGrokUserMcpConfig,
   prepareGlobalGrokRuntime,
+  shareGrokSessionStorage,
   prepareScopedGrokRuntime,
 } from './grok/config'
 import { getSession, updateSession, type HermesSessionRow } from '../../studio/public/sessions'
@@ -331,6 +333,7 @@ export interface CodingAgentLaunchInput extends CodingAgentConfigScope {
 }
 
 export interface CodingAgentLaunchResult {
+  cursorCli?: 'grok-build'
   agentId: CodingAgentId
   mode: 'scoped' | 'global'
   profile: string
@@ -1437,7 +1440,7 @@ function codexRuntimeUserConfig(...contents: Array<string | null | undefined>): 
 
 function codexMcpConfigToml(
   profile: string,
-  agentId: 'codex' | 'grok',
+  agentId: 'codex' | 'grok' | 'cursor',
   runTokenFile: string | undefined,
   ...externalContents: Array<string | null | undefined>
 ): string {
@@ -2621,7 +2624,8 @@ export async function resolveCodingAgentAccountOptions(id: CodingAgentId, env: N
   const definition = getCodingAgentDefinition(id)
   if (!definition || !['claude-code', 'copilot', 'cursor', 'grok', 'kimi', 'qoder', 'codebuddy'].includes(id)) return { env }
   const resolved = await resolveNativeCommand(definition, env).catch(() => null)
-  return { command: resolved?.command, env: { ...env, ...resolved?.env } }
+  const unifiedCursor = id === 'cursor' && resolved && isGrokBuildCli(await readCliVersion(resolved.command, env).catch(() => ''))
+  return { command: resolved?.command, env: { ...env, ...resolved?.env }, ...(unifiedCursor ? { cursorCli: 'grok-build' as const } : {}) }
 }
 
 export function getCodingAgentDefinitions(): CodingAgentDefinition[] {
@@ -2656,6 +2660,15 @@ export function getCodingAgentConfigFileDefinitions(id: string): CodingAgentConf
   }))
 }
 
+async function readCliVersion(command: string, env: NodeJS.ProcessEnv, args = ['--version']): Promise<string> {
+  const execution = commandExecution(command, args)
+  const { stdout, stderr } = await execFileAsync(execution.command, execution.args, {
+    encoding: 'utf-8', timeout: 8000, windowsHide: true,
+    windowsVerbatimArguments: execution.windowsVerbatimArguments, env,
+  })
+  return [stdout, stderr].filter(Boolean).join('\n').trim()
+}
+
 export async function getCodingAgentStatus(definition: CodingAgentDefinition): Promise<CodingAgentToolStatus> {
   let resolvedCommand = ''
   const compatibility = definition.id === 'dsh' ? await dshInstall.info().catch(() => undefined) : undefined
@@ -2670,15 +2683,7 @@ export async function getCodingAgentStatus(definition: CodingAgentDefinition): P
     resolvedCommand = zcode?.path || (definition.id === 'dsh' && process.platform !== 'win32'
       ? (await findCommandPaths('dsh', env))[0] || definition.command
       : await resolveCommandForExecution(definition.command, env))
-    const execution = commandExecution(zcode?.command || resolvedCommand, zcode?.args || ['--version'])
-    const { stdout, stderr } = await execFileAsync(execution.command, execution.args, {
-      encoding: 'utf-8',
-      timeout: 8000,
-      windowsHide: true,
-      windowsVerbatimArguments: execution.windowsVerbatimArguments,
-      env: { ...env, ...zcode?.env },
-    })
-    const rawVersion = `${stdout || ''}${stderr || ''}`.trim()
+    const rawVersion = await readCliVersion(zcode?.command || resolvedCommand, { ...env, ...zcode?.env }, zcode?.args)
     if (definition.id === 'pi' && !existsSync(getPiMcpAdapterEntry())) {
       const userProvidesAdapter = userSettingsProvidesPiMcpAdapter(await readPiSettings())
       if (!userProvidesAdapter) {
@@ -3160,7 +3165,9 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
   if (mode === 'global') {
     let model = String(input.model || '').trim()
     let reasoningEffort = String(input.reasoningEffort || '').trim()
-    const variant = ['cursor', 'antigravity'].includes(tool.id) ? nativeModelVariant(model) : undefined
+    const unifiedCursor = tool.id === 'cursor' && isGrokBuildCli((await getCodingAgentStatus(tool)).rawVersion)
+    const usesModelVariants = tool.id === 'antigravity' || (tool.id === 'cursor' && !unifiedCursor)
+    const variant = usesModelVariants ? nativeModelVariant(model) : undefined
     if (variant && reasoningEffort && variant.effort !== reasoningEffort) {
       throw Object.assign(new Error('Native model ID and reasoning effort must select the same variant'), { status: 400 })
     }
@@ -3237,11 +3244,22 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
         reasoningEffort,
       }
     }
-    const rootDir = getScopedRuntimeConfigRoot(tool.id, scope, input)
+    // Grok stores native transcripts under GROK_HOME. Scope it to the Studio
+    // conversation so refreshing a group run token still resumes the same chat.
+    const runtimeScope = unifiedCursor ? {
+      sessionId: input.sessionId || randomUUID(),
+      agentSessionId: input.agentSessionId || input.sessionId || randomUUID(),
+    } : input
+    const sessionHome = getScopedRuntimeConfigRoot(tool.id, scope, runtimeScope)
+    const tokenFile = unifiedCursor && input.studioMcpTokenFile
+    const rootDir = tokenFile
+      ? join(sessionHome, 'runs', createHash('sha256').update(tokenFile).digest('hex').slice(0, 24))
+      : sessionHome
+    if (tokenFile) await shareGrokSessionStorage(sessionHome, rootDir)
     const systemPrompt = input.groupSystemPrompt?.trim()
       ? [input.groupSystemPrompt.trim(), studioMcpUsageGuidelines(mcpCapabilities)].filter(Boolean).join('\n\n')
       : getSystemPrompt(undefined, { mcpCapabilities })
-    await mkdir(rootDir, { recursive: true })
+    await mkdir(rootDir, { recursive: true, mode: 0o700 })
     if (isNativeCodingAgent(tool.id)) {
       const mcpFile = tool.id === 'zcode' ? undefined : getLiveConfigFileDefinition(tool.id, 'mcp')
       const content = mcpFile ? await safeReadFile(mcpFile.absolutePath) : ''
@@ -3289,16 +3307,19 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       ]
       env = { CODEX_HOME: rootDir }
       if (reasoningEffort) args.push('-c', `model_reasoning_effort=${JSON.stringify(reasoningEffort)}`)
-    } else if (tool.id === 'grok') {
+    } else if (tool.id === 'grok' || unifiedCursor) {
+      const sourceHome = process.env.GROK_HOME?.trim() || join(getGlobalConfigHome(), '.grok')
       const prepared = await prepareGlobalGrokRuntime({
-        sourceHome: process.env.GROK_HOME?.trim() || join(getGlobalConfigHome(), '.grok'),
+        sourceHome,
+        sharedAuth: unifiedCursor,
         rootDir,
         systemPrompt,
-        managedMcpToml: codexMcpConfigToml(scope.profile, 'grok', input.studioMcpTokenFile),
+        managedMcpToml: codexMcpConfigToml(scope.profile, unifiedCursor ? 'cursor' : 'grok', input.studioMcpTokenFile),
       })
       promptFile = prepared.promptFile
       files = prepared.files
       env = { GROK_HOME: rootDir }
+      if (unifiedCursor) env.GROK_AUTH_PATH = process.env.GROK_AUTH_PATH || join(sourceHome, 'auth.json')
       args = [...(input.permissionMode === 'ask' ? [] : ['--always-approve']), '--no-auto-update']
       if (reasoningEffort) args.push('--reasoning-effort', reasoningEffort)
     } else if (tool.id === 'dsh') {
@@ -3392,6 +3413,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       files,
       promptFile,
       reasoningEffort,
+      ...(unifiedCursor ? { cursorCli: 'grok-build' as const } : {}),
     }
   }
 
@@ -3983,7 +4005,8 @@ async function startCodingAgentRunInternal(
     isolateSettings: true,
     piOutputMode: id === 'pi' ? 'rpc' : undefined,
   })
-  const runtimeMcpFile = launch.files.find(file => file.key === (id === 'dsh' ? 'cordis.patch.yml' : id === 'codex' || id === 'grok' || id === 'opencode' ? 'config' : 'mcp'))
+  const mcpRuntime = launch.cursorCli === 'grok-build' ? 'grok' : id
+  const runtimeMcpFile = launch.files.find(file => file.key === (mcpRuntime === 'dsh' ? 'cordis.patch.yml' : ['codex', 'grok', 'opencode'].includes(mcpRuntime) ? 'config' : 'mcp'))
   const runtimeMcpPath = runtimeMcpFile?.absolutePath
     || (id === 'codex' || id === 'grok' || id === 'opencode'
       ? join(launch.rootDir, id === 'opencode' ? OPENCODE_CONFIG_FILE : 'config.toml')
@@ -3992,7 +4015,7 @@ async function startCodingAgentRunInternal(
         : '')
   if (runtimeMcpPath) {
     try {
-      await isolateUnhealthyRuntimeMcpServers(id, runtimeMcpPath)
+      await isolateUnhealthyRuntimeMcpServers(mcpRuntime, runtimeMcpPath)
     } catch (err) {
       logger.warn({ err, agentId: id, runtimeMcpPath }, '[coding-agent-mcp] runtime isolation failed open')
     }
@@ -4012,6 +4035,7 @@ async function startCodingAgentRunInternal(
     ownerUserId: providerAccountId(launch.profile),
     agentSessionId,
     agentId: launch.agentId,
+    cursorCli: launch.cursorCli,
     mode: launch.mode,
     profile: launch.profile,
     provider: persistedProvider,

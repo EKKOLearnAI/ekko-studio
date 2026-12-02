@@ -382,7 +382,7 @@ export async function startCodingAgentLogin(
   agentId: CodingAgentRuntime,
   options: LoginFlowOptions = {},
 ): Promise<CodingAgentLoginSession> {
-  switch (agentId) {
+  switch (options.cursorCli === 'grok-build' && agentId === 'cursor' ? 'grok' : agentId) {
     case 'codex':
       return startCodexDeviceLogin(options)
     case 'copilot': {
@@ -411,7 +411,7 @@ export async function startCodingAgentLogin(
       const command = options.command?.trim()
       if (!command) throw new Error('Grok CLI is not installed')
       return startManagedCliLogin({
-        agentId: 'grok',
+        agentId,
         mode: 'device',
         command,
         args: ['login', '--device-auth'],
