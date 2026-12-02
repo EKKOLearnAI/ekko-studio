@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { NTooltip } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { enterHistoryList } from '@/composables/useStarInvitation'
 import { isStoredSuperAdmin } from '@/api/client'
 import { useSessionSearch } from '@/composables/useSessionSearch'
 import DesktopUpdateDownloadTab from './DesktopUpdateDownloadTab.vue'
@@ -35,7 +36,7 @@ function openChat() {
 
 function openHistory() {
   if (props.active === 'history') return
-  void router.push({ name: 'hermes.history' })
+  enterHistoryList(router)
 }
 
 function openConnections() {

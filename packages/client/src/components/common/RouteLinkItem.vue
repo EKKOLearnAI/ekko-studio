@@ -2,6 +2,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 const props = withDefaults(defineProps<{
+  follow?: () => void
   to: RouteLocationRaw
   active?: boolean
   exact?: boolean
@@ -10,6 +11,12 @@ const props = withDefaults(defineProps<{
   active: undefined,
   exact: false,
 })
+function navigate(event: MouseEvent, followLink: (event: MouseEvent) => void) {
+  if (props.follow && event.button === 0 && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    props.follow()
+  } else followLink?.(event)
+}
 </script>
 
 <template>
@@ -20,7 +27,7 @@ const props = withDefaults(defineProps<{
       :href="slotProps?.href || '#'"
       :title="props.title"
       :aria-current="(props.active ?? (props.exact ? !!slotProps?.isExactActive : !!slotProps?.isActive)) ? 'page' : undefined"
-      @click="slotProps?.navigate"
+      @click="navigate($event, slotProps?.navigate)"
     >
       <slot />
     </a>
