@@ -175,6 +175,9 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_35_1: "Cursor entegrasyonu hem eski Cursor CLI sürümünü hem de Grok Build 2.x sürümünü tanır. Kullanılabilir modeller, oturum durumu ve hesap kotası cihazınıza kurulu CLI aracına göre gösterilir. (#3945)",
+    new_0_8_35_2: "Cursor üzerinden Grok Build kullanırken bire bir sohbette tam erişim ile çalıştırma öncesi onay arasında geçiş yapabilirsiniz. Grup sohbetleri her turda araçlar için ayrı kimlik bilgileri kullanarak konuşmayı kaldığı yerden sürdürür. (#3945)",
+    new_0_8_35_3: "Geçmişi açıp kısa bir süre işlem yapmadığınızda Studio, projeye GitHub’da yıldız vermenizi önerebilir. Daveti kapatabilir veya en erken 30 gün sonra bir kez daha hatırlatılmasını seçebilirsiniz. (#3952)",
     new_0_8_34_1: "Ajan araç çağrıları varsayılan olarak Tam Erişim modunu kullanır ve Studio bunları otomatik olarak onaylar. Etkileşimli onayı destekleyen bire bir sohbetlerde yazma alanındaki kalkan menüsünden onay isteme modunu seçebilirsiniz. Ayar sohbet başına kaydedilir ve bir sonraki turdan itibaren uygulanır. (#3939)",
     new_0_8_34_2: "Studio Plugin SDK, eklenti ajanlarının izin modlarını tanımlamasına ve okumasına olanak verir. Böylece aynı sohbet onayı ayarını kullanabilirler. (#3939)",
     new_0_8_34_3: "Geçersiz araç argümanlarının sohbeti sürdürmeyi veya bağlam sıkıştırmayı kesintiye uğratması düzeltildi. Studio geçersiz çağrıyı ve sonucunu atlar, diğer mesajları ve geçerli çağrıları korur. Yerel Chat Completions isteklerinde model ağ geçidi geçersiz argüman içeren alanı gösterir. (#3938)",
