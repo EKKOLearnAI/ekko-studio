@@ -1151,6 +1151,7 @@ export default {
   // 채팅
   chat: {
     permissionMode: "권한 모드",
+    permissionModeNextTurn: "다음 대화 차례부터 적용",
     permissionModeFullAccess: "전체 허용",
     permissionModeFullAccessHint: "확인 없이 모든 도구 호출을 자동 허용합니다",
     permissionModeAsk: "실행 전 승인",

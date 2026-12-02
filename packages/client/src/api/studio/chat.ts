@@ -121,6 +121,7 @@ export interface RunEvent {
   provider?: string
   api_mode?: ProviderApiMode
   reasoning_effort?: string
+  permission_mode?: 'full_access' | 'ask'
   push_enabled?: boolean
   status?: string
   summary?: string

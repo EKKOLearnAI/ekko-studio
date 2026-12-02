@@ -34,6 +34,13 @@ describe('agent permission mode contract', () => {
     }
   })
 
+  it('uses the saved mode when a queued or resumed client still sends an older setting', () => {
+    for (const [stored, requested] of [['ask', 'full_access'], ['full_access', 'ask']]) {
+      expect(resolveEffectiveAgentPermissionMode({ stored, requested, source: 'coding_agent' })).toBe(stored)
+    }
+    expect(resolveEffectiveAgentPermissionMode({ stored: '', requested: 'ask', source: 'cli' })).toBe('ask')
+  })
+
   it('only allows ask mode on direct single-chat surfaces when supported', () => {
     expect(isDirectChatPermissionSurface(undefined)).toBe(true)
     expect(isDirectChatPermissionSurface('cli')).toBe(true)
@@ -153,7 +160,7 @@ describe('plugin agent runtime permissionMode handling', () => {
       expect(runtime.descriptor().permissionModes).toEqual(['full_access', 'ask'])
 
       const fullResult = await runtime.execute({
-        identity: { userId: 1, profile: 'default', surface: 'chat', sessionId: 's-full', runId: 'r-1' },
+        identity: { userId: 1, profile: 'default', surface: 'chat', sessionId: 'same-chat', runId: 'r-1' },
         mode: 'global',
         permissionMode: 'full_access',
         paths: { runtimeDir, workspaceDir },
@@ -176,7 +183,7 @@ describe('plugin agent runtime permissionMode handling', () => {
       expect(approveSpy).not.toHaveBeenCalled()
 
       const askResult = await runtime.execute({
-        identity: { userId: 1, profile: 'default', surface: 'chat', sessionId: 's-ask', runId: 'r-2' },
+        identity: { userId: 1, profile: 'default', surface: 'chat', sessionId: 'same-chat', runId: 'r-2' },
         mode: 'global',
         permissionMode: 'ask',
         paths: { runtimeDir, workspaceDir },

@@ -1151,6 +1151,7 @@ export default {
   // チャット
   chat: {
     permissionMode: "権限モード",
+    permissionModeNextTurn: "次のターンから適用",
     permissionModeFullAccess: "完全許可",
     permissionModeFullAccessHint: "確認なしでツール呼び出しを自動許可します",
     permissionModeAsk: "実行前に確認",

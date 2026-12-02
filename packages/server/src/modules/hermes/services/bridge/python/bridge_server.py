@@ -98,6 +98,7 @@ class BridgeServer:
                 reasoning_effort,
                 background_delegation_enabled,
                 gateway_runtime=req.get("gateway_runtime"),
+                permission_mode=req.get("permission_mode"),
             )
             if req.get("wait"):
                 timeout = float(req.get("timeout", 0) or 0)

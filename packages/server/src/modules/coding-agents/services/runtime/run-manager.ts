@@ -1536,6 +1536,7 @@ export class CodingAgentRunManager {
       profile: run.launch.profile,
       source,
       agent: persistedCodingAgent(run.launch.agentId),
+      permission_mode: run.launch.permissionMode || 'full_access',
       agent_session_id: run.id,
       agent_native_session_id: run.launch.agentNativeSessionId,
       model: run.launch.model,

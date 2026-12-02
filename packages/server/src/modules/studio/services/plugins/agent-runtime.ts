@@ -41,7 +41,7 @@ export function validateAgent(definition: AgentDefinition): void {
   if ('images' in features || 'files' in features || 'supportsImages' in features || 'supportsFiles' in features) throw new PluginError('Images and files are required Agent inputs, not optional capabilities')
 }
 
-type Entry = { effects: PluginEffects; engine: Promise<AgentSession>; busy: boolean }
+type Entry = { effects: PluginEffects; engine: Promise<AgentSession>; permissionMode: AgentPermissionMode; busy: boolean }
 let activitySequence = 0
 async function closeEffects(effects: PluginEffects): Promise<void> {
   const closing = effects.close()
@@ -269,12 +269,16 @@ export class PluginAgentRuntime {
     const identity = { ...input.identity, agentId: this.id }
     const key = JSON.stringify([identity.userId, identity.profile, identity.sessionId, input.mode])
     let entry = this.sessions.get(key)
+    if (entry?.busy) throw new PluginError('Agent session is already running', 'AGENT_BUSY', 409)
     const store = this.owner.runContext(identity, input.signal).state.plugin.namespace('agent-runtime', this.definition.id, String(identity.userId), identity.profile, identity.sessionId, input.mode)
-    if (!entry) {
+    if (entry?.permissionMode !== permissionMode) {
+      const previous = entry
       const effects = new PluginEffects()
-      entry = { effects, engine: Promise.resolve(null as unknown as AgentSession), busy: false }
+      entry = { effects, engine: Promise.resolve(null as unknown as AgentSession), permissionMode, busy: false }
       this.sessions.set(key, entry)
       entry.engine = this.owner.withIdentity(identity, effects.controller.signal, async () => {
+        if (previous) await closeEffects(previous.effects)
+        effects.assertActive()
         await mkdir(input.paths.runtimeDir, { recursive: true, mode: 0o700 })
         const resumeState = this.definition.features.resume ? await store.get('checkpoint') : undefined
         let engine: AgentSession | undefined
@@ -288,7 +292,6 @@ export class PluginAgentRuntime {
         return engine!
       })
     }
-    if (entry.busy) throw new PluginError('Agent session is already running', 'AGENT_BUSY', 409)
     entry.busy = true
     this.activity = ++activitySequence
     const current = entry
@@ -327,7 +330,7 @@ export class PluginAgentRuntime {
         return result
       })
     } catch (error) {
-      this.sessions.delete(key)
+      if (this.sessions.get(key) === current) this.sessions.delete(key)
       await closeEffects(current.effects)
       throw error
     } finally { current.busy = false; this.activity = ++activitySequence; await closeEffects(runEffects) }

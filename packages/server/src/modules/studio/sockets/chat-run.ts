@@ -640,6 +640,7 @@ export class ChatRunSocket {
   }
 
   emitSessionSettingsUpdated(sessionId: string, settings: {
+    permission_mode?: 'full_access' | 'ask'
     model?: string
     provider?: string
     api_mode?: string

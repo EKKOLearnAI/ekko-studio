@@ -29,6 +29,12 @@ const chat = useChatStore(pinia)
 const created: unknown[] = []
 chat.newChat = ((options: any) => { created.push(options); return { id: 'created' } }) as any
 chat.sendMessage = async () => {}
+const existingId = new URLSearchParams(location.search).get('session')
+if (existingId) {
+  await chat.refreshSessionListOnly()
+  chat.activeSessionId = existingId
+  chat.activeSession = chat.sessions.find(session => session.id === existingId) || null
+}
 chat.loadSessions = async () => {}
 ;(window as any).credentialFixture = { created }
 const empty = { render: () => null }
@@ -36,6 +42,6 @@ const router = createRouter({ history: createMemoryHistory(), routes: [
   { name: 'hermes.chat', path: '/', component: empty },
   { name: 'hermes.session', path: '/session/:sessionId', component: empty },
 ] })
-await router.push('/')
+await router.push(existingId ? `/session/${existingId}` : '/')
 createApp({ render: () => h(NConfigProvider, {}, { default: () => h(NMessageProvider, {}, { default: () => h(NDialogProvider, {}, { default: () => h('main', { style: 'display:flex;height:100vh' }, [h(ChatPanel)]) }) }) }) })
   .use(pinia).use(await i18nReady).use(router).mount('#app')

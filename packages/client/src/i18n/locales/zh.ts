@@ -1172,6 +1172,7 @@ export default {
   // 对话
   chat: {
     permissionMode: "权限模式",
+    permissionModeNextTurn: "从下一轮对话起生效",
     permissionModeFullAccess: "完全授权",
     permissionModeFullAccessHint: "自动放行所有工具调用，不弹窗审批",
     permissionModeAsk: "运行前审批",

@@ -5,7 +5,7 @@ import { requirePersonWorkspace } from '../person/workspace'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { hermesStudioMcpCapabilities } from './studio-mcp'
 import { withTaskPlanTurnContext } from '../task-plan-runs'
-import { builtinAgentPermissionModes, resolveEffectiveAgentPermissionMode } from '../../contracts/agents/permission-mode'
+import { builtinAgentPermissionModes, isAgentPermissionMode, resolveEffectiveAgentPermissionMode, type AgentPermissionMode } from '../../contracts/agents/permission-mode'
 /**
  * CLI Bridge run handler — handles runs that use the agent bridge
  * to communicate with Hermes CLI agent.
@@ -94,6 +94,7 @@ function parseBackgroundDelegation(
 }
 
 interface BridgeRunMetadata {
+  permissionMode: AgentPermissionMode
   autonomous?: boolean
   delegationId?: string
   queueId?: string
@@ -769,6 +770,7 @@ async function handleBridgeRunImpl(
       : input
     const bridgeInput = withTaskPlanTurnContext(originalBridgeInput, data.task_plan_context_id, !data.background_delegation_id && !['group_chat', 'workflow', 'global_agent'].includes(data.session_source || data.source || ''))
     const runMetadata: BridgeRunMetadata = {
+      permissionMode,
       autonomous: data.autonomous === true,
       delegationId: data.background_delegation_id,
       queueId: data.queue_id,
@@ -814,6 +816,7 @@ async function handleBridgeRunImpl(
         ...(resolvedModel ? { model: resolvedModel } : {}),
         ...(resolvedProvider ? { provider: resolvedProvider } : {}),
         ...(workspace ? { workspace } : {}),
+        permission_mode: permissionMode,
         // Creation fallback when this chat is the first operation for the
         // cached AgentSession (for example if context estimation was skipped).
         background_delegation_enabled: backgroundDelegationEnabled,
@@ -1526,16 +1529,14 @@ async function applyBridgeChunkAsync(
       replaceState(sessionMap, sessionId, 'moa.aggregating', payload)
       emit('moa.aggregating', payload)
     } else if (evType === 'approval.requested') {
-      const storedForApproval = getSession(sessionId)
-      const effectivePermissionMode = resolveEffectiveAgentPermissionMode({
-        stored: storedForApproval?.permission_mode,
-        source: runSource,
-        supportedModes: builtinAgentPermissionModes('hermes'),
-        isBot: isPrivatePersonSession(sessionId) || Boolean(storedForApproval?.bot_type),
-      })
+      // A reattached worker supplies its original mode. For legacy workers
+      // with no snapshot, keep any direct-chat approval in the user's hands.
+      const effectivePermissionMode = runMetadata?.permissionMode ?? (isAgentPermissionMode(chunk.permission_mode)
+        ? chunk.permission_mode
+        : resolveEffectiveAgentPermissionMode({ requested: 'ask', source: runSource, isBot: isPrivatePersonSession(sessionId) || Boolean(getSession(sessionId)?.bot_type) }))
       if (effectivePermissionMode === 'full_access' && ev.approval_id) {
         void bridge.approvalRespond(String(ev.approval_id), 'once').catch(() => {})
-        return
+        continue
       }
       const requestedAt = Date.now()
       const payload = {

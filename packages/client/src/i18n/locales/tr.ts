@@ -642,6 +642,7 @@ export default {
 
   chat: {
     permissionMode: "İzin Modu",
+    permissionModeNextTurn: "Sonraki mesajdan itibaren geçerli",
     permissionModeFullAccess: "Tam Erişim",
     permissionModeFullAccessHint: "Tüm araç çağrılarını sormadan otomatik onayla",
     permissionModeAsk: "Sor",

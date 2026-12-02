@@ -70,6 +70,8 @@ import ChatToolsPanel from "./ChatToolsPanel.vue";
 import SubagentStreamPanel from "./SubagentStreamPanel.vue";
 import { chatSessionAgentAvatar } from "@/utils/chat-agent-avatar";
 import { isHermesSession } from "@/utils/hermes/session-agent";
+import { isDirectChatPermissionSurface } from '../../../../../shared/agent-permission';
+import type { AgentPermissionMode } from '@/api/studio/agents';
 import { buildVisibleSessionCategoryGroups, partitionRecentSessions } from "./session-category-groups";
 import { buildSessionCategoryMenuChildren, resolveRecentSessionCategoryLabel } from "./session-category-menu";
 import { buildActiveSessionMenuOptions, buildSessionContextMenuOptions } from "./session-menu-options";
@@ -1107,6 +1109,31 @@ function handleNewChatPermissionModeChange(mode: "full_access" | "ask") {
   if (newChatLoading.value) return;
   if (mode === "ask" && !newChatSupportsAskPermission.value) return;
   newChatPermissionMode.value = mode;
+}
+
+const permissionSaves = ref(new Set<string>());
+const activePermissionSession = computed(() => {
+  const session = chatStore.activeSession;
+  if (chatStore.runtimeMode !== "default" || !session || session.botType || /^person-(main|task)-/.test(session.id)) return null;
+  return isDirectChatPermissionSurface(session.source) ? session : null;
+});
+const activeSupportsAskPermission = computed(() => {
+  const session = activePermissionSession.value;
+  return !!session && agentSupportsAskPermission(session.codingAgentId || session.agent || (session.source === "builtin_agent" ? "ekko-agent" : "hermes"));
+});
+const savingActivePermission = computed(() => !!activePermissionSession.value && permissionSaves.value.has(activePermissionSession.value.id));
+
+async function changeActivePermissionMode(mode: AgentPermissionMode) {
+  const session = activePermissionSession.value;
+  if (!session || savingActivePermission.value || (session.permissionMode || "full_access") === mode) return;
+  permissionSaves.value.add(session.id);
+  try {
+    await chatStore.setSessionPermissionMode(session, mode);
+  } catch {
+    message.error(t("common.saveFailed"));
+  } finally {
+    permissionSaves.value.delete(session.id);
+  }
 }
 
 function effectiveNewChatMode(
@@ -3182,6 +3209,12 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
             />
             <ChatInput
               ref="chatInputRef"
+              :show-permission-action="!!activePermissionSession"
+              :permission-mode="activePermissionSession?.permissionMode"
+              :ask-permission-disabled="!activeSupportsAskPermission"
+              :permission-disabled="savingActivePermission"
+              :send-disabled="savingActivePermission"
+              @update:permission-mode="changeActivePermissionMode"
               :model-label="activeSessionModelLabel"
               :model-disabled="activeSessionUsesGlobalCodingAgentConfig"
               :native-reasoning-efforts="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeReasoningEfforts : undefined"

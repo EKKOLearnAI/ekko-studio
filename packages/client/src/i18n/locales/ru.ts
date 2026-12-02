@@ -1079,6 +1079,7 @@ export default {
 
   chat: {
     permissionMode: "Режим разрешений",
+    permissionModeNextTurn: "Действует со следующего сообщения",
     permissionModeFullAccess: "Полный доступ",
     permissionModeFullAccessHint: "Автоматически разрешать все вызовы инструментов без подтверждения",
     permissionModeAsk: "Запрашивать",

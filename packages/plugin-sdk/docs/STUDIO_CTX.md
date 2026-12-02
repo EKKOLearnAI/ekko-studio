@@ -17,6 +17,7 @@
 paths.dataDir 保存稳定插件私有文件；Agent paths.runtimeDir/workspaceDir 分别为原生会话运行目录和实际工作区。
 权限不因 global/scoped 模式扩大；global 使用插件原生配置，scoped 使用宿主注入的短期模型代理，不暴露上游 key。
 同一 Agent 会话实例串行运行，按 Agent、账号、Profile、会话和模式隔离。
+用户在单聊切换审批模式后，当前轮继续使用启动时的权限。下一轮启动时，宿主按新权限重建原生实例，沿用同一 Studio 会话，并为支持恢复的插件传入已有 checkpoint。
 
 RPC、事件及动作回调中创建的定时器或 HTTP 服务会继承该调用的异步上下文，闭包里的 ctx.host/state/signal
 也绑定该调用；回调结束后继续读取会被取消。ctx.lifecycle 负责资源清理，不会延长调用或切换身份。

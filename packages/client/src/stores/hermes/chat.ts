@@ -9,7 +9,8 @@ import { mergeTaskPlanMessages, type TaskPlanSnapshot } from '@/utils/task-plan'
 import { applyPersonTimelinePage, applyPersonFlowUpdate, preservePersonTimelineWindow } from '@/utils/person-timeline'
 import type { PendingInboxEvent } from '@/api/studio/pending-inbox'
 import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessionHandlers, unregisterSessionHandlers, getChatRunSocket, respondToolApproval, onPeerUserMessage, onPersonUpdated, onSessionCommand, onSessionTitleUpdated, onSessionWorkspaceUpdated, onSessionSettingsUpdated, onRunUsageUpdated, respondClarify, type ChatRunTransport, type RunEvent, type ResumeSessionPayload, type StartRunRequest, type ContentBlock as ContentBlockImport } from '@/api/studio/chat'
-import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPermissionMode as persistSessionPermissionMode, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import type { AgentPermissionMode } from '@/api/studio/agents'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { inferCodingAgentApiMode, normalizeCodingAgentApiMode, type ChatCodingAgentId } from '@/api/coding-agents'
@@ -1964,6 +1965,7 @@ function createChatState(scopedSessionId?: string) {
           existing.provider = fresh.provider
           existing.apiMode = fresh.apiMode || existing.apiMode
           existing.reasoningEffort = fresh.reasoningEffort
+          existing.permissionMode = fresh.permissionMode
           if (!pushEnabledWriteTargets.has(existing.id)) existing.pushEnabled = fresh.pushEnabled
           existing.messageCount = fresh.messageCount
           applySessionTokenUsage(existing, fresh)
@@ -2075,6 +2077,9 @@ function createChatState(scopedSessionId?: string) {
       if (detail.session.title) target.title = detail.session.title
       target.workspace = detail.session.workspace || target.workspace || null
       target.botType = detail.session.bot_type || target.botType
+      if (detail.session.permission_mode === 'ask' || detail.session.permission_mode === 'full_access') {
+        target.permissionMode = detail.session.permission_mode
+      }
       target.isPinned = Boolean(detail.session.is_pinned)
       target.categoryId = detail.session.category_id ?? null
       if (!pushEnabledWriteTargets.has(sid)) target.pushEnabled = Boolean(detail.session.push_enabled)
@@ -3802,6 +3807,7 @@ function createChatState(scopedSessionId?: string) {
       const matchesReasoningWrite = !pendingReasoning || pendingReasoning.effort === (evt.reasoning_effort || undefined)
       if (typeof evt.model === 'string' && (!pendingReasoning?.model || matchesReasoningWrite)) target.model = evt.model
       if (typeof evt.provider === 'string') target.provider = evt.provider
+      if (evt.permission_mode === 'ask' || evt.permission_mode === 'full_access') target.permissionMode = evt.permission_mode
       if (typeof evt.api_mode === 'string') target.apiMode = evt.api_mode as ProviderApiMode || undefined
       if (typeof evt.reasoning_effort === 'string') {
         const incomingEffort = evt.reasoning_effort || undefined
@@ -3820,14 +3826,10 @@ function createChatState(scopedSessionId?: string) {
   }
 
   function applyResumedSessionSettings(data: ResumeSessionPayload) {
-    if (data.permission_mode === 'ask' || data.permission_mode === 'full_access') {
-      const target = sessions.value.find(item => item.id === data.session_id)
-      if (target) target.permissionMode = data.permission_mode
-      if (activeSession.value?.id === data.session_id) activeSession.value.permissionMode = data.permission_mode
-    }
     applySessionSettingsUpdate({
       event: 'session.settings.updated',
       session_id: data.session_id,
+      permission_mode: data.permission_mode || undefined,
       ...(typeof data.model === 'string' ? { model: data.model } : {}),
       ...(typeof data.provider === 'string' ? { provider: data.provider } : {}),
       ...(typeof data.api_mode === 'string' ? { api_mode: data.api_mode || undefined } : {}),
@@ -5866,6 +5868,12 @@ function createChatState(scopedSessionId?: string) {
     return write
   }
 
+  async function setSessionPermissionMode(session: Session, mode: AgentPermissionMode) {
+    const draft = session.isLocalOnly && !session.messages.length && !session.messageCount
+    const confirmed = draft ? mode : (await persistSessionPermissionMode(session.id, mode)).permission_mode
+    applySessionSettingsUpdate({ event: 'session.settings.updated', session_id: session.id, permission_mode: confirmed })
+  }
+
   async function setSessionPushEnabled(sessionId: string, enabled: boolean): Promise<boolean> {
     const target = sessions.value.find(s => s.id === sessionId)
     const activeTarget = activeSession.value?.id === sessionId ? activeSession.value : null
@@ -5992,6 +6000,7 @@ function createChatState(scopedSessionId?: string) {
     playMessageSpeech,
     loadWorkspaceRunChangeFile,
     setSessionReasoningEffort,
+    setSessionPermissionMode,
     setSessionPushEnabled,
     setRuntimeMode,
   }

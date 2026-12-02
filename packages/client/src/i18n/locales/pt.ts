@@ -1151,6 +1151,7 @@ export default {
   // Chat
   chat: {
     permissionMode: "Modo de permissão",
+    permissionModeNextTurn: "Aplica-se a partir da próxima mensagem",
     permissionModeFullAccess: "Acesso total",
     permissionModeFullAccessHint: "Aprovar automaticamente todas as chamadas de ferramentas sem perguntar",
     permissionModeAsk: "Perguntar",

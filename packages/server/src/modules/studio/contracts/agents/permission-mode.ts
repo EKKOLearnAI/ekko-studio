@@ -1,11 +1,11 @@
 import type { AgentPermissionMode } from '../plugins'
+import { isDirectChatPermissionSurface } from '../../../../../../shared/agent-permission'
 
 export type { AgentPermissionMode }
+export { isDirectChatPermissionSurface }
 
 export const AGENT_PERMISSION_MODES: readonly AgentPermissionMode[] = ['full_access', 'ask'] as const
 export const DEFAULT_AGENT_PERMISSION_MODE: AgentPermissionMode = 'full_access'
-
-const DIRECT_CHAT_ONLY_SOURCES = new Set(['', 'api_server', 'cli', 'builtin_agent', 'coding_agent', 'chat'])
 
 const ASK_CAPABLE_BUILTIN_AGENTS = new Set([
   'ekko-agent',
@@ -46,11 +46,6 @@ export function builtinAgentPermissionModes(agentId: string): AgentPermissionMod
     : ['full_access']
 }
 
-export function isDirectChatPermissionSurface(source?: string | null): boolean {
-  const normalized = String(source || '').trim().toLowerCase()
-  return DIRECT_CHAT_ONLY_SOURCES.has(normalized)
-}
-
 export function resolveEffectiveAgentPermissionMode(input: {
   requested?: unknown
   stored?: unknown
@@ -61,11 +56,8 @@ export function resolveEffectiveAgentPermissionMode(input: {
   if (input.isBot || !isDirectChatPermissionSurface(input.source)) {
     return DEFAULT_AGENT_PERMISSION_MODE
   }
-  const desired = isAgentPermissionMode(input.requested)
-    ? input.requested
-    : isAgentPermissionMode(input.stored)
-      ? input.stored
-      : DEFAULT_AGENT_PERMISSION_MODE
+  // A queued message or an older client may still carry the previous setting.
+  const desired = normalizeAgentPermissionMode(input.stored, normalizeAgentPermissionMode(input.requested))
   if (input.supportedModes && input.supportedModes.length > 0 && !input.supportedModes.includes(desired)) {
     return input.supportedModes.includes(DEFAULT_AGENT_PERMISSION_MODE)
       ? DEFAULT_AGENT_PERMISSION_MODE

@@ -1172,6 +1172,7 @@ export default {
   // Chat
   chat: {
     permissionMode: "Permission Mode",
+    permissionModeNextTurn: "Applies from the next turn",
     permissionModeFullAccess: "Full Access",
     permissionModeFullAccessHint: "Automatically approve all tool calls without prompting",
     permissionModeAsk: "Ask",

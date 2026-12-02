@@ -165,6 +165,7 @@ class RunRecord:
     deltas: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
     worker_thread: threading.Thread | None = field(default=None, repr=False)
+    permission_mode: str | None = None
 
 
 @dataclass
@@ -1864,6 +1865,7 @@ class AgentPool:
         reasoning_effort: str | None = None,
         background_delegation_enabled: bool | None = None,
         gateway_runtime: dict[str, Any] | None = None,
+        permission_mode: str | None = None,
     ) -> RunRecord:
         session = self.get_or_create(
             session_id,
@@ -1889,7 +1891,7 @@ class AgentPool:
             if session.config.pop("mcp_restore_history", False) and conversation_history is None:
                 conversation_history = copy.deepcopy(session.history)
             run_id = uuid.uuid4().hex
-            record = RunRecord(run_id=run_id, session_id=session_id)
+            record = RunRecord(run_id=run_id, session_id=session_id, permission_mode=permission_mode)
             with self._lock:
                 self._runs[run_id] = record
                 session.title_generation = run_id
@@ -3114,6 +3116,7 @@ class AgentPool:
             "session_id": record.session_id,
             "status": status,
             "delta": "".join(deltas[cursor:]),
+            "permission_mode": record.permission_mode,
             "cursor": next_cursor,
             "output": "".join(deltas),
             "done": status != "running",

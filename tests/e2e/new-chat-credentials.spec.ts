@@ -64,3 +64,36 @@ test('can start an Ekko chat while Agent inventory is pending or fails', async (
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as any).credentialFixture.created[0]?.agent)).toBe('ekko-agent')
 })
+
+test('an existing chat shows its saved permission and keeps the switch available across reloads', async ({ page }) => {
+  await mountChat(page)
+  let mode = 'full_access'
+  let rejectSave = false
+  await page.route(/\/api\/studio\/sessions(?:\?|$)/, route => {
+    const global = new URL(route.request().url()).searchParams.get('source') === 'global_agent'
+    return route.fulfill({ json: { sessions: global ? [] : [{ id: 'shield', source: 'coding_agent', agent: 'pi',
+      profile: 'default', title: 'Current chat', started_at: 1, model: 'model-a', message_count: 2, permission_mode: mode }] } })
+  })
+  await page.route('**/api/studio/sessions/shield/permission-mode', route => {
+    if (rejectSave) return route.fulfill({ status: 403, json: { error: 'Forbidden' } })
+    mode = route.request().postDataJSON().permission_mode
+    return route.fulfill({ json: { ok: true, permission_mode: mode } })
+  })
+  await page.goto('/__chat_credentials__?session=shield')
+  const shield = page.getByRole('button', { name: /^Permission Mode:/ })
+  await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+  await shield.click()
+  await page.getByRole('radio', { name: /^Ask\b/ }).click()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  await page.reload()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  rejectSave = true
+  await shield.click()
+  await page.getByRole('radio', { name: /^Full Access/ }).click()
+  await expect(page.getByText('Save failed', { exact: true })).toBeVisible()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  rejectSave = false
+  await shield.click()
+  await page.getByRole('radio', { name: /^Full Access/ }).click()
+  await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+})

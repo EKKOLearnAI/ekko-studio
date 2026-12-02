@@ -2,6 +2,8 @@ import { personDisplayMessages, personDisplayPage, personDisplayMetadata, PERSON
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
 import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../contracts/person-session'
 import { isNativeCodingAgent } from '../contracts/agents/native-coding-agents'
+import { builtinAgentPermissionModes, isAgentPermissionMode, isDirectChatPermissionSurface } from '../contracts/agents/permission-mode'
+import { agentDescriptor, isPluginAgentId } from '../services/agents/registry'
 import { withRunUsage } from '../public/usage'
 import { withPersonTaskReturns } from '../services/person/service'
 import { businessEvents } from '../services/webhooks/business-events'
@@ -1682,6 +1684,37 @@ export async function setPushEnabled(ctx: any) {
   ctx.body = { ok: true, push_enabled: rawEnabled }
 }
 
+export function setPermissionMode(ctx: any) {
+  if (!ctx.state?.interactiveLogin) {
+    ctx.status = 403
+    ctx.body = { error: 'Sign in to Studio to change the session permission mode' }
+    return
+  }
+  const session = localGetSession(ctx.params.id)
+  if (!session) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, session)) return
+  if (!isDirectChatPermissionSurface(session.source) || session.bot_type || isPrivatePersonSession(session.id)) {
+    ctx.status = 400
+    ctx.body = { error: 'Permission mode can only be changed for direct chats' }
+    return
+  }
+  const mode = ctx.request.body?.permission_mode
+  const agent = session.agent || (session.source === 'builtin_agent' ? 'ekko-agent' : 'hermes')
+  const supported = isPluginAgentId(agent) ? agentDescriptor(agent)?.permissionModes : builtinAgentPermissionModes(agent)
+  if (!isAgentPermissionMode(mode) || !supported?.includes(mode)) {
+    ctx.status = 400
+    ctx.body = { error: 'Unsupported permission mode for this Agent' }
+    return
+  }
+  localUpdateSession(session.id, { permission_mode: mode })
+  getChatRunServer()?.emitSessionSettingsUpdated(session.id, { permission_mode: mode })
+  ctx.body = { ok: true, permission_mode: mode }
+}
+
 export async function setWorkspace(ctx: any) {
   const { workspace } = ctx.request.body as { workspace?: string }
   if (workspace !== undefined && workspace !== null && typeof workspace !== 'string') {
@@ -2300,6 +2333,7 @@ export async function getConversationMessagesPaginated(ctx: any) {
       model: session.model,
       agent: (session as any).agent,
       agent_mode: (session as any).agent_mode,
+      permission_mode: (session as any).permission_mode || '',
       coding_agent_id: (session as any).coding_agent_id,
       bot_type: (session as any).bot_type,
       workspace: (session as any).workspace || null,

@@ -1165,6 +1165,7 @@ export default {
   // Chat
   chat: {
     permissionMode: "وضع الأذونات",
+    permissionModeNextTurn: "يسري بدءًا من الرسالة التالية",
     permissionModeFullAccess: "وصول كامل",
     permissionModeFullAccessHint: "الموافقة تلقائيًا على جميع استدعاءات الأدوات دون مطالبة",
     permissionModeAsk: "طلب الموافقة",

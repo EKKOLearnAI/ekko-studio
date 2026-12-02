@@ -3975,6 +3975,7 @@ async function startCodingAgentRunInternal(
   const agentNativeSessionId = resolvedInput.agentNativeSessionId || existingNativeSessionId || (id === 'claude-code' || id === 'pi' || id === 'grok' ? randomUUID() : '')
   const launch = await prepareCodingAgentLaunch(id, {
     ...resolvedInput,
+    permissionMode: resolvedInput.permissionMode ?? (existingSession?.permission_mode === 'ask' ? 'ask' : 'full_access'),
     mode: requestedMode,
     sessionId,
     agentSessionId,
@@ -4040,7 +4041,7 @@ async function startCodingAgentRunInternal(
     source: sessionSource,
     agent: persistedAgentId(launch.agentId),
     agent_mode: launch.mode,
-    permission_mode: launch.permissionMode || 'full_access',
+    ...(!getSession(sessionId)?.permission_mode ? { permission_mode: launch.permissionMode || 'full_access' } : {}),
     ...(agentPreset ? { agent_preset: agentPreset } : {}),
     agent_session_id: agentSessionId,
     agent_native_session_id: agentNativeSessionId,
