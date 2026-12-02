@@ -65,28 +65,43 @@ test('can start an Ekko chat while Agent inventory is pending or fails', async (
   await expect.poll(() => page.evaluate(() => (window as any).credentialFixture.created[0]?.agent)).toBe('ekko-agent')
 })
 
-test('an existing chat shows its saved permission and keeps the switch available across reloads', async ({ page }) => {
+type PermissionSaveError = { status: number; json: Record<string, string> }
+async function mountPermissionChat(page: Page, checkSave: (route: Route) => PermissionSaveError | void) {
   await mountChat(page)
   let mode = 'full_access'
-  let rejectSave = false
   await page.route(/\/api\/studio\/sessions(?:\?|$)/, route => {
     const global = new URL(route.request().url()).searchParams.get('source') === 'global_agent'
     return route.fulfill({ json: { sessions: global ? [] : [{ id: 'shield', source: 'coding_agent', agent: 'pi',
       profile: 'default', title: 'Current chat', started_at: 1, model: 'model-a', message_count: 2, permission_mode: mode }] } })
   })
   await page.route('**/api/studio/sessions/shield/permission-mode', route => {
-    if (rejectSave) return route.fulfill({ status: 403, json: { error: 'Forbidden' } })
+    const error = checkSave(route)
+    if (error) return route.fulfill(error)
+    expect(route.request().postDataJSON().profile).toBe('default')
     mode = route.request().postDataJSON().permission_mode
     return route.fulfill({ json: { ok: true, permission_mode: mode } })
   })
   await page.goto('/__chat_credentials__?session=shield')
-  const shield = page.getByRole('button', { name: /^Permission Mode:/ })
+  return page.getByRole('button', { name: /^Permission Mode:/ })
+}
+
+test('an existing chat shows its saved permission and keeps the switch available across reloads', async ({ page }) => {
+  let rejectSave = false
+  const shield = await mountPermissionChat(page, () => {
+    if (rejectSave) return { status: 503, json: { error: 'Save unavailable' } }
+  })
   await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+  await expect(shield).toHaveText('Full Access')
   await shield.click()
   await page.getByRole('radio', { name: /^Ask\b/ }).click()
   await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
   await page.reload()
   await expect(shield).toHaveAccessibleName('Permission Mode: Ask')
+  await expect(shield).toHaveText('Ask')
+  await expect(page.locator('.chat-header')).not.toContainText('Ask')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(shield).toHaveText('')
+  await expect(shield.locator('svg')).toBeVisible()
   rejectSave = true
   await shield.click()
   await page.getByRole('radio', { name: /^Full Access/ }).click()
@@ -96,4 +111,40 @@ test('an existing chat shows its saved permission and keeps the switch available
   await shield.click()
   await page.getByRole('radio', { name: /^Full Access/ }).click()
   await expect(shield).toHaveAccessibleName('Permission Mode: Full Access')
+})
+
+test('an older login can confirm its password and finish the selected permission change in the same chat', async ({ page }) => {
+  const renewed = 'renewed-session-token'
+  let saved = 0
+  const shield = await mountPermissionChat(page, route => {
+    if (route.request().headers().authorization !== `Bearer ${renewed}`) {
+      return { status: 428, json: { code: 'SESSION_PERMISSION_REAUTH_REQUIRED' } }
+    }
+    saved += 1
+  })
+  await page.route('**/api/auth/login', route => route.request().postDataJSON().password === 'correct'
+    ? route.fulfill({ json: { userId: 1, token: renewed } })
+    : route.fulfill({ status: 401, json: { error: 'Invalid username or password' } }))
+  const draft = page.locator('.input-textarea')
+  await draft.fill('My unsent message')
+  const ask = async () => {
+    await shield.click()
+    await page.getByRole('radio', { name: /^Ask\b/ }).click()
+  }
+  await ask()
+  const prompt = page.getByRole('dialog', { name: 'Permission Mode' })
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(shield).toHaveText('Full Access')
+  await ask()
+  const password = prompt.getByLabel('Current Password')
+  await password.fill('wrong')
+  await password.press('Enter')
+  await expect(prompt.getByText('Invalid username or password')).toBeVisible()
+  expect(saved).toBe(0)
+  await password.fill('correct')
+  await prompt.getByRole('button', { name: 'Confirm' }).click()
+  await expect(prompt).toHaveCount(0)
+  await expect(shield).toHaveText('Ask')
+  await expect(draft).toHaveValue('My unsent message')
+  expect(saved).toBe(1)
 })

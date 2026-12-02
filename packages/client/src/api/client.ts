@@ -141,6 +141,7 @@ function shouldAttachProfileHeader(path: string, options: RequestInit): boolean 
   try {
     const url = new URL(path, 'http://hermes.local')
     if (url.searchParams.has('profile')) return false
+    if (url.pathname === '/api/auth/me') return false
     if (url.pathname.startsWith('/api/hermes/profiles')) return false
     if (url.pathname.startsWith('/api/studio/person')) return false
     if (url.pathname.startsWith('/api/studio/jev/')) return false

@@ -5870,7 +5870,7 @@ function createChatState(scopedSessionId?: string) {
 
   async function setSessionPermissionMode(session: Session, mode: AgentPermissionMode) {
     const draft = session.isLocalOnly && !session.messages.length && !session.messageCount
-    const confirmed = draft ? mode : (await persistSessionPermissionMode(session.id, mode)).permission_mode
+    const confirmed = draft ? mode : (await persistSessionPermissionMode(session.id, mode, session.profile || 'default')).permission_mode
     applySessionSettingsUpdate({ event: 'session.settings.updated', session_id: session.id, permission_mode: confirmed })
   }
 

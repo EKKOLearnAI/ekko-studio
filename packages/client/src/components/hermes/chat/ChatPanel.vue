@@ -57,6 +57,7 @@ import FolderPicker from "./FolderPicker.vue";
 import StarIcon from "@/components/common/StarIcon.vue";
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue';
 import ChatInput from "./ChatInput.vue";
+import PermissionModeSignIn from "./PermissionModeSignIn.vue";
 import NewChatAgentCards from "./NewChatAgentCards.vue";
 import NewChatPage from "./NewChatPage.vue";
 import { prepareAgentDeployment, type AgentDeploymentController } from "./agentDeployment.mjs";
@@ -1122,6 +1123,8 @@ const activeSupportsAskPermission = computed(() => {
   return !!session && agentSupportsAskPermission(session.codingAgentId || session.agent || (session.source === "builtin_agent" ? "ekko-agent" : "hermes"));
 });
 const savingActivePermission = computed(() => !!activePermissionSession.value && permissionSaves.value.has(activePermissionSession.value.id));
+const permissionSignIn = ref<{ sessionId: string; mode: AgentPermissionMode } | null>(null);
+watch(() => activePermissionSession.value?.id, () => { permissionSignIn.value = null; });
 
 async function changeActivePermissionMode(mode: AgentPermissionMode) {
   const session = activePermissionSession.value;
@@ -1129,11 +1132,25 @@ async function changeActivePermissionMode(mode: AgentPermissionMode) {
   permissionSaves.value.add(session.id);
   try {
     await chatStore.setSessionPermissionMode(session, mode);
-  } catch {
-    message.error(t("common.saveFailed"));
+  } catch (error) {
+    const failure = error as { status?: number; code?: string };
+    if (failure.code === "SESSION_PERMISSION_REAUTH_REQUIRED") {
+      if (activePermissionSession.value?.id === session.id) permissionSignIn.value = { sessionId: session.id, mode };
+    } else if (failure.status !== 403) {
+      message.error(t("common.saveFailed"));
+    }
   } finally {
     permissionSaves.value.delete(session.id);
   }
+}
+
+async function finishPermissionSignIn() {
+  const pending = permissionSignIn.value;
+  permissionSignIn.value = null;
+  if (!pending || activePermissionSession.value?.id !== pending.sessionId) return;
+  await changeActivePermissionMode(pending.mode);
+  // Signing in replaces the socket. Rejoin this conversation, including any active turn.
+  if (activePermissionSession.value?.id === pending.sessionId) void chatStore.switchSession(pending.sessionId);
 }
 
 function effectiveNewChatMode(
@@ -3020,11 +3037,6 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
             @toggle="showSessions = !showSessions"
           />
           <span class="header-session-title" dir="auto">{{ headerTitle }}</span>
-          <span
-            v-if="!showNewChatPage && chatStore.runtimeMode !== 'global_agent' && chatStore.activeSession?.permissionMode === 'ask'"
-            class="source-badge"
-            :title="t('chat.permissionModeAskHint')"
-          >{{ t('chat.permissionModeAsk') }}</span>
         </div>
         <div class="header-actions">
           <NTooltip v-if="chatStore.runtimeMode === 'default'" trigger="hover">
@@ -3292,6 +3304,8 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
       />
       </template>
     </div>
+    <PermissionModeSignIn v-if="permissionSignIn" :mode="permissionSignIn.mode"
+      @cancel="permissionSignIn = null" @confirmed="finishPermissionSignIn" />
     <Teleport to="body">
       <RealtimeVoiceStage
         v-if="showRealtimeVoice"
@@ -3711,17 +3725,6 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.source-badge {
-  font-size: calc(var(--font-size-base, 14px) * 10 / 14);
-  color: $text-muted;
-  background: rgba($text-muted, 0.12);
-  padding: calc(1px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 8px);
-  flex-shrink: 0;
-  white-space: nowrap;
-  line-height: var(--line-height, calc(var(--font-size-base, 14px) * 16 / 14));
 }
 
 .header-actions {

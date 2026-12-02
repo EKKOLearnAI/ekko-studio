@@ -604,10 +604,10 @@ export async function setSessionPushEnabled(id: string, pushEnabled: boolean): P
   }
 }
 
-export function setSessionPermissionMode(id: string, mode: AgentPermissionMode) {
+export function setSessionPermissionMode(id: string, mode: AgentPermissionMode, profile: string) {
   return request<{ permission_mode: AgentPermissionMode }>(`/api/studio/sessions/${encodeURIComponent(id)}/permission-mode`, {
     method: 'POST',
-    body: JSON.stringify({ permission_mode: mode }),
+    body: JSON.stringify({ permission_mode: mode, profile }),
   })
 }
 

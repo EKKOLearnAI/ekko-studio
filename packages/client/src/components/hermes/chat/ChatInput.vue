@@ -1385,7 +1385,7 @@ function openAttachmentPreview(attachment: Attachment) {
                   <NButton
                     quaternary
                     size="small"
-                    circle
+                    :circle="isMobileViewport"
                     class="permission-mode-button"
                     :class="{ 'permission-mode-button--ask': permissionMode === 'ask' }"
                     :disabled="permissionDisabled || submitting"
@@ -1401,6 +1401,7 @@ function openAttachmentPreview(attachment: Attachment) {
                         <path v-else d="M12 8.2v3.6M12 15.2h.01"/>
                       </svg>
                     </template>
+                    <template v-if="!isMobileViewport" #default>{{ permissionModeLabel }}</template>
                   </NButton>
                 </template>
                 {{ t('chat.permissionMode') }}: {{ permissionModeLabel }}

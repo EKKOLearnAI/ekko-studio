@@ -19,8 +19,9 @@ export interface LoginResponse {
   theme: UserThemeSettings
 }
 
-export async function loginWithPassword(username: string, password: string): Promise<LoginResponse> {
-  const res = await fetch(deploymentUrl('/api/auth/login'), {
+export async function loginWithPassword(username: string, password: string, baseUrl?: string): Promise<LoginResponse> {
+  const url = baseUrl === undefined ? deploymentUrl('/api/auth/login') : `${baseUrl}/api/auth/login`
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),

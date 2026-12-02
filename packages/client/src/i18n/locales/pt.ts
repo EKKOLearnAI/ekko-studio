@@ -1152,6 +1152,7 @@ export default {
   chat: {
     permissionMode: "Modo de permissão",
     permissionModeNextTurn: "Aplica-se a partir da próxima mensagem",
+    permissionModeConfirmPassword: "Digite sua senha do Studio para mudar para “{mode}”.",
     permissionModeFullAccess: "Acesso total",
     permissionModeFullAccessHint: "Aprovar automaticamente todas as chamadas de ferramentas sem perguntar",
     permissionModeAsk: "Perguntar",

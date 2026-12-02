@@ -1080,6 +1080,7 @@ export default {
   chat: {
     permissionMode: "Режим разрешений",
     permissionModeNextTurn: "Действует со следующего сообщения",
+    permissionModeConfirmPassword: "Введите пароль Studio, чтобы переключиться в режим «{mode}».",
     permissionModeFullAccess: "Полный доступ",
     permissionModeFullAccessHint: "Автоматически разрешать все вызовы инструментов без подтверждения",
     permissionModeAsk: "Запрашивать",

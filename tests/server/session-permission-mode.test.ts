@@ -14,8 +14,8 @@ vi.mock('../../packages/server/src/modules/studio/public/users', () => ({
 }))
 const emitSessionSettingsUpdated = vi.fn()
 
-function change(id: string, permission_mode: string, interactiveLogin = true) {
-  const ctx = { method: 'POST', state: { interactiveLogin, user: { id: 1, role: 'user' } }, params: { id },
+function change(id: string, permission_mode: string, interactiveLogin = true, legacyAccessToken = false) {
+  const ctx = { method: 'POST', state: { interactiveLogin, legacyAccessToken, user: { id: 1, role: 'admin' } }, params: { id },
     request: { body: { permission_mode } }, status: 200, body: {} }
   setPermissionMode(ctx)
   return ctx
@@ -43,6 +43,9 @@ it('saves both modes on the same legacy direct chat and notifies its subscribers
 it('preserves the saved policy for invalid modes, unattended credentials and ineligible sessions', () => {
   createSession({ id: 'protected', source: 'coding_agent', agent: 'pi', permission_mode: 'ask' })
   expect(change('protected', 'full_access', false).status).toBe(403)
+  expect(change('protected', 'full_access', false, true)).toMatchObject({
+    status: 428, body: { code: 'SESSION_PERMISSION_REAUTH_REQUIRED' },
+  })
   expect(change('protected', 'invalid').status).toBe(400)
   expect(getSession('protected')?.permission_mode).toBe('ask')
   for (const data of [{ source: 'group_chat' }, { source: 'workflow' }, { source: 'global_agent' },
@@ -53,5 +56,6 @@ it('preserves the saved policy for invalid modes, unattended credentials and ine
   }
   createSession({ id: 'private-profile', profile: 'other', source: 'cli' })
   expect(change('private-profile', 'ask').status).toBe(403)
+  expect(change('private-profile', 'ask', false, true).status).toBe(403)
   expect(change('missing', 'ask').status).toBe(404)
 })
