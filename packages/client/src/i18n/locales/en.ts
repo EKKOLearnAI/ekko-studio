@@ -4005,6 +4005,12 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_34_1: "Agent tool calls default to Full Access, so Studio approves them automatically. In direct chats that support interactive approval, choose Ask from the shield menu in the composer. The setting is saved per conversation and applies from the next turn. (#3939)",
+    new_0_8_34_2: "The Studio Plugin SDK lets plugin agents declare and read permission modes so they can use the same conversation approval setting. (#3939)",
+    new_0_8_34_3: "Fixed invalid tool arguments interrupting resumed conversations or context compression. Studio skips the invalid call and its result while preserving other messages and valid calls. For native Chat Completions requests, the model gateway identifies the field with invalid arguments. (#3938)",
+    new_0_8_34_4: "Image-to-video generation supports MiniMax H3. Select the model to generate 2K video using an image as the first frame. (#3934)",
+    new_0_8_34_5: "Fixed delayed automatic titles failing to sync for Hermes conversations. Generated titles update the corresponding conversation and preserve manual titles. (#3935)",
+    new_0_8_34_6: "History search now includes archived conversations. Search by title, preview, message text, or tool name. Opening a result keeps the conversation archived. (#3936)",
     new_0_8_33_1: "Agent Manager now uses a compact list grouped into installed, plugin, and uninstalled agents. Filter by installation status or search by name. (#3927)",
     new_0_8_33_2: "Check sign-in status for supported built-in coding agents and sign in with device authorization or the embedded terminal. Agents with usage data can show subscription limits, reset times, or balances. (#3928)",
     new_0_8_33_3: "Plugin agents can use the Studio Plugin SDK to provide account status, usage, and sign-in in the same Agent Manager dialogs. (#3928)",

@@ -3588,6 +3588,12 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_34_1: "Las llamadas a herramientas de los agentes usan Acceso completo de forma predeterminada y Studio las aprueba automáticamente. En los chats directos con aprobación interactiva, puedes elegir Preguntar en el menú del escudo del cuadro de mensaje. El ajuste se guarda por conversación y se aplica a partir del siguiente turno. (#3939)",
+    new_0_8_34_2: "El SDK de complementos de Studio permite a los agentes de complementos declarar y consultar los modos de permiso para usar el mismo ajuste de aprobación de la conversación. (#3939)",
+    new_0_8_34_3: "Se corrigió un fallo por el que los argumentos de herramientas no válidos podían interrumpir una conversación reanudada o la compresión del contexto. Studio omite la llamada no válida y su resultado y conserva los demás mensajes y llamadas válidas. En las solicitudes nativas de Chat Completions, la pasarela de modelos indica el campo con argumentos no válidos. (#3938)",
+    new_0_8_34_4: "La generación de vídeo a partir de imágenes admite MiniMax H3. Elige este modelo para generar vídeo en 2K usando una imagen como primer fotograma. (#3934)",
+    new_0_8_34_5: "Se corrigió la sincronización de títulos automáticos que llegan con retraso en conversaciones de Hermes. Los títulos generados actualizan la conversación correspondiente y conservan los títulos manuales. (#3935)",
+    new_0_8_34_6: "La búsqueda en el historial incluye las conversaciones archivadas. Puedes buscar por título, vista previa, texto del mensaje o nombre de herramienta. Abrir un resultado mantiene la conversación archivada. (#3936)",
     new_0_8_33_1: "El gestor de agentes muestra una lista compacta con agentes instalados, agentes de complementos y agentes sin instalar. Puedes filtrar por estado de instalación o buscar por nombre. (#3927)",
     new_0_8_33_2: "Consulta el estado de inicio de sesión de los agentes de programación integrados compatibles e inicia sesión mediante autorización de dispositivo o desde el terminal integrado. Según el agente, también se muestran los límites de suscripción, la fecha de restablecimiento o el saldo. (#3928)",
     new_0_8_33_3: "Los agentes de complementos pueden usar el SDK de complementos de Studio para mostrar el estado de la cuenta, el uso y el inicio de sesión en los mismos diálogos del gestor. (#3928)",

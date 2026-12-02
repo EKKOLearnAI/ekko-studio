@@ -3588,6 +3588,12 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_34_1: "Les appels d’outils des agents utilisent par défaut l’accès complet et Studio les approuve automatiquement. Dans les conversations directes compatibles avec l’approbation interactive, choisissez le mode de confirmation dans le menu du bouclier de la zone de saisie. Le réglage est enregistré par conversation et s’applique dès le tour suivant. (#3939)",
+    new_0_8_34_2: "Le SDK de plugins Studio permet aux agents de plugins de déclarer et de lire les modes d’autorisation pour utiliser le même réglage d’approbation de la conversation. (#3939)",
+    new_0_8_34_3: "Correction d’une interruption des conversations reprises ou de la compression du contexte à cause d’arguments d’outil invalides. Studio ignore l’appel invalide et son résultat et conserve les autres messages et appels valides. Pour les requêtes Chat Completions natives, la passerelle de modèles indique le champ contenant des arguments invalides. (#3938)",
+    new_0_8_34_4: "La génération de vidéos à partir d’images prend en charge MiniMax H3. Sélectionnez ce modèle pour générer une vidéo 2K à partir d’une image utilisée comme première image. (#3934)",
+    new_0_8_34_5: "Correction de la synchronisation des titres automatiques générés avec retard pour les conversations Hermes. Le titre généré met à jour la conversation correspondante et préserve les titres saisis manuellement. (#3935)",
+    new_0_8_34_6: "La recherche dans l’historique inclut les conversations archivées. Recherchez par titre, aperçu, texte du message ou nom d’outil. Ouvrir un résultat laisse la conversation archivée. (#3936)",
     new_0_8_33_1: "Le gestionnaire d’agents affiche une liste compacte regroupant les agents installés, les agents de plugins et les agents non installés. Vous pouvez filtrer par état d’installation ou rechercher par nom. (#3927)",
     new_0_8_33_2: "Le gestionnaire affiche l’état de connexion des agents de programmation intégrés compatibles. Vous pouvez vous connecter par autorisation d’appareil ou dans le terminal intégré. Selon l’agent, les limites d’abonnement, l’heure de réinitialisation ou le solde sont aussi visibles. (#3928)",
     new_0_8_33_3: "Les agents de plugins peuvent utiliser le SDK de plugins Studio pour afficher l’état du compte, l’utilisation et la connexion dans les mêmes fenêtres du gestionnaire. (#3928)",
