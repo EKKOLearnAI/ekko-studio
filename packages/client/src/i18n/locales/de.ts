@@ -3595,6 +3595,10 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_36_1: "In neuen und bestehenden BOT-Chats können Sie neben der Schaltfläche für Anhänge einen Agenten für die Ausführung auswählen. Er übernimmt neue Aufgaben und ist bei aktivierter Aufgabenprüfung als Prüfer voreingestellt. Sie können jederzeit zur intelligenten Auswahl zurückkehren. (#3955)",
+    new_0_8_36_2: "Im Einzelchat mit einem Coding Agent im globalen Modus können Sie das Modell wechseln, zum Standardmodell des Agenten zurückkehren oder den unterstützten Denkaufwand anpassen. Die nächste Nachricht nutzt die neue Einstellung im selben Chat. Plugin-Agenten können diese Funktion deaktivieren. (#3958)",
+    new_0_8_36_3: "Beim Fortsetzen eines Chats übernimmt ZCode Modell und Denkaufwand für die aktuelle Sitzung. DSH erkennt kurze Modellnamen aus älteren Chats. Grok übernimmt die neue Auswahl in der nächsten Runde. (#3958)",
+    new_0_8_36_4: "Die englische und die chinesische Projektseite zeigen neue Desktop- und Mobilansichten, verlinken die Downloads für iOS und Android und erklären die Kopplung per QR-Code über LAN oder Cloud. (#3956)",
     new_0_8_35_1: "Die Cursor-Integration erkennt die bisherige Cursor CLI und Grok Build 2.x. Die verfügbaren Modelle, der Anmeldestatus und das Kontingent richten sich nach der lokal installierten CLI. (#3945)",
     new_0_8_35_2: "Mit Grok Build in Cursor können Sie im Einzelchat zwischen Vollzugriff und Bestätigung vor der Ausführung wechseln. Gruppenchats setzen die Unterhaltung mit separaten Tool-Zugangsdaten pro Runde fort. (#3945)",
     new_0_8_35_3: "Wenn Sie den Verlauf öffnen und kurz inaktiv sind, kann Studio Sie einladen, dem Projekt auf GitHub einen Stern zu geben. Sie können die Einladung schließen oder sich nach frühestens 30 Tagen einmal erinnern lassen. (#3952)",

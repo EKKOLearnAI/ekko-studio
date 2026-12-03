@@ -3595,6 +3595,10 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_36_1: "Numa conversa nova ou existente com um BOT, use o seletor junto ao botão de anexos para escolher o agente de execução. O agente recebe as novas tarefas e, quando a verificação está ativa, é o verificador predefinido. Pode voltar à correspondência inteligente a qualquer momento. (#3955)",
+    new_0_8_36_2: "Numa conversa individual com um agente de programação em modo global, pode mudar de modelo, voltar ao modelo predefinido do agente ou ajustar o esforço de raciocínio suportado. A mensagem seguinte usa as novas definições na mesma conversa. Os agentes de plugins podem desativar esta funcionalidade. (#3958)",
+    new_0_8_36_3: "Ao retomar uma conversa, o ZCode aplica o modelo e o esforço de raciocínio à sessão atual. O DSH reconhece nomes curtos de modelos guardados em conversas antigas e o Grok aplica a nova seleção no turno seguinte. (#3958)",
+    new_0_8_36_4: "As páginas do projeto em inglês e chinês têm novas capturas de ecrã do computador e do telemóvel, ligações para transferir a aplicação para iOS e Android e instruções de emparelhamento por código QR através da rede local ou da nuvem. (#3956)",
     new_0_8_35_1: "A integração com o Cursor reconhece tanto a CLI clássica do Cursor como o Grok Build 2.x. Os modelos disponíveis, o estado da sessão e a quota da conta correspondem à CLI instalada no seu dispositivo. (#3945)",
     new_0_8_35_2: "Com o Grok Build no Cursor, pode alternar entre acesso total e aprovação antes da execução numa conversa individual. As conversas de grupo mantêm o contexto entre turnos e usam credenciais de ferramentas distintas em cada turno. (#3945)",
     new_0_8_35_3: "Ao abrir o histórico e ficar alguns instantes sem interagir, poderá ver um convite para dar uma estrela ao Studio no GitHub. Pode fechar o convite ou pedir um único lembrete, que só poderá aparecer após pelo menos 30 dias. (#3952)",

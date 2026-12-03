@@ -3595,6 +3595,10 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_36_1: "Dans une discussion BOT nouvelle ou existante, le sélecteur à côté du bouton de pièce jointe permet de choisir l’agent d’exécution. Il reçoit les nouvelles tâches et sert de vérificateur par défaut si la vérification est activée. Vous pouvez revenir à la sélection intelligente à tout moment. (#3955)",
+    new_0_8_36_2: "Dans une discussion individuelle avec un agent de programmation en mode global, vous pouvez changer de modèle, revenir au modèle par défaut de l’agent ou régler l’effort de raisonnement pris en charge. Le prochain message utilise ces réglages dans la même discussion. Les agents fournis par des extensions peuvent désactiver cette fonction. (#3958)",
+    new_0_8_36_3: "À la reprise d’une discussion, ZCode applique le modèle et l’effort de raisonnement à la session en cours. DSH reconnaît les noms courts de modèles enregistrés dans les anciennes discussions. Grok applique le nouveau choix au tour suivant. (#3958)",
+    new_0_8_36_4: "Les pages du projet en anglais et en chinois présentent de nouvelles captures sur ordinateur et téléphone, des liens de téléchargement pour iOS et Android et les étapes d’appairage par code QR sur le réseau local ou via le cloud. (#3956)",
     new_0_8_35_1: "L’intégration Cursor reconnaît aussi bien l’ancienne CLI Cursor que Grok Build 2.x. Les modèles disponibles, l’état de connexion et le quota du compte correspondent à la CLI installée sur votre machine. (#3945)",
     new_0_8_35_2: "Avec Grok Build dans Cursor, vous pouvez passer de l’accès complet à l’approbation avant exécution dans une conversation individuelle. Les discussions de groupe gardent le fil de la conversation et utilisent des identifiants distincts pour les outils à chaque tour. (#3945)",
     new_0_8_35_3: "Après l’ouverture de l’historique et un court moment d’inactivité, Studio peut vous inviter à donner une étoile au projet sur GitHub. Vous pouvez fermer l’invitation ou demander un seul rappel, au plus tôt 30 jours plus tard. (#3952)",
