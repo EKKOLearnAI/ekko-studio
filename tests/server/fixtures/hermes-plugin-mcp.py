@@ -1,16 +1,21 @@
 """Focused lifecycle tests using the actual Studio bridge and synthetic native MCP/Agent modules."""
 import asyncio
 import copy
+import json
+import os
 import sys
 import threading
 import unittest
 from contextlib import ExitStack, nullcontext
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'packages/server/src/modules/hermes/services/bridge/python'))
 from bridge_broker import BridgeBroker
+from bridge_mcp import install_studio_mcp_env
+from bridge_runtime import _discover_bridge_mcp_tools
 from bridge_pool import AgentPool, AgentSession, RunRecord
 from bridge_server import BridgeServer
 from bridge_transport import WorkerProcess
@@ -30,6 +35,8 @@ class Task:
 
 
 class PluginMcpTests(unittest.TestCase):
+    reorganized = False
+
     def setUp(self):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
@@ -46,16 +53,27 @@ class PluginMcpTests(unittest.TestCase):
         module._run_on_mcp_loop = lambda callback, timeout: asyncio.run(callback())
         discovery = ModuleType('tools.mcp_tool_discovery')
         discovery.register_mcp_servers = self.register
-        discovery.discover_mcp_tools = lambda: None
+        discovery.discover_mcp_tools = lambda: ['peer__hello']
+        config = ModuleType('mcp-config-test')
+        config._build_safe_env = lambda env: dict(env or {})
+        self.mcp_config_module = config
         package = ModuleType('tools'); package.__path__ = []
+        if self.reorganized:
+            mcp = ModuleType('tools.mcp'); mcp.__path__ = []
+            modules = {'tools.mcp': mcp, 'tools.mcp.client': module, 'tools.mcp.config': config,
+                       'tools.mcp.discovery': discovery, 'tools.mcp.loop': module}
+        else:
+            modules = {'tools.mcp_tool': module, 'tools.mcp_tool_config': config,
+                       'tools.mcp_tool_discovery': discovery}
         native = ModuleType('run_agent')
+        native.__spec__ = ModuleSpec(native.__name__, loader=None)
         registry = self.registry
         class Agent:
             def __init__(self, **kwargs):
                 self.tools = [{'type': 'function', 'function': {'name': name}} for tools in registry.values() for name in tools]
                 self.kwargs = kwargs
         native.AIAgent = Agent
-        self.stack.enter_context(patch.dict(sys.modules, {'tools': package, 'tools.mcp_tool': module, 'tools.mcp_tool_discovery': discovery, 'run_agent': native}))
+        self.stack.enter_context(patch.dict(sys.modules, {'tools': package, 'run_agent': native, **modules}))
         self.stack.enter_context(patch.object(bridge_server, '_profile_env', lambda profile: nullcontext()))
         self.bridge._read_mcp_config = lambda profile: copy.deepcopy(self.config)
         self.bridge._save_mcp_config = lambda config, profile: setattr(self, 'config', copy.deepcopy(config))
@@ -71,6 +89,17 @@ class PluginMcpTests(unittest.TestCase):
         self.pool._db = SimpleNamespace(get_for_profile=lambda profile: None, error=None)
         for method in ['_install_compression_hook', '_install_prepersist_dedup_hook', '_install_boundary_interrupt']:
             setattr(self.pool, method, Mock())
+
+    def test_native_env_builder_and_tool_discovery_follow_the_runtime_layout(self):
+        owner = {'HERMES_WEB_UI_URL': 'http://127.0.0.1:3210'}
+        with patch.dict(os.environ, {'HERMES_AGENT_BRIDGE_STUDIO_MCP_ENV': json.dumps(owner)}):
+            install_studio_mcp_env()
+        user_env = {'HERMES_WEB_UI_MANAGED_MCP': '1'}
+        actual = self.mcp_config_module._build_safe_env(user_env)
+        self.assertEqual(actual['HERMES_WEB_UI_URL'], owner['HERMES_WEB_UI_URL'])
+        self.assertNotIn('HERMES_WEB_UI_URL', user_env)
+        with patch('bridge_runtime._agent_root', return_value=None):
+            self.assertEqual(_discover_bridge_mcp_tools(), ['peer__hello'])
 
     def register_servers(self, configs):
         for name in configs:
@@ -206,7 +235,11 @@ class PluginMcpTests(unittest.TestCase):
         worker.start.assert_not_called()
 
 
+class ReorganizedPluginMcpTests(PluginMcpTests):
+    reorganized = True
+
+
 if __name__ == '__main__':
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(PluginMcpTests))
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]))
     if not result.wasSuccessful(): sys.exit(1)
     print('Hermes plugin MCP lifecycle verified')

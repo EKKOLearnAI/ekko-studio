@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from bridge_mcp import import_hermes_mcp_module
 from bridge_pool import AgentPool
 from bridge_runtime import (
     _agent_root,
@@ -379,14 +380,10 @@ class BridgeServer:
 
     def _shutdown_all_mcp_servers(self) -> int:
         try:
-            from tools.mcp_tool import _servers, _lock
-            try:
-                from tools.mcp_tool_loop import _run_on_mcp_loop
-            except ModuleNotFoundError as exc:
-                if exc.name != "tools.mcp_tool_loop":
-                    raise
-                from tools.mcp_tool import _run_on_mcp_loop
-        except ImportError:
+            client = import_hermes_mcp_module("client")
+            _servers, _lock = client._servers, client._lock
+            _run_on_mcp_loop = import_hermes_mcp_module("loop")._run_on_mcp_loop
+        except (ImportError, AttributeError):
             return 0
         with _lock:
             names = list(_servers.keys())
@@ -395,20 +392,13 @@ class BridgeServer:
     def _handle_mcp_action(self, action: str, req: dict[str, Any], profile: str | None = None) -> dict[str, Any]:
         """Handle MCP management actions in worker process."""
         try:
-            from tools.mcp_tool import _servers, _lock
-            try:
-                from tools.mcp_tool_loop import _run_on_mcp_loop
-            except ModuleNotFoundError as exc:
-                if exc.name != "tools.mcp_tool_loop":
-                    raise
-                from tools.mcp_tool import _run_on_mcp_loop
-            try:
-                from tools.mcp_tool_discovery import discover_mcp_tools, register_mcp_servers
-            except ModuleNotFoundError as exc:
-                if exc.name != "tools.mcp_tool_discovery":
-                    raise
-                from tools.mcp_tool import discover_mcp_tools, register_mcp_servers
-        except ImportError:
+            client = import_hermes_mcp_module("client")
+            _servers, _lock = client._servers, client._lock
+            _run_on_mcp_loop = import_hermes_mcp_module("loop")._run_on_mcp_loop
+            discovery = import_hermes_mcp_module("discovery")
+            discover_mcp_tools = discovery.discover_mcp_tools
+            register_mcp_servers = discovery.register_mcp_servers
+        except (ImportError, AttributeError):
             # Older/minimal Hermes runtimes may not ship the live MCP module.
             # Keep config listing usable so Studio clients can render the MCP
             # page instead of failing during initial load.
