@@ -7,6 +7,7 @@ import sys
 import threading
 import unittest
 from contextlib import ExitStack, nullcontext
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
@@ -65,6 +66,7 @@ class PluginMcpTests(unittest.TestCase):
             modules = {'tools.mcp_tool': module, 'tools.mcp_tool_config': config,
                        'tools.mcp_tool_discovery': discovery}
         native = ModuleType('run_agent')
+        native.__spec__ = ModuleSpec(native.__name__, loader=None)
         registry = self.registry
         class Agent:
             def __init__(self, **kwargs):
@@ -96,7 +98,8 @@ class PluginMcpTests(unittest.TestCase):
         actual = self.mcp_config_module._build_safe_env(user_env)
         self.assertEqual(actual['HERMES_WEB_UI_URL'], owner['HERMES_WEB_UI_URL'])
         self.assertNotIn('HERMES_WEB_UI_URL', user_env)
-        self.assertEqual(_discover_bridge_mcp_tools(), ['peer__hello'])
+        with patch('bridge_runtime._agent_root', return_value=None):
+            self.assertEqual(_discover_bridge_mcp_tools(), ['peer__hello'])
 
     def register_servers(self, configs):
         for name in configs:
