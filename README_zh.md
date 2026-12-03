@@ -1,25 +1,20 @@
+<h1 align="center">Ekko Studio</h1>
+
 <p align="center">
-  <strong>Ekko Studio</strong>
+  在自己的机器上运行 Ekko Agent、<a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>、Claude Code 和 Codex。<br/>
+  给 BOT 分配工作区，邀请多个 Agent 加入群聊，或在画布上把它们的任务连成工作流。<br/>
+  在桌面端或浏览器里开始工作，出门后用手机继续对话、查看进度。
+</p>
+
+<p align="center">
+  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">下载桌面版</a> ·
+  <a href="https://ekkostudio.xyz/#download">下载手机 App（iOS / Android）</a> ·
+  <a href="#快速开始">快速开始</a> ·
   <a href="./README.md">English</a>
 </p>
 
 <p align="center">
-  本地优先的 AI 工作区，支持多 Agent 聊天、编码和可视化工作流。<br/>
-  提供桌面应用和可自托管的 Web 控制台，支持<br/>
-  <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>、Ekko Agent，以及包含 Claude Code、Codex 在内的 14 种 Coding Agent 集成。<br/>
-  在同一个工作区中管理对话、群组协作、语音、文件和设备。
-</p>
-
-<p align="center">
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">下载 Ekko Studio 桌面版</a>
-  ·
-  <a href="https://ekkostudio.xyz/#/docs/getting-started">使用文档</a>
-  ·
-  <code>npm install -g ekko-studio && ekko-studio-web start</code>
-</p>
-
-<p align="center">
-  <img src="./docs/screenshots/overview/new-chat.png" alt="Ekko Studio 新建聊天页面：Agent 轮播卡片与统一输入框" width="960"/>
+  <a href="./docs/screenshots/overview/bot-zh.png"><img src="./docs/screenshots/overview/bot-zh.png" alt="新建 BOT 角色，选择角色外观并为发布小助手起草第一条消息" width="960"/></a>
 </p>
 
 <p align="center">
@@ -28,18 +23,28 @@
   <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="Star"/></a>
 </p>
 
-Ekko Studio 原名 Hermes Studio / Hermes Web UI。GitHub 仓库为
-`EKKOLearnAI/ekko-studio`。主 npm 包名为 `ekko-studio`，启动命令为
-`ekko-studio-web`；旧的 `hermes-web-ui` 包和命令继续保留，并同步发布相同版本。
-
 ## 界面预览
 
-以下截图于 2026-11-03 从本地运行的 **v0.8.13** 源码版本截取，使用隔离数据目录。工作流示例通过界面创建，尚未执行；Agent 状态来自本机实际检测。详见[截图说明](./docs/screenshots/overview/README.md)。
+### 手机上看 Studio
 
-| 可视化工作流 | Agent 管理 |
+在手机上选择 Agent 发起对话，为 BOT 命名并挑选形象，或到插件中心浏览可安装的插件。下图截自 App 1.1.1 的移动端 H5 预览。
+
+<p align="center">
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="在新建对话页选中 Ekko Agent" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="为新 BOT 选择折折形象，填写名称和第一条消息" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="插件中心里的 MIMO Code 和 Obsidian Notes MCP" width="30%"/></a>
+</p>
+
+进入官网下载区，选择 **App**，即可找到 Android APK、Google Play 和 App Store 入口。[前往官网下载手机 App](https://ekkostudio.xyz/#download)
+
+### 桌面端和 Web 控制台
+
+| 新建对话 | 编排工作流 |
 | --- | --- |
-| [![未执行的工作流示例：Claude、Codex 与开启人工审批的审核节点](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) | [![Agent 管理器：完整展示 16 张内置 Agent 与 Coding Agent 卡片](./docs/screenshots/overview/agent-manager.png)](./docs/screenshots/overview/agent-manager.png) |
-| 连接多个 Agent 节点，并设置人工审批；此示例尚未执行。 | 在同一界面管理 Agent 安装、设置和更新。 |
+| [![在 Agent 选择器中选中 Ekko，草拟第一条消息](./docs/screenshots/overview/new-chat-zh.png)](./docs/screenshots/overview/new-chat-zh.png) | [![梳理改动、编写说明和发布前审核三个节点均处于空闲状态](./docs/screenshots/overview/workflow-zh.png)](./docs/screenshots/overview/workflow-zh.png) |
+| 发送前选择 Agent、工作区和运行权限。 | 连接 Claude 和 Codex，在最后的审核节点设置人工审批。 |
+
+[截图来源与版本](./docs/screenshots/overview/README.md)
 
 ## 核心能力
 
@@ -50,7 +55,9 @@ Ekko Studio 原名 Hermes Studio / Hermes Web UI。GitHub 仓库为
 | Agent 控制面 | 将 Hermes 的 Profile、Provider、模型、记忆、技能、插件、任务、Kanban、渠道和运行时管理保留在对应的 Agent 模块内。 |
 | 自动化 | 构建可执行的可视化工作流，通过定时任务、审批节点、群聊房间、平台渠道和 MCP Server 连接受支持的 Agent 运行时。 |
 | 工作区工具 | 提供文件浏览器、Web 终端、桌面 Agent 浏览器、截图、语音输入输出、Coding Agent、设备发现、学习轨迹和性能视图。 |
-| 分发形态 | 支持 Windows/macOS/Linux 桌面应用、npm CLI 包和 Docker 镜像。 |
+| BOT 助手 | 为 BOT 命名，选择工作区和执行 Agent，跟踪它委派的任务。 |
+| 插件 | 通过[插件中心](./docs/plugins.md)添加 Agent、工具和工作区页面。 |
+| 分发形态 | 在 Windows、macOS 或 Linux 上运行桌面版，也可用 npm 或 Docker 自托管。iOS 和 Android App 均可连接到运行中的 Studio。 |
 
 ## 支持的 Agent
 
@@ -336,7 +343,16 @@ ekko-studio-web reset-default-login
 如果该端点不可用，更新器会回退到
 `https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download`。
 
+### 连接手机 App
+
+1. 打开[官网下载区](https://ekkostudio.xyz/#download)，选择 **App**。iOS 可跳转 App Store，Android 可选择 Google Play 或直接下载 APK。
+2. 保持电脑上的 Studio 运行，打开 **设备互联 → App → 扫码添加**，选择局域网连接或云端连接，再用手机 App 扫描配对二维码。
+
+连接方式与账号要求见 [App 连接说明](./docs/app-relay.md)。
+
 ### npm 安装
+
+Ekko Studio 原名 Hermes Studio / Hermes Web UI。
 
 ```bash
 npm install -g ekko-studio

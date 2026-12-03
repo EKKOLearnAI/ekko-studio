@@ -1,25 +1,20 @@
+<h1 align="center">Ekko Studio</h1>
+
 <p align="center">
-  <strong>Ekko Studio</strong>
+  Run Ekko Agent, <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Claude Code, and Codex on your own machine.<br/>
+  Give a BOT its own workspace, bring agents into a group chat, or connect their steps in a visual workflow.<br/>
+  Open Studio on desktop or the web and follow the same work from your phone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">Download desktop</a> ·
+  <a href="https://ekkostudio.xyz/#download">Download for iOS / Android</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="./README_zh.md">中文</a>
 </p>
 
 <p align="center">
-  A local-first AI workspace for multi-agent chat, coding, and visual workflows.<br/>
-  Available as a desktop app and self-hosted web console, with support for<br/>
-  <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Ekko Agent, and 14 coding-agent integrations, including Claude Code and Codex.<br/>
-  Bring conversations, group collaboration, voice, files, and devices together in one place.
-</p>
-
-<p align="center">
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">Download Ekko Studio Desktop</a>
-  ·
-  <a href="https://ekkostudio.xyz/#/docs/getting-started">Documentation</a>
-  ·
-  <code>npm install -g ekko-studio && ekko-studio-web start</code>
-</p>
-
-<p align="center">
-  <img src="./docs/screenshots/overview/new-chat.png" alt="Ekko Studio new-chat page with the Agent carousel and shared composer" width="960"/>
+  <a href="./docs/screenshots/overview/bot.png"><img src="./docs/screenshots/overview/bot.png" alt="New BOT role with character selection and a draft for a release assistant" width="960"/></a>
 </p>
 
 <p align="center">
@@ -28,19 +23,28 @@
   <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="stars"/></a>
 </p>
 
-Ekko Studio was previously named Hermes Studio / Hermes Web UI. The GitHub
-repository is `EKKOLearnAI/ekko-studio`. The primary npm package is
-`ekko-studio`, with the `ekko-studio-web` command. The legacy `hermes-web-ui`
-package and command remain supported and receive the same releases.
-
 ## Screenshots
 
-Captured from **v0.8.13** source on 2026-11-03, running locally with isolated data. The workflow is an example created in the UI and has not been run; Agent statuses reflect this machine. See [capture notes](./docs/screenshots/overview/README.md).
+### On your phone
 
-| Visual workflows | Agent Manager |
+Choose an Agent for a conversation, give a BOT a name and character, or browse the plugin catalog. These screens are from the mobile H5 preview of App 1.1.1.
+
+<p align="center">
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="The new chat screen with Ekko selected in the Agent picker" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="A new BOT with a character, name, and draft first message" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="The plugin catalog showing MIMO Code and Obsidian Notes MCP" width="30%"/></a>
+</p>
+
+The official download page lists the Android APK, Google Play, and App Store options under **App**. [Download Ekko Studio for your phone](https://ekkostudio.xyz/#download)
+
+### Desktop and web
+
+| Start a conversation | Build a workflow |
 | --- | --- |
-| [![Idle example workflow connecting Claude, Codex, and a review node with an approval gate](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) | [![Agent Manager with all 16 built-in and coding-agent cards](./docs/screenshots/overview/agent-manager.png)](./docs/screenshots/overview/agent-manager.png) |
-| Connect agent steps and add a human approval gate; this example is not running. | Manage Agent installations, settings, and updates in one place. |
+| [![Agent picker with Ekko selected and a draft message](./docs/screenshots/overview/new-chat.png)](./docs/screenshots/overview/new-chat.png) | [![Three idle workflow nodes for outlining, drafting, and reviewing release notes](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) |
+| Choose an Agent, workspace, and permission mode before sending. | Connect Claude and Codex, with an approval gate before the final review. |
+
+[Screenshot sources and versions](./docs/screenshots/overview/README.md)
 
 ## Core Capabilities
 
@@ -51,7 +55,9 @@ Captured from **v0.8.13** source on 2026-11-03, running locally with isolated da
 | Agent control planes | Keeps Hermes profiles, providers, models, memory, skills, plugins, jobs, Kanban, channels, and runtime management in their owning agent module. |
 | Automation | Builds executable visual workflows and connects the supported runtimes through schedules, approval gates, group-chat rooms, platform channels, and MCP servers. |
 | Workspace tools | Provides a file browser, web terminal, Desktop Agent Browser, screenshot capture, voice input/output, coding-agent runners, device discovery, Journey graph, and performance views. |
-| Distribution | Ships as a desktop app for Windows/macOS/Linux, an npm CLI package, and a Docker image. |
+| BOT assistants | Name a BOT, choose its workspace and execution Agent, and track the tasks it delegates. |
+| Plugins | Add agents, tools, and workspace pages through the [Plugin Center](./docs/plugins.md). |
+| Distribution | Run Studio on Windows, macOS, or Linux, or self-host with npm or Docker. Connect from the iOS or Android companion app. |
 
 ## Supported Agents
 
@@ -341,7 +347,16 @@ Desktop auto-updates read the latest feed from
 unavailable, the updater falls back to
 `https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download`.
 
+### Connect the mobile app
+
+1. Open the [official download page](https://ekkostudio.xyz/#download) and select **App**. Install from the App Store or Google Play, or download the Android APK.
+2. With Studio running on your computer, open **Device connections → App → Scan to add**. Choose **LAN connection** or **Cloud connection**, then scan the pairing QR code with the mobile app.
+
+For connection options and account requirements, see [App connectivity](./docs/app-relay.md).
+
 ### npm
+
+Ekko Studio was previously named Hermes Studio / Hermes Web UI.
 
 ```bash
 npm install -g ekko-studio
