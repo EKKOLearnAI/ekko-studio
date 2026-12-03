@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveStudioHome } from '../bin/studio-home.mjs'
 import { findCachedRuntime } from './desktop-runtime-detection.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const npmArgs = ['--prefix', 'packages/desktop', 'run', 'dev']
 
 function webUiHome() {
-  return process.env.HERMES_WEB_UI_HOME?.trim() || resolve(homedir(), '.hermes-web-ui')
+  return resolveStudioHome()
 }
 
 function quoteCmdArg(arg) {

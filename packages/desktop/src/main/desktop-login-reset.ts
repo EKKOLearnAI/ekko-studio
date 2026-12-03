@@ -32,6 +32,7 @@ async function runWebUiCliCommand(command: string): Promise<void> {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
+        EKKO_STUDIO_HOME: home,
         HERMES_WEB_UI_HOME: home,
         HERMES_WEBUI_STATE_DIR: home,
       },

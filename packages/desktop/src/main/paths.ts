@@ -8,6 +8,7 @@ import {
   type DesktopRuntimeResource,
 } from './runtime-paths'
 import { hermesAgentVersionFromRuntimeTag } from './runtime-version'
+import { resolveStudioHome } from './studio-home'
 
 const isWin = platform() === 'win32'
 const DEFAULT_HERMES_AGENT_VERSION = '0.22.5'
@@ -534,7 +535,7 @@ export function desktopLinuxTrayIcon(): string {
 }
 
 export function webUiHome(): string {
-  return process.env.HERMES_WEB_UI_HOME?.trim() || resolve(homedir(), '.hermes-web-ui')
+  return resolveStudioHome(process.env, homedir())
 }
 
 export function hermesHome(): string {

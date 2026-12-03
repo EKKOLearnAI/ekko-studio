@@ -1,5 +1,9 @@
+import { statSync } from 'fs'
 import { join, resolve } from 'path'
 import { homedir } from 'os'
+
+export const DEFAULT_STUDIO_HOME_DIR_NAME = '.ekko-studio'
+export const LEGACY_STUDIO_HOME_DIR_NAME = '.hermes-web-ui'
 
 /**
  * Web UI environment variables.
@@ -10,10 +14,12 @@ import { homedir } from 'os'
  * - CORS_ORIGINS: Comma/space-separated cross-origin allowlist. Default: same host only.
  *
  * Web UI storage:
- * - HERMES_WEB_UI_HOME: Web UI data home for auth token, credentials, logs, DB, and default uploads.
- * - HERMES_WEBUI_STATE_DIR: Compatibility alias for HERMES_WEB_UI_HOME.
- *   Default: join(homedir(), '.hermes-web-ui').
- * - UPLOAD_DIR: Upload directory override. Default: join(HERMES_WEB_UI_HOME, 'upload').
+ * - EKKO_STUDIO_HOME: Studio data home for auth token, credentials, logs, DB, and default uploads.
+ * - HERMES_WEB_UI_HOME: Legacy compatibility alias for EKKO_STUDIO_HOME.
+ * - HERMES_WEBUI_STATE_DIR: Legacy compatibility alias for EKKO_STUDIO_HOME.
+ *   Default: ~/.hermes-web-ui if that directory already exists (also preferred when both exist),
+ *   otherwise ~/.ekko-studio.
+ * - UPLOAD_DIR: Upload directory override. Default: join(appHome, 'upload').
  * - dataDir: Development-only internal Web UI runtime data directory.
  *
  * Auth:
@@ -49,9 +55,27 @@ export function getListenHost(env: Record<string, string | undefined> = process.
   return host || '0.0.0.0'
 }
 
-export function getWebUiHome(env: Record<string, string | undefined> = process.env): string {
-  const appHome = env.HERMES_WEB_UI_HOME?.trim() || env.HERMES_WEBUI_STATE_DIR?.trim()
-  return appHome ? resolve(appHome) : join(homedir(), '.hermes-web-ui')
+function isExistingDirectory(pathname: string): boolean {
+  try {
+    return statSync(pathname).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+export function getWebUiHome(
+  env: Record<string, string | undefined> = process.env,
+  userHome: string = homedir(),
+): string {
+  const explicit = env.EKKO_STUDIO_HOME?.trim()
+    || env.HERMES_WEB_UI_HOME?.trim()
+    || env.HERMES_WEBUI_STATE_DIR?.trim()
+  if (explicit) return resolve(explicit)
+
+  const legacyDir = resolve(userHome, LEGACY_STUDIO_HOME_DIR_NAME)
+  if (isExistingDirectory(legacyDir)) return legacyDir
+
+  return resolve(userHome, DEFAULT_STUDIO_HOME_DIR_NAME)
 }
 
 export function shouldCreateWebUiDataDir(env: Record<string, string | undefined> = process.env): boolean {

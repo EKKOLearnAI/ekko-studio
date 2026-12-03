@@ -9,9 +9,9 @@ import { request as httpsRequest } from 'node:https'
 import { createInterface } from 'node:readline'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveStudioHome } from './studio-home.mjs'
 
 const DEFAULT_PORT = process.env.HERMES_WEB_UI_PORT || process.env.PORT || '8648'
 const DEFAULT_BASE_URL = `http://127.0.0.1:${DEFAULT_PORT}`
@@ -58,8 +58,9 @@ Usage:
 
 Environment:
   HERMES_WEB_UI_URL       Web UI base URL. Default: ${DEFAULT_BASE_URL}
-  HERMES_WEB_UI_HOME      Web UI state directory. Default: ~/.hermes-web-ui
-  HERMES_WEBUI_STATE_DIR  Fallback Web UI state directory.
+  EKKO_STUDIO_HOME        Studio state directory. Defaults to ~/.hermes-web-ui if it exists, otherwise ~/.ekko-studio
+  HERMES_WEB_UI_HOME      Legacy Studio state directory override.
+  HERMES_WEBUI_STATE_DIR  Legacy fallback Studio state directory override.
   HERMES_WEB_UI_PROFILE   Default Hermes profile when a tool call omits profile.
   HERMES_WEB_UI_TOKEN     Optional explicit API token.
   AUTH_TOKEN              Optional explicit API token fallback.
@@ -87,9 +88,7 @@ if (process.argv.includes('-v') || process.argv.includes('--version')) {
 }
 
 function appHome() {
-  return process.env.HERMES_WEB_UI_HOME ||
-    process.env.HERMES_WEBUI_STATE_DIR ||
-    join(homedir(), '.hermes-web-ui')
+  return resolveStudioHome()
 }
 
 function normalizeProfileSegment(profile) {
