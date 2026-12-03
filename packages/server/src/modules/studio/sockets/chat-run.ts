@@ -1198,6 +1198,19 @@ export class ChatRunSocket {
               }
             }
           }
+          if (!shared && socketUser) {
+            try {
+              await this.applyBeforeSendHook(socket, socketUser.id, data, runProfile, source, storedSession)
+            } catch (err) {
+              socket.emit('run.failed', {
+                event: 'run.failed',
+                session_id: data.session_id,
+                queue_id: data.queue_id,
+                error: err instanceof Error ? err.message : String(err),
+              })
+              return
+            }
+          }
           try {
             const actor = shared ? null : await authenticatedPushActor(socket.handshake.auth?.token)
             if (actor) {
@@ -1280,6 +1293,18 @@ export class ChatRunSocket {
           state.runStartedAt = Date.now()
           state.profile = runProfile
           state.source = source
+        } else if (!shared && socketUser) {
+          try {
+            await this.applyBeforeSendHook(socket, socketUser.id, data, runProfile, resolveRunSource(data.source, data.session_id), undefined)
+          } catch (err) {
+            socket.emit('run.failed', {
+              event: 'run.failed',
+              session_id: data.session_id,
+              queue_id: data.queue_id,
+              error: err instanceof Error ? err.message : String(err),
+            })
+            return
+          }
         }
         // Release admission after queueing/reserving, before the model run finishes.
         releaseAdmission()
@@ -1733,6 +1758,75 @@ export class ChatRunSocket {
     return resolved
   }
 
+  private async applyBeforeSendHook(
+    socket: Socket,
+    userId: number,
+    data: {
+      input: string | ContentBlock[]
+      display_input?: string | ContentBlock[] | null
+      session_id?: string
+      workspace?: string | null
+      source?: string
+      coding_agent_id?: ChatCodingAgentId
+      agent_id?: ChatCodingAgentId
+      mode?: 'scoped' | 'global'
+    },
+    profile: string,
+    source: string | undefined,
+    storedSession: ReturnType<typeof getSession> | undefined,
+  ): Promise<void> {
+    const isBot = isPersonSession(data.session_id)
+    const channel = isBot ? 'bot' : 'chat'
+    const pluginAgent = data.coding_agent_id || data.agent_id || storedSession?.agent
+    const agent = isBot || isEkkoAgentExecution(data)
+      ? 'ekko-agent'
+      : isPluginAgentId(pluginAgent)
+        ? pluginAgent
+        : isProviderAgentExecution(source, data)
+          ? codingAgentId(data)
+          : 'hermes'
+    const mode = data.mode === 'global' || data.mode === 'scoped'
+      ? data.mode
+      : storedSession?.agent_mode === 'global' || storedSession?.agent_mode === 'scoped'
+        ? storedSession.agent_mode
+        : undefined
+    const workspace = (typeof data.workspace === 'string' && data.workspace.trim())
+      ? data.workspace
+      : storedSession?.workspace || undefined
+    const controller = new AbortController()
+    const abortOnDisconnect = () => controller.abort(new Error('Socket disconnected'))
+    socket.once('disconnect', abortOnDisconnect)
+    try {
+      const transformed = await transformMessageBeforeSend(
+        {
+          userId,
+          profile,
+          ...(data.session_id ? { sessionId: data.session_id } : {}),
+          runtime: agent,
+          ...(workspace ? { workspace } : {}),
+          surface: channel,
+        },
+        {
+          channel,
+          content: data.input,
+          ...(data.display_input !== undefined ? { displayContent: data.display_input } : {}),
+          ...(data.session_id ? { sessionId: data.session_id } : {}),
+          agent,
+          ...(mode ? { mode } : {}),
+        },
+        controller.signal,
+      )
+      data.input = transformed.content
+      if (transformed.hasDisplayContent) {
+        data.display_input = transformed.displayContent
+      } else {
+        delete data.display_input
+      }
+    } finally {
+      socket.off('disconnect', abortOnDisconnect)
+    }
+  }
+
   // --- Run dispatcher ---
 
   private async executeRun(...args: Parameters<ChatRunSocket['handleRun']>): Promise<void> {
@@ -1850,6 +1944,7 @@ export class ChatRunSocket {
       const { settings } = await ensurePersonSession(userId, data.session_id!)
       if (!settings.model) throw new Error('No available Person model')
       data = { session_id: data.session_id, input: data.input, queue_id: data.queue_id, onEvent: data.onEvent,
+        ...(data.display_input !== undefined ? { display_input: data.display_input } : {}),
         ...(backgroundContinuationContext ? { background_delegation_id: data.background_delegation_id, autonomous: true,
           display_input: null, storage_message: data.storage_message } : {}),
         model: settings.model.model, provider: settings.model.provider, apiMode: settings.model.apiMode,
@@ -3930,3 +4025,4 @@ export class ChatRunSocket {
   }
 }
 import { handlePluginCommand } from '../services/plugins/command'
+import { transformMessageBeforeSend } from '../services/plugins/integration'

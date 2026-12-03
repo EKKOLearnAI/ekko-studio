@@ -74,7 +74,7 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     const current = getPersonTask(userId, taskId)
     return { task: { ...current, running: !!current.running }, execution, pending: pendingPersonInputs(userId, taskId, execution.session_id) }
   }
-  const input = personTaskInput(body.input)
+  const input = manualInput ? manualInput.map(block => ({ ...block })) : personTaskInput(body.input)
   const result = personOperation(userId, key, request, () => {
     assertPersonDeliveryOrigin(userId,origin)
     const stage = assertPersonStageTask(userId,taskId)

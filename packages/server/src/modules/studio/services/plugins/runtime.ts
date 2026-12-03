@@ -183,7 +183,7 @@ export class PluginRuntime {
         rpc: { register: (name, handler) => this.register(this.rpc, name, handler) },
         hooks: { register(name, handler, priority = 0) {
           self.require('hooks')
-          if (!['input.transform', 'context.transform', 'tool.before', 'tool.after'].includes(name) || !Number.isFinite(priority)) throw new PluginError('Unknown hook or priority')
+          if (!['message.beforeSend', 'input.transform', 'context.transform', 'tool.before', 'tool.after'].includes(name) || !Number.isFinite(priority)) throw new PluginError('Unknown hook or priority')
           const entry = { priority, handler }; const entries = self.hooks.get(name) || []; entries.push(entry); self.hooks.set(name, entries)
           entries.sort((a, b) => a.priority - b.priority)
           return self.effects.add(() => { const index = entries.indexOf(entry); if (index >= 0) entries.splice(index, 1) })
@@ -218,7 +218,7 @@ export class PluginRuntime {
     return {
       identity: Object.freeze({ ...identity }), signal,
       permissions: Object.freeze([...this.record.manifest.permissions]),
-      features: Object.freeze(['api', 'events', 'tools', 'commands', 'automation', ...(identity.runtime === 'ekko-agent' ? ['input.transform', 'context.transform', 'tool.before', 'tool.after'] : [])]),
+      features: Object.freeze(['api', 'events', 'tools', 'commands', 'automation', 'message.beforeSend', ...(identity.runtime === 'ekko-agent' ? ['input.transform', 'context.transform', 'tool.before', 'tool.after'] : [])]),
       host: api, lifecycle: this.lifecycle(effects), config: Object.freeze(structuredClone(this.record.config)),
       state: this.state(identity, active),
       session: { get: () => { active(); if (!identity.sessionId) throw new PluginError('No session in this context'); return api.sessions.get(identity.sessionId) } },

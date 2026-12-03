@@ -60,7 +60,23 @@ export interface PluginAction {
   inputSchema: Schema
   execute(input: Record<string, Json>, ctx: RunContext): Promise<Json>
 }
-export type PluginHook = 'input.transform' | 'context.transform' | 'tool.before' | 'tool.after'
+export type MessageBeforeSendChannel = 'chat' | 'group-chat' | 'bot' | 'bot-task'
+export type MessageContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image' | 'file'; path?: string; url?: string; name?: string; media_type?: string; context?: string; video_frame?: boolean }
+export type MessageContent = string | MessageContentBlock[]
+export interface MessageBeforeSendPayload {
+  channel: MessageBeforeSendChannel
+  content: MessageContent
+  displayContent?: MessageContent | null
+  sessionId?: string
+  roomId?: string
+  taskId?: string
+  agent?: string
+  mode?: 'scoped' | 'global'
+  mentions?: Json[]
+}
+export type PluginHook = 'message.beforeSend' | 'input.transform' | 'context.transform' | 'tool.before' | 'tool.after'
 export interface HookResult { value?: Json; deny?: string }
 export interface CompressionHistoryMessage {
   readonly role: string

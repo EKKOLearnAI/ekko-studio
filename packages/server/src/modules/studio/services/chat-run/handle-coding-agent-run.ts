@@ -33,6 +33,8 @@ export interface CodingAgentRunSocketData {
   interaction_context_id?: string
   task_plan_context_id?: string
   input: string | ContentBlock[]
+  display_input?: string | ContentBlock[] | null
+  storage_message?: string
   session_id?: string
   profile?: string
   provider?: string
@@ -202,13 +204,18 @@ async function handleCodingAgentRunImpl(
     const runtimeInput = interactionContext
       ? `${plannedInput}\n\n${clarificationTurnInstruction(interactionContext)}`
       : plannedInput
-    const sent = await (Array.isArray(data.input) || taskPlanContext || interactionContext
+    const storageDisplay = data.display_input === undefined
+      ? undefined
+      : data.display_input === null
+        ? data.storage_message
+        : contentBlocksToString(data.display_input)
+    const sent = await (Array.isArray(data.input) || taskPlanContext || interactionContext || storageDisplay !== undefined
       ? sendCodingAgentRunInput(
         sessionId,
         runtimeInput,
         runPrompt,
         codingInput.images,
-        contentBlocksToString(data.input),
+        storageDisplay ?? contentBlocksToString(data.input),
       )
       : sendCodingAgentRunInput(sessionId, codingInput.text, runPrompt))
     return sent

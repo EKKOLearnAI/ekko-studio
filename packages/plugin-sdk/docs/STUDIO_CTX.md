@@ -46,7 +46,9 @@ sessions.run 默认启动或入队后返回；wait:true 等待终态但仍受普
 ## 扩展、消息和页面
 
 extensions.agents/tools/commands/hooks/actions/rpc/http/compression.register 注册插件提供给宿主的能力。
-工具执行返回 ToolResult；commands 注册 /插件id:命令；hooks 只在 Ekko 支持 input.transform/context.transform/tool.before/tool.after。
+工具执行返回 ToolResult；commands 注册 /插件id:命令；hooks 中 `message.beforeSend` 跨所有运行时支持单聊（`chat`）、群聊（`group-chat`）、BOT 主对话（`bot`）与 BOT 任务追问（`bot-task`）发送前改写或拦截，`input.transform` / `context.transform` / `tool.before` / `tool.after` 仅在 Ekko 支持。
+
+`message.beforeSend` 接收 `{ channel, content, displayContent?, sessionId?, roomId?, taskId?, agent?, mode?, mentions? }`，插件按 priority 升序、插件 ID 升序链式执行：返回 `{ value: { ...msg, content, displayContent?, mentions? } }` 修改待发内容（不可修改 `channel`、`sessionId`、`roomId`、`taskId`、`agent`、`mode` 等只读路由元数据），返回 `{ deny: 'reason' }` 阻止本次发送，返回 `{}` 或 `{ value: undefined }` 保持原样。单聊/BOT 默认同时更新发给 Agent 的内容与落库展示；若只想改写发给 Agent 的内容而保留界面原显示文本，可显式设置 `displayContent`。群聊改写后仍会执行附件路径校验与 `@all` / `@mention` 权限检查；BOT 任务追问返回字符串时自动归一化为文本块并保留幂等重试语义。
 
 `context.transform` 的宿主输入会复制为 JSON：对象中值为 undefined 的可选数据字段会省略，不修改原消息；数组中的 undefined 或空位仍会拒绝，不会变成 null。其余非 JSON 值仍会报错。此转换只用于宿主构造的 context 输入，不用于插件回传或其他 hook。
 Agent 注册返回带完整 id 和 dispose 的句柄，其他注册返回 disposer。
