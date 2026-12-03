@@ -2,17 +2,23 @@
 
 set -u
 
+trim_ws() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%s' "$value"
+}
+
 resolve_studio_home() {
-  if [[ -n "${EKKO_STUDIO_HOME:-}" ]]; then
-    printf '%s' "$EKKO_STUDIO_HOME"
+  local explicit=""
+  explicit="$(trim_ws "${HERMES_WEB_UI_HOME:-}")"
+  if [[ -n "$explicit" ]]; then
+    printf '%s' "$explicit"
     return
   fi
-  if [[ -n "${HERMES_WEB_UI_HOME:-}" ]]; then
-    printf '%s' "$HERMES_WEB_UI_HOME"
-    return
-  fi
-  if [[ -n "${HERMES_WEBUI_STATE_DIR:-}" ]]; then
-    printf '%s' "$HERMES_WEBUI_STATE_DIR"
+  explicit="$(trim_ws "${HERMES_WEBUI_STATE_DIR:-}")"
+  if [[ -n "$explicit" ]]; then
+    printf '%s' "$explicit"
     return
   fi
   local user_home="${HOME:-/home/agent}"

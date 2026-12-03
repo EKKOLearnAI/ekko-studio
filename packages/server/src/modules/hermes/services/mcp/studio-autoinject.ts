@@ -182,7 +182,6 @@ function managedConfig(
     // clients (such as Gateway) that do not inherit the desktop server's env.
     ELECTRON_RUN_AS_NODE: '1',
     HERMES_WEB_UI_URL: `http://127.0.0.1:${config.port}`,
-    EKKO_STUDIO_HOME: config.appHome,
     HERMES_WEB_UI_HOME: config.appHome,
     HERMES_WEBUI_STATE_DIR: config.appHome,
     HERMES_WEB_UI_PROFILE: profile,
@@ -227,7 +226,6 @@ function sameConfig(existing: Record<string, any>, desired: Record<string, unkno
     isRecord(existing.env) &&
     existing.env.ELECTRON_RUN_AS_NODE === desiredEnv.ELECTRON_RUN_AS_NODE &&
     existing.env.HERMES_WEB_UI_URL === desiredEnv.HERMES_WEB_UI_URL &&
-    existing.env.EKKO_STUDIO_HOME === desiredEnv.EKKO_STUDIO_HOME &&
     existing.env.HERMES_WEB_UI_HOME === desiredEnv.HERMES_WEB_UI_HOME &&
     existing.env.HERMES_WEBUI_STATE_DIR === desiredEnv.HERMES_WEBUI_STATE_DIR &&
     existing.env.HERMES_WEB_UI_PROFILE === desiredEnv.HERMES_WEB_UI_PROFILE &&

@@ -16,8 +16,7 @@ function isExistingDirectory(pathname: string): boolean {
 export function resolveExplicitStudioHome(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const explicit = env.EKKO_STUDIO_HOME?.trim()
-    || env.HERMES_WEB_UI_HOME?.trim()
+  const explicit = env.HERMES_WEB_UI_HOME?.trim()
     || env.HERMES_WEBUI_STATE_DIR?.trim()
   return explicit ? resolve(explicit) : null
 }
@@ -28,7 +27,7 @@ export function resolveExplicitStudioHome(
  * it before Electron networking or storage initializes.
  *
  * Precedence:
- * 1. Explicit environment override: EKKO_STUDIO_HOME > HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR.
+ * 1. Explicit environment override: HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR.
  * 2. Legacy directory ~/.hermes-web-ui if it already exists as a directory
  *    (also preferred when both legacy and ~/.ekko-studio exist).
  * 3. Default directory ~/.ekko-studio.

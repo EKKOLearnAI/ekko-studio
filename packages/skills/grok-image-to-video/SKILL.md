@@ -50,10 +50,9 @@ The endpoint is protected by Hermes Web UI auth. Always send the Hermes Web UI s
 Resolve the token in this order:
 
 1. `AUTH_TOKEN` environment variable, if set.
-2. `${EKKO_STUDIO_HOME}/.token`, if `EKKO_STUDIO_HOME` is set.
-3. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
-4. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
-5. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
+2. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
+3. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
+4. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
 
 Profile selection:
 
@@ -84,7 +83,7 @@ Example:
 
 ```bash
 TOKEN="${AUTH_TOKEN:-}"
-STUDIO_HOME="${EKKO_STUDIO_HOME:-${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}}"
+STUDIO_HOME="${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}"
 if [ -z "$STUDIO_HOME" ]; then
   if [ -d "$HOME/.hermes-web-ui" ]; then
     STUDIO_HOME="$HOME/.hermes-web-ui"
@@ -96,7 +95,7 @@ if [ -z "$TOKEN" ] && [ -f "$STUDIO_HOME/.token" ]; then
   TOKEN="$(cat "$STUDIO_HOME/.token")"
 fi
 if [ -z "$TOKEN" ]; then
-  echo "Missing Ekko Studio token. Check AUTH_TOKEN, EKKO_STUDIO_HOME, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token." >&2
+  echo "Missing Ekko Studio token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token." >&2
   exit 1
 fi
 

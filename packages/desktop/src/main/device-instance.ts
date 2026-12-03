@@ -15,7 +15,7 @@ export function deviceInstanceLaunch(input: {
   const home = join(root, 'device-instances', id)
   const userData = join(browserRoot, 'device-instances', id)
   const env: NodeJS.ProcessEnv = { ...input.env, EKKO_STUDIO_DEVICE_ROOT: root, EKKO_STUDIO_DEVICE_BROWSER_ROOT: browserRoot, [DEVICE_INSTANCE_ENV]: id,
-    EKKO_STUDIO_HOME: home, HERMES_WEB_UI_HOME: home, HERMES_WEBUI_STATE_DIR: home, HERMES_HOME: join(home, 'hermes'),
+    HERMES_WEB_UI_HOME: home, HERMES_WEBUI_STATE_DIR: home, HERMES_HOME: join(home, 'hermes'),
     EKKO_STUDIO_INSTANCE_USER_DATA: userData,
   }
   // Settings, not inherited environment, own the selected device after launch.

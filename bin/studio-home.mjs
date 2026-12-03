@@ -14,8 +14,7 @@ function isExistingDirectory(path) {
 }
 
 export function resolveExplicitStudioHome(env = process.env) {
-  const explicit = env.EKKO_STUDIO_HOME?.trim()
-    || env.HERMES_WEB_UI_HOME?.trim()
+  const explicit = env.HERMES_WEB_UI_HOME?.trim()
     || env.HERMES_WEBUI_STATE_DIR?.trim()
   return explicit ? resolve(explicit) : null
 }
@@ -24,7 +23,7 @@ export function resolveExplicitStudioHome(env = process.env) {
  * Resolve the Ekko Studio data directory without moving or modifying any user data.
  *
  * Precedence:
- * 1. Explicit environment override: EKKO_STUDIO_HOME > HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR.
+ * 1. Explicit environment override: HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR.
  * 2. Legacy directory ~/.hermes-web-ui if it already exists as a directory
  *    (also preferred when both legacy and ~/.ekko-studio exist).
  * 3. Default directory ~/.ekko-studio.

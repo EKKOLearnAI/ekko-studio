@@ -79,7 +79,7 @@ export async function runPluginCommand(args, { home = pluginHome(), output = con
   const [action = 'help', first, second, ...extra] = args
   if (extra.length || second && action !== 'create' || first && ['list', 'help', '--help', '-h'].includes(action)) throw new Error('Unexpected plugin command arguments')
   if (['help', '--help', '-h'].includes(action)) {
-    output(`Usage: ekko-studio plugins <command>\n\n  create <id> [directory]  Create and register a standalone project\n  link <directory>        Register an existing project\n  list                    List registered project directories\n  dev [id|directory]      Select a linked project in Studio\n  unlink <id>             Unregister; retain source, installed snapshot and data\n\nDefault projects: ${join(home, 'plugin-projects')}\nRegistry: ${registry(home)}\nUse the same EKKO_STUDIO_HOME / HERMES_WEB_UI_HOME as the running Studio server.\nEnable linked projects in the plugin center after trusting their source.`)
+    output(`Usage: ekko-studio plugins <command>\n\n  create <id> [directory]  Create and register a standalone project\n  link <directory>        Register an existing project\n  list                    List registered project directories\n  dev [id|directory]      Select a linked project in Studio\n  unlink <id>             Unregister; retain source, installed snapshot and data\n\nDefault projects: ${join(home, 'plugin-projects')}\nRegistry: ${registry(home)}\nUse the same HERMES_WEB_UI_HOME as the running Studio server.\nEnable linked projects in the plugin center after trusting their source.`)
     return
   }
   if (action === 'list') {

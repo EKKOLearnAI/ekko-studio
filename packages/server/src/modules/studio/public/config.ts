@@ -14,9 +14,8 @@ export const LEGACY_STUDIO_HOME_DIR_NAME = '.hermes-web-ui'
  * - CORS_ORIGINS: Comma/space-separated cross-origin allowlist. Default: same host only.
  *
  * Web UI storage:
- * - EKKO_STUDIO_HOME: Studio data home for auth token, credentials, logs, DB, and default uploads.
- * - HERMES_WEB_UI_HOME: Legacy compatibility alias for EKKO_STUDIO_HOME.
- * - HERMES_WEBUI_STATE_DIR: Legacy compatibility alias for EKKO_STUDIO_HOME.
+ * - HERMES_WEB_UI_HOME: Web UI data home for auth token, credentials, logs, DB, and default uploads.
+ * - HERMES_WEBUI_STATE_DIR: Compatibility alias for HERMES_WEB_UI_HOME.
  *   Default: ~/.hermes-web-ui if that directory already exists (also preferred when both exist),
  *   otherwise ~/.ekko-studio.
  * - UPLOAD_DIR: Upload directory override. Default: join(appHome, 'upload').
@@ -67,8 +66,7 @@ export function getWebUiHome(
   env: Record<string, string | undefined> = process.env,
   userHome: string = homedir(),
 ): string {
-  const explicit = env.EKKO_STUDIO_HOME?.trim()
-    || env.HERMES_WEB_UI_HOME?.trim()
+  const explicit = env.HERMES_WEB_UI_HOME?.trim()
     || env.HERMES_WEBUI_STATE_DIR?.trim()
   if (explicit) return resolve(explicit)
 

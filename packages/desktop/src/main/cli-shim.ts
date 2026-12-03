@@ -100,7 +100,7 @@ function windowsCliForwarder(runtimePlatform: string, runtimeVersion: string): s
     "const path=require('node:path')",
     "const cp=require('node:child_process')",
     'const args=process.argv.slice(1)',
-    "const explicit=(process.env.EKKO_STUDIO_HOME||process.env.HERMES_WEB_UI_HOME||process.env.HERMES_WEBUI_STATE_DIR||'').trim()",
+    "const explicit=(process.env.HERMES_WEB_UI_HOME||'').trim()||(process.env.HERMES_WEBUI_STATE_DIR||'').trim()",
     "const userHome=process.env.USERPROFILE||os.homedir()||''",
     "const legacyHome=path.resolve(userHome,'.hermes-web-ui')",
     "const isDir=p=>{try{return fs.statSync(p).isDirectory()}catch{return false}}",

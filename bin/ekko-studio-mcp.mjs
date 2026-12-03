@@ -58,9 +58,8 @@ Usage:
 
 Environment:
   HERMES_WEB_UI_URL       Web UI base URL. Default: ${DEFAULT_BASE_URL}
-  EKKO_STUDIO_HOME        Studio state directory. Defaults to ~/.hermes-web-ui if it exists, otherwise ~/.ekko-studio
-  HERMES_WEB_UI_HOME      Legacy Studio state directory override.
-  HERMES_WEBUI_STATE_DIR  Legacy fallback Studio state directory override.
+  HERMES_WEB_UI_HOME      Web UI state directory. Defaults to ~/.hermes-web-ui if it exists, otherwise ~/.ekko-studio
+  HERMES_WEBUI_STATE_DIR  Fallback Web UI state directory.
   HERMES_WEB_UI_PROFILE   Default Hermes profile when a tool call omits profile.
   HERMES_WEB_UI_TOKEN     Optional explicit API token.
   AUTH_TOKEN              Optional explicit API token fallback.

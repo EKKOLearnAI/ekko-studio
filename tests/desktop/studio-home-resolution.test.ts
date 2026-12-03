@@ -62,21 +62,19 @@ describe('Desktop data directory resolution', () => {
     expect(existsSync(join(legacyDir, 'new.txt'))).toBe(false)
     expect(existsSync(join(newDir, 'legacy.txt'))).toBe(false)
 
-    // 4. Explicit overrides always win: EKKO_STUDIO_HOME > HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR
-    const customNew = join(userHome, 'custom-ekko')
+    // 4. Explicit overrides always win: HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR
     const customLegacy = join(userHome, 'custom-legacy')
     const customState = join(userHome, 'custom-state')
-
-    expect(resolveStudioHome({
-      EKKO_STUDIO_HOME: customNew,
-      HERMES_WEB_UI_HOME: customLegacy,
-      HERMES_WEBUI_STATE_DIR: customState,
-    }, userHome)).toBe(resolve(customNew))
 
     expect(resolveStudioHome({
       HERMES_WEB_UI_HOME: customLegacy,
       HERMES_WEBUI_STATE_DIR: customState,
     }, userHome)).toBe(resolve(customLegacy))
+
+    expect(resolveStudioHome({
+      HERMES_WEB_UI_HOME: '   ',
+      HERMES_WEBUI_STATE_DIR: customState,
+    }, userHome)).toBe(resolve(customState))
 
     expect(resolveStudioHome({
       HERMES_WEBUI_STATE_DIR: customState,
@@ -114,7 +112,7 @@ describe('Desktop data directory resolution', () => {
     expect(calls).toEqual([['sessionData', resolve(stateDir)]])
   })
 
-  it('propagates EKKO_STUDIO_HOME alongside legacy env vars for device instances', () => {
+  it('propagates HERMES_WEB_UI_HOME and HERMES_WEBUI_STATE_DIR for device instances without adding EKKO_STUDIO_HOME', () => {
     const userHome = makeTempHome()
     const launch = deviceInstanceLaunch({
       home: join(userHome, '.ekko-studio'),
@@ -126,7 +124,7 @@ describe('Desktop data directory resolution', () => {
       packaged: false,
     })
 
-    expect(launch.env.EKKO_STUDIO_HOME).toBe(launch.home)
+    expect(launch.env.EKKO_STUDIO_HOME).toBeUndefined()
     expect(launch.env.HERMES_WEB_UI_HOME).toBe(launch.home)
     expect(launch.env.HERMES_WEBUI_STATE_DIR).toBe(launch.home)
   })
@@ -162,17 +160,21 @@ describe('Desktop data directory resolution', () => {
     mkdirSync(join(userHome, '.hermes-web-ui'), { recursive: true })
     expect(evalResolvedHome({})).toBe(resolve(userHome, '.hermes-web-ui'))
 
-    // Explicit EKKO_STUDIO_HOME wins
+    // Explicit HERMES_WEB_UI_HOME wins; whitespace-only falls back to HERMES_WEBUI_STATE_DIR
     const custom = join(userHome, 'win-explicit')
+    const stateFallback = join(userHome, 'win-state-fallback')
     expect(evalResolvedHome({
-      EKKO_STUDIO_HOME: custom,
-      HERMES_WEB_UI_HOME: join(userHome, 'win-legacy-env'),
+      HERMES_WEB_UI_HOME: custom,
+      HERMES_WEBUI_STATE_DIR: stateFallback,
     })).toBe(resolve(custom))
+    expect(evalResolvedHome({
+      HERMES_WEB_UI_HOME: '   ',
+      HERMES_WEBUI_STATE_DIR: stateFallback,
+    })).toBe(resolve(stateFallback))
   })
 
   it('checks legacy, new, and explicit studio homes in Windows NSIS installer process cleanup', () => {
     const nsh = readFileSync(resolve('packages/desktop/build/installer.nsh'), 'utf8')
-    expect(nsh).toContain("$$env:EKKO_STUDIO_HOME")
     expect(nsh).toContain("$$env:HERMES_WEB_UI_HOME")
     expect(nsh).toContain("$$env:HERMES_WEBUI_STATE_DIR")
     expect(nsh).toContain("'.hermes-web-ui'")

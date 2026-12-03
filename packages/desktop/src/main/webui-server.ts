@@ -722,7 +722,6 @@ export async function startWebUiServer(port = DEFAULT_PORT): Promise<string> {
     // Keep the bundled Hermes Agent, bridge, gateway, and Web UI path helpers
     // on the same ~/.hermes data directory on every platform.
     HERMES_HOME: agentHome,
-    EKKO_STUDIO_HOME: home,
     HERMES_WEB_UI_HOME: home,
     HERMES_WEBUI_STATE_DIR: home,
     AUTH_TOKEN: token,

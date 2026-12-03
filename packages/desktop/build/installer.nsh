@@ -43,7 +43,7 @@
     FileWrite $0 "function Get-DesktopRuntimeRoots {$\r$\n"
     FileWrite $0 "  $$roots = New-Object System.Collections.Generic.List[string]$\r$\n"
     FileWrite $0 "  $$homeCandidates = New-Object System.Collections.Generic.List[string]$\r$\n"
-    FileWrite $0 "  foreach ($$envHome in @($$env:EKKO_STUDIO_HOME, $$env:HERMES_WEB_UI_HOME, $$env:HERMES_WEBUI_STATE_DIR)) {$\r$\n"
+    FileWrite $0 "  foreach ($$envHome in @($$env:HERMES_WEB_UI_HOME, $$env:HERMES_WEBUI_STATE_DIR)) {$\r$\n"
     FileWrite $0 "    $$normalizedEnvHome = Normalize-Path ([string]$$envHome)$\r$\n"
     FileWrite $0 "    if ($$normalizedEnvHome) { $$homeCandidates.Add($$normalizedEnvHome) }$\r$\n"
     FileWrite $0 "  }$\r$\n"

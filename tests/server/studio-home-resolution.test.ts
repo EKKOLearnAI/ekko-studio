@@ -42,12 +42,11 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     expect(BIN_LEGACY_DIR_NAME).toBe(LEGACY_STUDIO_HOME_DIR_NAME)
   })
 
-  it('prefers explicit environment overrides in order: EKKO_STUDIO_HOME > HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR', () => {
+  it('prefers explicit environment overrides in order: HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR', () => {
     const userHome = makeTempHome()
     mkdirSync(join(userHome, '.hermes-web-ui'), { recursive: true })
     mkdirSync(join(userHome, '.ekko-studio'), { recursive: true })
 
-    const explicitNew = join(userHome, 'custom-ekko')
     const explicitLegacy = join(userHome, 'custom-legacy')
     const explicitState = join(userHome, 'custom-state')
 
@@ -59,19 +58,16 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
 
     for (const resolveHome of resolvers) {
       expect(resolveHome({
-        EKKO_STUDIO_HOME: explicitNew,
-        HERMES_WEB_UI_HOME: explicitLegacy,
-        HERMES_WEBUI_STATE_DIR: explicitState,
-      })).toBe(resolve(explicitNew))
-
-      expect(resolveHome({
-        EKKO_STUDIO_HOME: '   ',
         HERMES_WEB_UI_HOME: explicitLegacy,
         HERMES_WEBUI_STATE_DIR: explicitState,
       })).toBe(resolve(explicitLegacy))
 
       expect(resolveHome({
-        EKKO_STUDIO_HOME: '',
+        HERMES_WEB_UI_HOME: '   ',
+        HERMES_WEBUI_STATE_DIR: explicitState,
+      })).toBe(resolve(explicitState))
+
+      expect(resolveHome({
         HERMES_WEB_UI_HOME: '',
         HERMES_WEBUI_STATE_DIR: explicitState,
       })).toBe(resolve(explicitState))
@@ -143,7 +139,7 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     expect(resolveStudioHome({}, userHome)).toBe(resolve(userHome, '.ekko-studio'))
   })
 
-  it('treats a symlink pointing to an existing directory as a legacy directory', () => {
+  it('treats a symlink pointing to an existing directory as a legacy directory and falls back on a broken symlink', () => {
     if (process.platform === 'win32') return
     const userHome = makeTempHome()
     const actualDir = join(userHome, 'actual-legacy-storage')
@@ -152,6 +148,11 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
 
     expect(getWebUiHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
     expect(resolveStudioHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
+
+    const brokenHome = makeTempHome()
+    symlinkSync(join(brokenHome, 'missing-target'), join(brokenHome, '.hermes-web-ui'))
+    expect(getWebUiHome({}, brokenHome)).toBe(resolve(brokenHome, '.ekko-studio'))
+    expect(resolveStudioHome({}, brokenHome)).toBe(resolve(brokenHome, '.ekko-studio'))
   })
 
   it('resolves plugin CLI registry consistently via bin/hermes-web-ui.mjs subprocess', () => {
@@ -177,11 +178,11 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     mkdirSync(join(userHome, '.hermes-web-ui'), { recursive: true })
     expect(runList().registry).toBe(join(userHome, '.hermes-web-ui', 'plugins', 'development'))
 
-    // Explicit EKKO_STUDIO_HOME wins over both directories and legacy env vars
+    // Explicit HERMES_WEB_UI_HOME wins over both directories and HERMES_WEBUI_STATE_DIR
     const explicit = join(userHome, 'explicit-cli-home')
     expect(runList({
-      EKKO_STUDIO_HOME: explicit,
-      HERMES_WEB_UI_HOME: join(userHome, 'ignored-legacy-env'),
+      HERMES_WEB_UI_HOME: explicit,
+      HERMES_WEBUI_STATE_DIR: join(userHome, 'ignored-state-env'),
     }).registry).toBe(join(explicit, 'plugins', 'development'))
   })
 
@@ -221,14 +222,23 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     expect(dual.studioHome).toBe(join(userHome, '.hermes-web-ui'))
     expect(dual.npmPrefix).toBe(join(userHome, '.hermes-web-ui', 'coding-agent', 'npm'))
 
-    // Explicit EKKO_STUDIO_HOME overrides both directories and legacy vars
+    // Explicit HERMES_WEB_UI_HOME overrides both directories and HERMES_WEBUI_STATE_DIR
     const explicit = join(userHome, 'docker-explicit')
     const override = runProbe({
-      EKKO_STUDIO_HOME: explicit,
-      HERMES_WEB_UI_HOME: join(userHome, 'ignored'),
+      HERMES_WEB_UI_HOME: explicit,
+      HERMES_WEBUI_STATE_DIR: join(userHome, 'ignored'),
     })
     expect(override.studioHome).toBe(explicit)
     expect(override.npmPrefix).toBe(join(explicit, 'coding-agent', 'npm'))
+
+    // Whitespace-only HERMES_WEB_UI_HOME falls back to HERMES_WEBUI_STATE_DIR
+    const stateDir = join(userHome, 'docker-state-fallback')
+    const whitespaceFallback = runProbe({
+      HERMES_WEB_UI_HOME: '   ',
+      HERMES_WEBUI_STATE_DIR: stateDir,
+    })
+    expect(whitespaceFallback.studioHome).toBe(stateDir)
+    expect(whitespaceFallback.npmPrefix).toBe(join(stateDir, 'coding-agent', 'npm'))
   })
 
   it('reads tokens using the unified studio home precedence in ekko-studio-mcp and skill scripts', async () => {
@@ -301,15 +311,141 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
       await callImageSkill()
       expect(receivedTokens.slice(-2)).toEqual(['Bearer token-legacy', 'Bearer token-legacy'])
 
-      // Explicit EKKO_STUDIO_HOME wins over both directories and HERMES_WEB_UI_HOME
+      // Explicit HERMES_WEB_UI_HOME wins over both directories and HERMES_WEBUI_STATE_DIR
       const explicitDir = join(userHome, 'explicit-token-home')
       mkdirSync(explicitDir, { recursive: true })
       writeFileSync(join(explicitDir, '.token'), 'token-explicit\n')
-      await callMcpOpenApi({ EKKO_STUDIO_HOME: explicitDir, HERMES_WEB_UI_HOME: join(userHome, '.hermes-web-ui') })
-      await callImageSkill({ EKKO_STUDIO_HOME: explicitDir, HERMES_WEB_UI_HOME: join(userHome, '.hermes-web-ui') })
+      await callMcpOpenApi({ HERMES_WEB_UI_HOME: explicitDir, HERMES_WEBUI_STATE_DIR: join(userHome, '.hermes-web-ui') })
+      await callImageSkill({ HERMES_WEB_UI_HOME: explicitDir, HERMES_WEBUI_STATE_DIR: join(userHome, '.hermes-web-ui') })
       expect(receivedTokens.slice(-2)).toEqual(['Bearer token-explicit', 'Bearer token-explicit'])
     } finally {
       await new Promise<void>(resolveClose => server.close(() => resolveClose()))
     }
   })
+
+  it('keeps existing ~/.hermes-web-ui users managed MCP configs unchanged without rewriting on upgrade', async () => {
+    const userHome = makeTempHome()
+    const legacyHome = join(userHome, '.hermes-web-ui')
+    const hermesHome = join(userHome, '.hermes')
+    const installedBin = join(userHome, 'installed', 'ekko-studio-mcp.mjs')
+    mkdirSync(legacyHome, { recursive: true })
+    mkdirSync(hermesHome, { recursive: true })
+    mkdirSync(join(userHome, 'installed'), { recursive: true })
+    writeFileSync(installedBin, '#!/usr/bin/env node\n')
+
+    const hermesConfigPath = join(hermesHome, 'config.yaml')
+    const buildLegacyYaml = () => {
+      const servers = [
+        { name: 'ekko-studio-api', toolset: 'api' },
+        { name: 'ekko-studio-plugins', toolset: 'plugins' },
+        { name: 'ekko-studio-browser', toolset: 'browser' },
+        { name: 'ekko-studio-use', toolset: 'use', timeout: 1860 },
+        { name: 'ekko-studio-interaction', toolset: 'plan' },
+      ]
+      const lines = ['# Existing user comment must stay untouched', 'mcp_servers:']
+      for (const s of servers) {
+        lines.push(`  ${s.name}:`)
+        lines.push(`    command: ${JSON.stringify(process.execPath)}`)
+        lines.push('    args:')
+        lines.push(`      - ${JSON.stringify(installedBin)}`)
+        lines.push(`      - ${JSON.stringify(s.toolset)}`)
+        if (s.timeout) lines.push(`    timeout: ${s.timeout}`)
+        lines.push('    env:')
+        lines.push('      ELECTRON_RUN_AS_NODE: "1"')
+        lines.push('      HERMES_WEB_UI_URL: "http://127.0.0.1:8648"')
+        lines.push(`      HERMES_WEB_UI_HOME: ${JSON.stringify(legacyHome)}`)
+        lines.push(`      HERMES_WEBUI_STATE_DIR: ${JSON.stringify(legacyHome)}`)
+        lines.push('      HERMES_WEB_UI_PROFILE: "default"')
+        lines.push(`      HERMES_MCP_SERVER_NAME: ${JSON.stringify(s.name)}`)
+        lines.push(`      HERMES_MCP_TOOLSET: ${JSON.stringify(s.toolset)}`)
+        lines.push('      HERMES_MCP_USER_CLARIFICATION: "0"')
+        lines.push('      HERMES_WEB_UI_MANAGED_MCP: "1"')
+        lines.push('    enabled: true')
+      }
+      return `${lines.join('\n')}\n`
+    }
+    const originalYaml = buildLegacyYaml()
+    writeFileSync(hermesConfigPath, originalYaml, 'utf8')
+
+    const script = `
+      const assert = require('node:assert/strict');
+      const { configureProfileConfig } = require('./packages/server/src/modules/studio/public/profile-config');
+      const hermesProfile = require('./packages/server/src/modules/hermes/services/profiles/profile');
+      const hermesConfig = require('./packages/server/src/modules/hermes/services/profiles/config');
+      configureProfileConfig({
+        buildModelGroups: hermesConfig.buildModelGroups,
+        getProfilesBaseDir: () => require('node:path').join(${JSON.stringify(hermesHome)}, 'profiles'),
+        getProfileDir: hermesProfile.getProfileDir,
+        getActiveProfileName: hermesProfile.getActiveProfileName,
+        listProfileNames: hermesProfile.listProfileNamesFromDisk,
+        providerEnvironmentMap: hermesConfig.PROVIDER_ENV_MAP,
+        readConfigYaml: hermesConfig.readConfigYaml,
+        readConfigYamlForProfile: hermesConfig.readConfigYamlForProfile,
+        safeReadFile: async () => null,
+        saveEnvValue: hermesConfig.saveEnvValue,
+        saveEnvValueForProfile: hermesConfig.saveEnvValueForProfile,
+        updateConfigYaml: hermesConfig.updateConfigYaml,
+        updateConfigYamlForProfile: hermesConfig.updateConfigYamlForProfile,
+      });
+      const { injectBundledMcpServer } = require('./packages/server/src/modules/hermes/services/mcp/studio-autoinject');
+      const { injectManagedEkkoMcpServers } = require('./packages/server/src/modules/ekko/services/mcp');
+      (async () => {
+        const hermesRes = await injectBundledMcpServer();
+        assert.deepEqual(hermesRes.targets, [{ profile: 'default', status: 'unchanged' }]);
+        let replaced = false;
+        const legacyServers = Object.fromEntries([
+          ['ekko-studio-api', 'api'],
+          ['ekko-studio-plugins', 'plugins'],
+          ['ekko-studio-browser', 'browser'],
+          ['ekko-studio-use', 'use'],
+        ].map(([name, toolset]) => [name, {
+          command: process.execPath,
+          args: [${JSON.stringify(installedBin)}, toolset],
+          env: {
+            ELECTRON_RUN_AS_NODE: '1',
+            HERMES_WEB_UI_URL: 'http://127.0.0.1:8648',
+            HERMES_WEB_UI_HOME: ${JSON.stringify(legacyHome)},
+            HERMES_WEBUI_STATE_DIR: ${JSON.stringify(legacyHome)},
+            HERMES_WEB_UI_PROFILE: 'default',
+            HERMES_MCP_SERVER_NAME: name,
+            HERMES_MCP_TOOLSET: toolset,
+            HERMES_MCP_NATIVE_TASK_PLAN: '1',
+            HERMES_WEB_UI_MANAGED_MCP: '1',
+          },
+          enabled: true,
+        }]));
+        const ekkoRes = injectManagedEkkoMcpServers({
+          profiles: () => [],
+          config: {
+            read: () => ({ mcp: { profiles: { default: { servers: legacyServers } } } }),
+            replace: () => { replaced = true },
+          },
+        });
+        assert.deepEqual(ekkoRes.targets, [{ profile: 'default', status: 'unchanged' }]);
+        assert.equal(replaced, false);
+        process.stdout.write('ok\\n', () => process.exit(0));
+      })().catch(err => { console.error(err); process.exit(1); });
+    `
+    const { stdout } = await execFileAsync(process.execPath, ['-r', 'ts-node/register', '-e', script], {
+      cwd: resolve('.'),
+      timeout: 30_000,
+      env: {
+        PATH: process.env.PATH || '',
+        HOME: userHome,
+        USERPROFILE: userHome,
+        HERMES_HOME: hermesHome,
+        HERMES_WEB_UI_MCP_BIN: installedBin,
+        HERMES_WEB_UI_ALLOW_TRANSIENT_MCP_AUTOINJECT: '1',
+        PORT: '8648',
+        TS_NODE_PROJECT: 'packages/server/tsconfig.json',
+        TS_NODE_COMPILER_OPTIONS: '{"rootDir":"."}',
+        TS_NODE_FILES: 'true',
+        TS_NODE_TRANSPILE_ONLY: 'true',
+      },
+    })
+    expect(stdout.trim()).toBe('ok')
+    expect(readFileSync(hermesConfigPath, 'utf8')).toBe(originalYaml)
+    expect(existsSync(`${hermesConfigPath}.bak`)).toBe(false)
+    expect(existsSync(join(userHome, '.ekko-studio'))).toBe(false)
+  }, 35_000)
 })

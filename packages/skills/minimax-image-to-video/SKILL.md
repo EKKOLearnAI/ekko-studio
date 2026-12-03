@@ -39,10 +39,9 @@ Use `http://127.0.0.1:8647` for the development API backend and `http://127.0.0.
 Always send the Hermes Web UI server bearer token. Resolve it in this order:
 
 1. `AUTH_TOKEN`, if set.
-2. `${EKKO_STUDIO_HOME}/.token`, if `EKKO_STUDIO_HOME` is set.
-3. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
-4. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
-5. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
+2. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
+3. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
+4. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
 
 If the run instructions include `[Current Hermes profile: <name>]`, send the exact profile in `X-Hermes-Profile`. If no profile is provided, omit that header.
 
@@ -72,7 +71,7 @@ Example:
 
 ```bash
 TOKEN="${AUTH_TOKEN:-}"
-STUDIO_HOME="${EKKO_STUDIO_HOME:-${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}}"
+STUDIO_HOME="${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}"
 if [ -z "$STUDIO_HOME" ]; then
   if [ -d "$HOME/.hermes-web-ui" ]; then
     STUDIO_HOME="$HOME/.hermes-web-ui"

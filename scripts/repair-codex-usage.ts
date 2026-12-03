@@ -20,7 +20,6 @@ async function main() {
   // Server modules initialize logging/config on import. Isolate those side effects
   // from the user's running app; the explicit --db remains the only repair target.
   const scratch = mkdtempSync(join(tmpdir(), 'studio-usage-repair-'))
-  process.env.EKKO_STUDIO_HOME = scratch
   process.env.HERMES_WEB_UI_HOME = scratch
   const { findRollout } = await import('../packages/server/src/modules/coding-agents/services/codex/model')
   const { readCodexUsageFile } = await import('../packages/server/src/modules/coding-agents/services/codex/usage')

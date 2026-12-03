@@ -393,7 +393,6 @@ function startDaemon(port) {
     NODE_ENV: 'production',
     PORT: String(port),
     AUTH_TOKEN: token,
-    EKKO_STUDIO_HOME: WEB_UI_HOME,
     HERMES_WEB_UI_HOME: WEB_UI_HOME,
     HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
   }
@@ -702,7 +701,6 @@ Options:
         ...process.env,
         NODE_ENV: 'production',
         PORT: String(port),
-        EKKO_STUDIO_HOME: WEB_UI_HOME,
         HERMES_WEB_UI_HOME: WEB_UI_HOME,
         HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
       }

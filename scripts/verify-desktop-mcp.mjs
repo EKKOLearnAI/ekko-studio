@@ -15,7 +15,6 @@ try {
     for (const toolset of ['api', 'plugins', 'browser', 'use', 'plan']) {
       const env = {
         ...process.env,
-        EKKO_STUDIO_HOME: state,
         HERMES_WEB_UI_HOME: state,
         HERMES_WEBUI_STATE_DIR: state,
         HERMES_HOME: state,

@@ -49,8 +49,7 @@ function isExistingDirectory(path) {
 }
 
 function resolveStudioHome() {
-  const explicit = process.env.EKKO_STUDIO_HOME?.trim()
-    || process.env.HERMES_WEB_UI_HOME?.trim()
+  const explicit = process.env.HERMES_WEB_UI_HOME?.trim()
     || process.env.HERMES_WEBUI_STATE_DIR?.trim()
   if (explicit) return resolve(explicit)
   const legacyDir = resolve(homedir(), '.hermes-web-ui')
@@ -93,7 +92,7 @@ if (outputPath && extname(outputPath).toLowerCase() !== '.mp4') fail('--output-p
 
 const token = firstToken()
 if (!token) {
-  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, EKKO_STUDIO_HOME, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token.')
+  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token.')
 }
 const baseUrl = String(
   process.env.HERMES_WEB_UI_URL || `http://127.0.0.1:${process.env.PORT || '8648'}`,
