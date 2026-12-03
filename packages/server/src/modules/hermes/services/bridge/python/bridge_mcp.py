@@ -4,7 +4,24 @@ from __future__ import annotations
 import importlib
 import json
 import os
+from types import ModuleType
 from typing import Any
+
+
+def import_hermes_mcp_module(component: str) -> ModuleType:
+    """Load a reorganized or legacy Hermes MCP module."""
+    names = [f"tools.mcp.{component}"]
+    if component != "client":
+        names.append(f"tools.mcp_tool_{component}")
+    for name in names:
+        try:
+            return importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            # Fall back only when the candidate or its parent package is absent.
+            missing = exc.name
+            if not missing or (missing != name and not name.startswith(f"{missing}.")):
+                raise
+    return importlib.import_module("tools.mcp_tool")
 
 
 def install_studio_mcp_env() -> None:
@@ -14,12 +31,7 @@ def install_studio_mcp_env() -> None:
     owner = json.loads(raw)
     if not isinstance(owner, dict) or not owner.get("HERMES_WEB_UI_URL"):
         raise RuntimeError("Studio Bridge MCP owner environment is invalid")
-    try:
-        module = importlib.import_module("tools.mcp_tool_config")
-    except ModuleNotFoundError as exc:
-        if exc.name != "tools.mcp_tool_config":
-            raise
-        module = importlib.import_module("tools.mcp_tool")
+    module = import_hermes_mcp_module("config")
     original = getattr(module, "_build_safe_env", None)
     if not callable(original):
         raise RuntimeError("Hermes runtime does not expose the MCP launch environment builder")
