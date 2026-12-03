@@ -96,10 +96,15 @@ function windowsCliForwarder(runtimePlatform: string, runtimeVersion: string): s
   const version = jsSingleQuoted(runtimeVersion)
   return [
     "const fs=require('node:fs')",
+    "const os=require('node:os')",
     "const path=require('node:path')",
     "const cp=require('node:child_process')",
     'const args=process.argv.slice(1)',
-    "const webUiHome=process.env.HERMES_WEB_UI_HOME||process.env.HERMES_WEBUI_STATE_DIR||path.join(process.env.USERPROFILE||'','.hermes-web-ui')",
+    "const explicit=(process.env.HERMES_WEB_UI_HOME||'').trim()||(process.env.HERMES_WEBUI_STATE_DIR||'').trim()",
+    "const userHome=process.env.USERPROFILE||os.homedir()||''",
+    "const legacyHome=path.resolve(userHome,'.hermes-web-ui')",
+    "const isDir=p=>{try{return fs.statSync(p).isDirectory()}catch{return false}}",
+    "const webUiHome=explicit?path.resolve(explicit):(isDir(legacyHome)?legacyHome:path.resolve(userHome,'.ekko-studio'))",
     "let runtime=(process.env.HERMES_DESKTOP_RUNTIME_DIR||'').trim()",
     `if(!runtime){try{const active=JSON.parse(fs.readFileSync(path.join(webUiHome,'desktop-runtime','active-version.json'),'utf8'));if(active.platform===${platform}&&typeof active.runtimeDirectory==='string'&&active.runtimeDirectory.trim()&&fs.existsSync(active.runtimeDirectory))runtime=active.runtimeDirectory.trim()}catch{}}`,
     `if(!runtime)runtime=path.join(webUiHome,'desktop-runtime','hermes',${version},${platform})`,

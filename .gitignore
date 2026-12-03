@@ -27,6 +27,7 @@ pnpm-workspace.yaml
 packages/server/data/
 packages/server/node_modules/
 .hermes-web-ui/
+.ekko-studio/
 packages/desktop/dist/
 packages/desktop/release/
 packages/desktop/release-update-test/

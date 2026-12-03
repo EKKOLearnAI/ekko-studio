@@ -11,7 +11,7 @@ import path from 'node:path'
 // Exemption from this check is never authorization to delete their data.
 const protectedSegments = new Set(['.git', 'node_modules', '.pio', '__pycache__'])
 const protectedTrees = [
-  'dist', 'dist-ssr', 'logs', 'hermes_data', '.hermes', '.hermes-web-ui', '.ekko',
+  'dist', 'dist-ssr', 'logs', 'hermes_data', '.hermes', '.hermes-web-ui', '.ekko-studio', '.ekko',
   '.claude', '.codex', 'packages/server/data', 'packages/ekko-agent/.ekko',
   'packages/desktop/resources', 'packages/desktop/release',
   'packages/desktop/release-update-test', 'release/npm', 'release/tos',

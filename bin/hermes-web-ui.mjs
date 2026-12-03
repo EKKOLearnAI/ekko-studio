@@ -4,7 +4,8 @@ import { resolve, dirname, join, delimiter } from 'path'
 import { fileURLToPath } from 'url'
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync, openSync, chmodSync, statSync, existsSync, realpathSync } from 'fs'
 import { randomBytes, scryptSync } from 'crypto'
-import { homedir } from 'os'
+
+import { resolveStudioHome } from './studio-home.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const __filename = fileURLToPath(import.meta.url)
@@ -14,9 +15,7 @@ const pkg = JSON.parse(readFileSync(resolve(pkgDir, 'package.json'), 'utf-8'))
 const VERSION = pkg.version
 const PACKAGE_NAME = pkg.name
 const CLI_NAME = PACKAGE_NAME === 'ekko-studio' ? 'ekko-studio-web' : 'hermes-web-ui'
-const WEB_UI_HOME = process.env.HERMES_WEB_UI_HOME?.trim()
-  ? resolve(process.env.HERMES_WEB_UI_HOME.trim())
-  : resolve(homedir(), '.hermes-web-ui')
+const WEB_UI_HOME = resolveStudioHome()
 const PID_DIR = WEB_UI_HOME
 const PID_FILE = join(PID_DIR, 'server.pid')
 const LOG_FILE = join(PID_DIR, 'server.log')
@@ -389,7 +388,14 @@ function startDaemon(port) {
 
   const logStream = openSync(LOG_FILE, 'a')
   const windowsShell = process.platform === 'win32' ? getWindowsShell() : null
-  const serverEnv = { ...process.env, NODE_ENV: 'production', PORT: String(port), AUTH_TOKEN: token }
+  const serverEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    PORT: String(port),
+    AUTH_TOKEN: token,
+    HERMES_WEB_UI_HOME: WEB_UI_HOME,
+    HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
+  }
   if (windowsShell) {
     serverEnv.SHELL = serverEnv.SHELL?.trim() || windowsShell
     serverEnv.ComSpec = serverEnv.ComSpec?.trim() || windowsShell
@@ -695,6 +701,8 @@ Options:
         ...process.env,
         NODE_ENV: 'production',
         PORT: String(port),
+        HERMES_WEB_UI_HOME: WEB_UI_HOME,
+        HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
       }
       if (windowsShell) {
         serverEnv.SHELL = serverEnv.SHELL?.trim() || windowsShell

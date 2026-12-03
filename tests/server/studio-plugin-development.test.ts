@@ -301,7 +301,7 @@ it('creates a project from an installed npm layout without the Studio source che
   const installation = join(home, 'node_modules/ekko-studio')
   await mkdir(join(installation, 'bin'), { recursive: true })
   await mkdir(join(installation, 'dist'), { recursive: true })
-  for (const file of ['package.json', 'bin/hermes-web-ui.mjs', 'bin/plugin-development.mjs']) await cp(resolve(file), join(installation, file))
+  for (const file of ['package.json', 'bin/hermes-web-ui.mjs', 'bin/plugin-development.mjs', 'bin/studio-home.mjs']) await cp(resolve(file), join(installation, file))
   await cp(resolve('packages/plugin-sdk'), join(installation, 'dist/plugin-sdk'), { recursive: true })
   await promisify(execFile)(process.execPath, [join(installation, 'bin/hermes-web-ui.mjs'), 'plugins', 'create', 'installed-demo'], { env: { ...process.env, HERMES_WEB_UI_HOME: home } })
   await access(join(home, 'plugin-projects/installed-demo/sdk/src/index.ts'))

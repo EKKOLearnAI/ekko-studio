@@ -1,10 +1,12 @@
 import { mkdir, readFile, writeFile, realpath, readdir, rm, cp, link, unlink } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
-import { homedir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { resolveStudioHome } from './studio-home.mjs'
 
-export const pluginHome = () => resolve(process.env.HERMES_WEB_UI_HOME?.trim() || process.env.HERMES_WEBUI_STATE_DIR?.trim() || join(homedir(), '.hermes-web-ui'))
+export const pluginHome = (env = process.env, userHome) => (
+  userHome === undefined ? resolveStudioHome(env) : resolveStudioHome(env, userHome)
+)
 const registry = home => join(home, 'plugins', 'development')
 function identifier(id) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9._-]{0,79}$/.test(id) || id.includes('..') || ['constructor', 'prototype'].includes(id)) throw new Error('Invalid plugin id: use lowercase letters, numbers, dots, underscores and hyphens.')
