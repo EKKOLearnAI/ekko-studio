@@ -2,7 +2,7 @@ import { trackStarSubmission } from '@/utils/star-interactions'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { chatSessionAgentAvatar, PERSON_AVATAR } from '@/utils/chat-agent-avatar'
 import { deleteSessionMessages, type MessageDeletionResult } from '@/api/studio/sessions'
-import { isNativeCodingAgent } from '@/utils/agent-catalog'
+import { agentSupportsSessionModelSwitching, isNativeCodingAgent } from '@/utils/agent-catalog'
 import { historySessionSource, isBuiltinEkkoSession } from '@/utils/hermes/session-agent'
 import { isKnownEkkoSessionCommand } from '@/utils/hermes/bridge-session-commands'
 import { normalizeRunUsage, type RunUsageSummary } from '@/utils/run-usage'
@@ -2478,40 +2478,44 @@ function createChatState(scopedSessionId?: string) {
     return session
   }
 
-  async function switchSessionModel(modelId: string, provider?: string, sessionId?: string, apiMode?: ProviderApiMode): Promise<boolean> {
+  async function switchSessionModel(modelId: string, provider?: string, sessionId?: string, apiMode?: ProviderApiMode, reasoningEffort?: string): Promise<boolean> {
     const targetId = sessionId || activeSession.value?.id
     if (!targetId) return false
     const target = sessions.value.find(s => s.id === targetId)
     const activeTarget = activeSession.value?.id === targetId ? activeSession.value : null
     const session = target || activeTarget
-    if (session?.codingAgentMode === 'global' && isProviderAgentSession(session)) return false
+    const isGlobalCodingAgent = session?.codingAgentMode === 'global' && isProviderAgentSession(session)
+    if (isGlobalCodingAgent && !agentSupportsSessionModelSwitching(session.codingAgentId || session.agent || '')) return false
     const previousProvider = String(target?.provider ?? activeTarget?.provider ?? '')
-    const nextProvider = provider || ''
-    const shouldClearRuntimeCredentials = previousProvider !== nextProvider && (
+    const nextProvider = isGlobalCodingAgent ? (previousProvider === 'global' ? 'global' : '') : (provider || '')
+    const shouldClearRuntimeCredentials = !isGlobalCodingAgent && previousProvider !== nextProvider && (
       isProviderAgentSession(target) || isProviderAgentSession(activeTarget)
     )
-    const preservedApiMode = apiMode || (previousProvider === nextProvider
-      ? (shouldPreserveRuntimeApiMode(target) ? target?.apiMode : undefined) ||
-        (shouldPreserveRuntimeApiMode(activeTarget) ? activeTarget?.apiMode : undefined)
-      : undefined)
+    const preservedApiMode = isGlobalCodingAgent
+      ? undefined
+      : apiMode || (previousProvider === nextProvider
+        ? (shouldPreserveRuntimeApiMode(target) ? target?.apiMode : undefined) ||
+          (shouldPreserveRuntimeApiMode(activeTarget) ? activeTarget?.apiMode : undefined)
+        : undefined)
+    const nextReasoningEffort = isGlobalCodingAgent ? (reasoningEffort || undefined) : undefined
     const isLocalOnly = target?.isLocalOnly === true || activeTarget?.isLocalOnly === true
     if (!isLocalOnly) {
       await reasoningEffortWriteChains.get(targetId)?.catch(() => false)
-      const ok = await setSessionModel(targetId, modelId, provider || '', preservedApiMode)
+      const ok = await setSessionModel(targetId, modelId, nextProvider, preservedApiMode, isGlobalCodingAgent ? (reasoningEffort ?? '') : undefined)
       if (!ok) return false
     }
     if (target) {
       target.model = modelId
-      target.provider = provider || ''
+      target.provider = nextProvider
       target.apiMode = preservedApiMode
-      target.reasoningEffort = undefined
+      target.reasoningEffort = nextReasoningEffort
       if (shouldClearRuntimeCredentials) clearCodingAgentRuntimeCredentials(target)
     }
     if (activeTarget) {
       activeTarget.model = modelId
-      activeTarget.provider = provider || ''
+      activeTarget.provider = nextProvider
       activeTarget.apiMode = preservedApiMode
-      activeTarget.reasoningEffort = undefined
+      activeTarget.reasoningEffort = nextReasoningEffort
       if (shouldClearRuntimeCredentials) clearCodingAgentRuntimeCredentials(activeTarget)
     }
     return true
@@ -4065,7 +4069,7 @@ function createChatState(scopedSessionId?: string) {
         session_id: sid,
         profile: sessionProfile,
         model: isCodingAgentExecution
-          ? (codingAgentMode === 'global' ? activeSession.value?.model || undefined : sessionModel || undefined)
+          ? (codingAgentMode === 'global' ? (activeSession.value?.model ?? '') : sessionModel || undefined)
           : shouldSendInitialSessionConfig ? sessionModel || undefined : undefined,
         provider: isCodingAgentExecution
           ? (codingAgentMode === 'global' ? undefined : sessionProvider || undefined)
@@ -4091,7 +4095,9 @@ function createChatState(scopedSessionId?: string) {
             }
           : {}),
         // An absent override preserves the agent's native reasoning setting.
-        reasoning_effort: activeSession.value?.reasoningEffort || undefined,
+        reasoning_effort: isCodingAgentExecution && codingAgentMode === 'global'
+          ? (activeSession.value?.reasoningEffort ?? '')
+          : (activeSession.value?.reasoningEffort || undefined),
         permission_mode: runtimeMode.value === 'global_agent' || sessionSource === 'workflow' || sessionSource === 'group_chat'
           ? 'full_access'
           : (activeSession.value?.permissionMode || 'full_access'),

@@ -3,9 +3,18 @@ import { createInterface } from 'node:readline'
 import type { CodingAgentImageInput } from '../../protocol/types'
 import type { RequestToolApproval } from '../../protocol/acp/permission'
 
+export interface ZcodeModelSelection {
+  providerId: string
+  modelId: string
+  options?: { reasoningLevel?: string }
+}
+
 interface ApprovalTurn {
   workspaceDir: string
   nativeSessionId?: string
+  mode?: 'build' | 'yolo' | 'plan'
+  modelSelection?: ZcodeModelSelection
+  thoughtLevel?: string
   text: string
   images: CodingAgentImageInput[]
   approve?: RequestToolApproval
@@ -18,7 +27,10 @@ interface ApprovalTurn {
 export function startZcodeApprovalTurn(child: ChildProcess, host: ApprovalTurn) {
   const reader = createInterface({ input: child.stdout! })
   const pending = new Map<string, AbortController>()
+  const targetMode = host.mode || 'build'
   let sessionId = '', turnId = '', closed = false
+  let modelApplied = !host.modelSelection
+  let thoughtApplied = !host.thoughtLevel || Boolean(host.modelSelection?.options?.reasoningLevel)
   let expected = host.nativeSessionId ? 'session/resume' : 'session/create'
   const workspace = { workspaceKey: host.workspaceDir, workspacePath: host.workspaceDir }
   const write = (frame: object) => {
@@ -96,9 +108,15 @@ export function startZcodeApprovalTurn(child: ChildProcess, host: ApprovalTurn) 
           if (!session?.sessionId || session.workspace?.workspacePath !== workspace.workspacePath ||
               (host.nativeSessionId && session.sessionId !== host.nativeSessionId)) throw new Error('ZCode returned an unexpected session')
           sessionId = session.sessionId
-          if (session.mode !== 'build') {
+          if (method === 'session/setModel') modelApplied = true
+          if (method === 'session/setThoughtLevel') thoughtApplied = true
+          if (session.mode !== targetMode) {
             if (method !== 'session/resume') throw new Error('ZCode did not activate approval mode')
-            request('session/setMode', { sessionId, mode: 'build' })
+            request('session/setMode', { sessionId, mode: targetMode })
+          } else if (!modelApplied && host.modelSelection) {
+            request('session/setModel', { sessionId, model: host.modelSelection, persistAsWorkspaceLastUsed: false })
+          } else if (!thoughtApplied && host.thoughtLevel) {
+            request('session/setThoughtLevel', { sessionId, thoughtLevel: host.thoughtLevel, persistAsWorkspaceLastUsed: false })
           } else {
             host.session(sessionId)
             request('session/subscribe', { sessionId, deliveryKind: 'desktop-continuous' })
@@ -115,5 +133,5 @@ export function startZcodeApprovalTurn(child: ChildProcess, host: ApprovalTurn) 
       if (p.type === 'turn.completed') finish()
     } catch (error) { finish(error instanceof Error ? error.message : String(error)) }
   })
-  request(expected, host.nativeSessionId ? { workspace, sessionId: host.nativeSessionId } : { workspace, mode: 'build' })
+  request(expected, host.nativeSessionId ? { workspace, sessionId: host.nativeSessionId } : { workspace, mode: targetMode })
 }

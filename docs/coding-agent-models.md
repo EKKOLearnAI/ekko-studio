@@ -181,10 +181,13 @@ thinking. ACP thought-level choices describe its current model and are attached
 only to that model. Without advertised choices, Studio cannot offer a validated
 effort selector; this does not establish that the model cannot reason. Some
 agents fix their effort internally or do not expose it through discovery.
-The new-chat draft allows effort selection before starting. Created and restored
-global Coding Agent single chats display effort as read-only, even after native
-discovery succeeds. Refreshing native capabilities never clears their saved
-effort. Subsequent global messages retain the selected effort and native model ID.
+The new-chat draft allows model and effort selection before starting. Created and
+restored global Coding Agent single chats also allow switching native models
+(including reverting to the Agent default) and supported reasoning efforts
+mid-conversation while preserving the native session ID, unless a plugin Agent
+explicitly sets `features.modelSwitching: false`. Refreshing native capabilities
+never clears a saved effort. Subsequent global messages apply the updated native
+model ID and reasoning effort.
 Scoped Coding Agent single chats allow effort changes using the selected model's
 supported levels, and subsequent messages use the updated effort.
 

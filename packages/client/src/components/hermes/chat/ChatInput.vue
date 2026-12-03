@@ -2,6 +2,7 @@
 import { DEFAULT_REASONING_EFFORTS, agentReasoningEffortOptions, agentReasoningEffortValue, modelReasoningEfforts } from '@/utils/model-reasoning-effort'
 import type { NativeEffortChoice } from '@/utils/native-model-families'
 import { isBuiltinEkkoSession, isExternalCodingAgentSession, isHermesSession } from '@/utils/hermes/session-agent'
+import { agentSupportsSessionModelSwitching } from '@/utils/agent-catalog'
 import { EKKO_SESSION_COMMAND_DEFINITIONS } from '@/utils/hermes/bridge-session-commands'
 import type { Attachment, Session } from '@/stores/hermes/chat'
 import { useChatStore } from '@/stores/hermes/chat'
@@ -105,7 +106,10 @@ const defaultReasoningEffortLabel = computed(() => t(props.reasoningEffortDisabl
   ? 'chat.reasoningEffort.options.default' : 'chat.reasoningEffort.options.none'))
 const isMoaSession = computed(() => reasoningSession.value?.provider === 'moa')
 const isGlobalCodingAgentSession = computed(() => reasoningSession.value?.codingAgentMode === 'global')
-const isReadOnlyCodingAgentEffort = computed(() => !props.draft && isGlobalCodingAgentSession.value && isExternalCodingAgentSession(composerSession.value))
+const isReadOnlyCodingAgentEffort = computed(() =>
+  !props.draft && isGlobalCodingAgentSession.value && isExternalCodingAgentSession(composerSession.value)
+  && !agentSupportsSessionModelSwitching(composerSession.value?.codingAgentId || composerSession.value?.agent || ''),
+)
 function effortLabel(value: string) {
   return DEFAULT_REASONING_EFFORTS.includes(value) || ['ultra', 'disabled', 'enabled'].includes(value) ? t(`chat.reasoningEffort.options.${value}`) : value
 }
@@ -177,7 +181,9 @@ watch([reasoningEffortOptions, requestedReasoningEffort, canEditReasoningEffort]
     return
   }
   const fallback = agentReasoningEffortValue('', options)
-  if ((!requested && fallback) || (!isGlobalCodingAgentSession.value && requested && !options.some(option => option.value === requested))) {
+  const shouldAutoWrite = (!isGlobalCodingAgentSession.value || props.draft)
+    && ((!requested && fallback) || (!isGlobalCodingAgentSession.value && requested && !options.some(option => option.value === requested)))
+  if (shouldAutoWrite) {
     if (!props.draft && !props.managedReasoningEffort) {
       const key = JSON.stringify([chatStore.activeSessionId,
         reasoningSession.value?.profile, reasoningSession.value?.provider, reasoningSession.value?.model, requested, fallback])

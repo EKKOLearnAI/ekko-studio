@@ -165,7 +165,7 @@ secret=true 从前端配置移除；前端未提交该字段时保存旧密钥�
 | management.login | `{ start, poll, submitInput?, cancel? }`；返回 `{ id, mode, state:'waiting'\|'done'\|'failed'\|'canceled', url?, code?, pasteCallback?, instructions?, user?, plan?, error? }`；`url` 若存在须为合法 HTTP(S) 链接 |
 | management.installGuideUrl | 可选的 HTTP(S) 文档地址，最多 2048 字符，禁止 URL 内嵌账号或密码。外部引擎缺失时 getStatus 返回 installed:false、source:'not-installed'，宿主在 Agent 卡片显示安装指引 |
 | modes | global/scoped 至少一个；global.listModels 必需；scoped.protocols 是非空数组，只能含 chat_completions/codex_responses/anthropic_messages |
-| features | surfaces 非空数组，只能含 chat/group-chat/workflow/api；streaming/resume 为必填 boolean；permissionModes? 可选非空数组，元素只能含 full_access/ask（缺省按 ['full_access','ask'] 处理）；图片文件不是开关 |
+| features | surfaces 非空数组，只能含 chat/group-chat/workflow/api；streaming/resume 为必填 boolean；permissionModes? 可选非空数组，元素只能含 full_access/ask（缺省按 ['full_access','ask'] 处理）；modelSwitching? 可选 boolean（缺省为 true，表示 Global 模式会话期间允许切换模型与推理强度，每轮通过 `ctx.model` 传入最新选择；显式声明 `false` 时宿主锁定已有 Global 会话的模型与推理强度）；图片文件不是开关 |
 | runtime.createSession | 返回含 run、dispose 的实例；resume=true 时 checkpoint 必需；同实例串行运行 |
 | AgentRunInput | input:AgentContent[] 本轮输入；history:AgentMessage[] 不含本轮；instructions:{kind,text}[]，kind=system/role/task/workspace；options 为引擎自定义 JSON 对象，当前宿主通常传 {} |
 | AgentMessage | role=system/user/assistant/tool，content 为内容块数组；toolCallId? 是工具关联 ID，不是新运行 ID |

@@ -179,6 +179,8 @@ export interface AgentDefinition {
     streaming: boolean
     resume: boolean
     permissionModes?: AgentPermissionMode[]
+    /** Whether active Global-mode sessions allow switching model or reasoning effort mid-conversation. Defaults to true. */
+    modelSwitching?: boolean
   }
   runtime: { createSession(ctx: AgentSessionContext): AgentSession | Promise<AgentSession> }
 }

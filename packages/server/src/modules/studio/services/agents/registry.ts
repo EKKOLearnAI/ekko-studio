@@ -7,7 +7,7 @@ export { isPluginAgentId } from '../plugins/agent-runtime'
 export interface AgentDescriptor {
   installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: AgentMode[]; permissionModes: AgentPermissionMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
+  modes: AgentMode[]; permissionModes: AgentPermissionMode[]; modelSwitching?: boolean; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
 }
 export interface BuiltinAgentServices {
   list(): AgentDescriptor[]
@@ -90,5 +90,9 @@ export function scopedAgentModel(input: Parameters<BuiltinAgentServices['scopedM
 
 export function pluginAgentMode(id: string, mode: AgentMode): boolean { return !!agentDescriptor(id)?.modes.includes(mode) }
 export function pluginAgentIsGlobalOnly(id: unknown): boolean { return isPluginAgentId(id) && pluginAgentMode(id, 'global') && !pluginAgentMode(id, 'scoped') }
+export function agentSupportsSessionModelSwitching(id: unknown): boolean {
+  if (!isPluginAgentId(id)) return true
+  return agentDescriptor(id)?.modelSwitching !== false
+}
 export async function closePluginAgentSession(sessionId: string) { await Promise.allSettled(plugins().map(agent => agent.closeSession(sessionId))) }
 export function pluginAgentMcpServers(profile: string, tokenFile: string) { return builtin?.mcpServers?.(profile, tokenFile) || {} }

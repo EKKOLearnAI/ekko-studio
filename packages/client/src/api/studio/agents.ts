@@ -6,7 +6,7 @@ export type AgentPermissionMode = 'full_access' | 'ask'
 export interface StudioAgent {
   installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: Array<'scoped' | 'global'>; permissionModes?: AgentPermissionMode[]; surfaces: string[]
+  modes: Array<'scoped' | 'global'>; permissionModes?: AgentPermissionMode[]; modelSwitching?: boolean; surfaces: string[]
   actions: {
     settings: boolean
     checkUpdate: boolean
