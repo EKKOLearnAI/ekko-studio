@@ -175,6 +175,10 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_36_1: "Yeni veya mevcut bir BOT sohbetinde ek düğmesinin yanından o sohbetin yürütme ajanını seçebilirsiniz. Yeni görevleri bu ajan üstlenir ve görev doğrulaması açıkken varsayılan doğrulayıcı olur. İstediğiniz zaman akıllı eşleştirmeye dönebilirsiniz. (#3955)",
+    new_0_8_36_2: "Genel modda bir kodlama ajanıyla bire bir sohbet ederken modeli değiştirebilir, ajanın varsayılan modeline dönebilir veya modelin desteklediği akıl yürütme düzeyini ayarlayabilirsiniz. Yeni ayarlar aynı sohbette bir sonraki iletiyle geçerli olur. Eklenti ajanları bu özelliği kapatabilir. (#3958)",
+    new_0_8_36_3: "Sohbeti sürdürdüğünüzde ZCode seçtiğiniz modeli ve akıl yürütme düzeyini o oturuma uygular. DSH eski sohbetlere kaydedilen kısa model adlarını tanır. Grok yeni seçimi sonraki turda kullanır. (#3958)",
+    new_0_8_36_4: "İngilizce ve Çince proje sayfalarında masaüstü ve mobil ekran görüntüleri yenilendi. iOS ve Android indirme bağlantıları ile telefonu yerel ağ veya bulut üzerinden QR koduyla eşleştirme adımları eklendi. (#3956)",
     new_0_8_35_1: "Cursor entegrasyonu hem eski Cursor CLI sürümünü hem de Grok Build 2.x sürümünü tanır. Kullanılabilir modeller, oturum durumu ve hesap kotası cihazınıza kurulu CLI aracına göre gösterilir. (#3945)",
     new_0_8_35_2: "Cursor üzerinden Grok Build kullanırken bire bir sohbette tam erişim ile çalıştırma öncesi onay arasında geçiş yapabilirsiniz. Grup sohbetleri her turda araçlar için ayrı kimlik bilgileri kullanarak konuşmayı kaldığı yerden sürdürür. (#3945)",
     new_0_8_35_3: "Geçmişi açıp kısa bir süre işlem yapmadığınızda Studio, projeye GitHub’da yıldız vermenizi önerebilir. Daveti kapatabilir veya en erken 30 gün sonra bir kez daha hatırlatılmasını seçebilirsiniz. (#3952)",

@@ -3595,6 +3595,10 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_36_1: "En un chat de BOT nuevo o existente, el selector junto al botón de adjuntos permite elegir el agente de ejecución de esa conversación. Recibirá las nuevas tareas y será el verificador predeterminado cuando se active la verificación. Puedes volver a la selección inteligente en cualquier momento. (#3955)",
+    new_0_8_36_2: "En un chat individual con un agente de programación en modo global puedes cambiar de modelo, volver al predeterminado del agente o ajustar el nivel de razonamiento que admita el modelo. El cambio se aplica al siguiente mensaje del mismo chat. Los agentes de complementos pueden desactivar esta función. (#3958)",
+    new_0_8_36_3: "Al reanudar un chat, ZCode aplica el modelo y el nivel de razonamiento a esa sesión. DSH reconoce los nombres cortos de modelo guardados en chats antiguos y Grok usa la nueva selección en el siguiente turno. (#3958)",
+    new_0_8_36_4: "Las páginas del proyecto en inglés y chino incluyen nuevas capturas de escritorio y móvil, enlaces de descarga para iOS y Android e instrucciones para emparejar el teléfono con un código QR por red local o a través de la nube. (#3956)",
     new_0_8_35_1: "La integración con Cursor reconoce tanto la CLI clásica de Cursor como Grok Build 2.x. Los modelos disponibles, el estado de la sesión y la cuota de la cuenta corresponden a la CLI instalada en tu equipo. (#3945)",
     new_0_8_35_2: "Con Grok Build en Cursor puedes alternar entre el acceso completo y la aprobación previa en un chat individual. Los chats de grupo mantienen el hilo de la conversación y usan credenciales de herramientas distintas en cada turno. (#3945)",
     new_0_8_35_3: "Al abrir el historial y dejarlo inactivo unos instantes, Studio puede invitarte a dar una estrella al proyecto en GitHub. Puedes cerrar la invitación o pedir un único recordatorio que llegará como mínimo 30 días después. (#3952)",

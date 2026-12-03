@@ -4012,6 +4012,10 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_36_1: "In a new or existing BOT chat, use the selector beside the attachment button to choose an execution Agent for that conversation. It receives new tasks and is the default verifier when task verification is enabled. You can switch back to Smart match at any time. (#3955)",
+    new_0_8_36_2: "In a global-mode Coding Agent chat, you can now switch models, return to the Agent default or adjust the reasoning effort supported by the model. Your next message uses the new settings in the same conversation. Plugin Agents can opt out of this feature. (#3958)",
+    new_0_8_36_3: "When resuming a chat, ZCode applies the selected model and reasoning effort to that session. DSH recognizes short model names saved in older chats, and Grok applies a changed selection on the next turn. (#3958)",
+    new_0_8_36_4: "The English and Chinese project pages now include updated desktop and mobile screenshots, iOS and Android download links, and instructions for pairing a phone by QR code over a LAN or the cloud. (#3956)",
     new_0_8_35_1: "The Cursor integration now recognizes both the legacy Cursor CLI and Grok Build 2.x. Available models, sign-in status and account quota reflect the CLI installed on your machine. (#3945)",
     new_0_8_35_2: "With Grok Build in Cursor, you can switch between full access and approval before execution in a direct chat. Group chats can pick up the same conversation across turns, with separate tool credentials for each turn. (#3945)",
     new_0_8_35_3: "After you open History and leave it idle briefly, Studio may invite you to star the project on GitHub. Dismiss the invitation or choose a single reminder after at least 30 days. (#3952)",
