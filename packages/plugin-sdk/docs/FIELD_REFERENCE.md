@@ -48,7 +48,7 @@
 | log | info/warn/error(message, data?)；Plugin/Agent | message 为字符串，截断到 4000 字符；data 是可选 JSON；最近 200 条日志，不能记录凭证 |
 | lifecycle | add(dispose)、acquire(factory)；所有上下文 | acquire 返回 Promise<Dispose>，异步获取期间若取消会立即清理；与所属上下文一同结束 |
 | permissions | readonly PluginPermission[]；Run | 实际 manifest 权限，不是运行环境支持项 |
-| features | readonly string[]；Run | 环境支持项 api/events/tools/commands/automation，Ekko 可能再含四种 hook；不能代替权限判断 |
+| features | readonly string[]；Run | 环境支持项 api/events/tools/commands/automation/message.beforeSend，Ekko 可能再含其余四种 hook；不能代替权限判断 |
 | session.get | `() => Promise<Json>`；Run | 当前 sessionId 的宿主快照；无绑定会话时 reject，需 api.read |
 | workspace.read/write | read(path)、write(path,content)；Run | 只作用于当前会话工作区；path/content 是字符串，需要绑定会话和工作区及 api.read/write，仍执行宿主路径检查 |
 | tools.call | (name,input) => Promise<ToolResult>；Run | name 是 `插件id/工具名`，input 是 JSON 对象，需要 tools 和目标工具的输入契约 |
@@ -138,7 +138,7 @@ secret=true 从前端配置移除；前端未提交该字段时保存旧密钥�
 | commands | name、description、execute(args,run) | args 为原始参数字符串，返回 JSON 或 void（宿主归一为 null） |
 | actions | name、description、inputSchema、execute(input,run) | 需 automation；返回插件自定 JSON，供工作流消费 |
 | rpc | register(name,handler(input,run)) | input 为 JSON，返回 JSON；输入/输出/存储业务结构写 contracts/plugin.json 并调用校验辅助函数 |
-| hooks | name、handler(value,run) | priority 默认 0，有限 number，升序；四种 hook 见能力指南，返回 value?/deny?；deny 时拒绝，不能更换工具名称 |
+| hooks | name、handler(value,run) | priority 默认 0，有限 number，升序；`message.beforeSend` 覆盖单聊/群聊/BOT 发送前改写或拦截（不可篡改只读路由字段），其余四种 hook 见能力指南，返回 value?/deny?；deny 时拒绝，不能更换工具名称 |
 | http | name，onRequest/onResponse 至少一项 | 需 http；priority 默认 0，有限 number，请求升序、响应逆序，同优先级按插件 ID 和 name；返回 Dispose |
 | agents | AgentDefinition，见下表 | 需 agents，只能 apply 时注册；重复局部 ID 拒绝，返回完整 ID 与异步 dispose |
 

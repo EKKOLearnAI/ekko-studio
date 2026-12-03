@@ -1,7 +1,120 @@
 import { getPluginManager } from './host'
 import { json } from './schema'
 import { contextJson } from './context-json'
-import type { PluginHook, PluginIdentity } from '../../contracts/plugins'
+import type { Json, MessageBeforeSendChannel, PluginHook, PluginIdentity } from '../../contracts/plugins'
+import type { ContentBlock } from '../../contracts/runs/session'
+
+export interface BeforeSendMessageInput {
+  channel: MessageBeforeSendChannel
+  content: string | ContentBlock[]
+  displayContent?: string | ContentBlock[] | null
+  sessionId?: string
+  roomId?: string
+  taskId?: string
+  agent?: string
+  mode?: 'scoped' | 'global'
+  mentions?: unknown[]
+}
+
+export interface BeforeSendMessageResult {
+  content: string | ContentBlock[]
+  displayContent?: string | ContentBlock[] | null
+  hasDisplayContent: boolean
+  mentions?: unknown[]
+  hasMentions: boolean
+}
+
+function beforeSendError(message: string, code: 'PLUGIN_MESSAGE_DENIED' | 'PLUGIN_MESSAGE_INVALID' = 'PLUGIN_MESSAGE_INVALID'): Error {
+  return Object.assign(new Error(message), { status: 400, code })
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isValidMessageContent(value: unknown): value is string | ContentBlock[] {
+  if (typeof value === 'string') return true
+  if (!Array.isArray(value)) return false
+  return value.every(block => {
+    if (!isPlainRecord(block)) return false
+    if (block.type === 'text') return typeof block.text === 'string'
+    if (block.type === 'image' || block.type === 'file') {
+      if (block.path !== undefined && typeof block.path !== 'string') return false
+      if (block.url !== undefined && typeof block.url !== 'string') return false
+      if (block.name !== undefined && typeof block.name !== 'string') return false
+      if (block.media_type !== undefined && typeof block.media_type !== 'string') return false
+      if (block.context !== undefined && typeof block.context !== 'string') return false
+      if (block.video_frame !== undefined && typeof block.video_frame !== 'boolean') return false
+      return true
+    }
+    return false
+  })
+}
+
+export function hasMessageBeforeSendHooks(identity: PluginIdentity): boolean {
+  return getPluginManager().hasHooks(identity, 'message.beforeSend')
+}
+
+export async function transformMessageBeforeSend(
+  identity: PluginIdentity,
+  input: BeforeSendMessageInput,
+  signal?: AbortSignal,
+): Promise<BeforeSendMessageResult> {
+  if (!getPluginManager().hasHooks(identity, 'message.beforeSend')) {
+    return {
+      content: input.content,
+      ...(input.displayContent !== undefined ? { displayContent: input.displayContent } : {}),
+      hasDisplayContent: input.displayContent !== undefined,
+      ...(input.mentions !== undefined ? { mentions: input.mentions } : {}),
+      hasMentions: input.mentions !== undefined,
+    }
+  }
+  const payload: Record<string, Json> = {
+    channel: input.channel,
+    content: contextJson(input.content),
+    ...(input.displayContent !== undefined ? { displayContent: contextJson(input.displayContent) } : {}),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.roomId ? { roomId: input.roomId } : {}),
+    ...(input.taskId ? { taskId: input.taskId } : {}),
+    ...(input.agent ? { agent: input.agent } : {}),
+    ...(input.mode ? { mode: input.mode } : {}),
+    ...(Array.isArray(input.mentions) ? { mentions: contextJson(input.mentions) } : {}),
+  }
+  const result = await getPluginManager().transform(identity, 'message.beforeSend', payload, signal)
+  if (result.deny) throw beforeSendError(result.deny, 'PLUGIN_MESSAGE_DENIED')
+  const next = result.value === undefined ? payload : result.value
+  if (!isPlainRecord(next)) throw beforeSendError('Plugin returned an invalid message payload')
+  if (next.channel !== input.channel) throw beforeSendError('Plugin cannot change message channel')
+  for (const field of ['sessionId', 'roomId', 'taskId', 'agent', 'mode'] as const) {
+    if (field in next && next[field] !== payload[field]) {
+      throw beforeSendError(`Plugin cannot change message ${field}`)
+    }
+  }
+  if (!isValidMessageContent(next.content)) throw beforeSendError('Plugin returned invalid message content')
+  const hasDisplayContent = 'displayContent' in next
+  let displayContent: string | ContentBlock[] | null | undefined
+  if (hasDisplayContent) {
+    if (next.displayContent !== null && !isValidMessageContent(next.displayContent)) {
+      throw beforeSendError('Plugin returned invalid message displayContent')
+    }
+    displayContent = next.displayContent as string | ContentBlock[] | null
+  }
+  const hasMentions = 'mentions' in next
+  let mentions: unknown[] | undefined
+  if (hasMentions) {
+    if (!Array.isArray(next.mentions) || next.mentions.some(item => !isPlainRecord(item))) {
+      throw beforeSendError('Plugin returned invalid message mentions')
+    }
+    mentions = next.mentions
+  }
+  return {
+    content: next.content,
+    ...(hasDisplayContent ? { displayContent } : {}),
+    hasDisplayContent,
+    ...(hasMentions ? { mentions } : {}),
+    hasMentions,
+  }
+}
 
 /** Structural adapter: the Studio host does not import a concrete agent runtime. */
 export function pluginRunHooks(identity: PluginIdentity, signal?: AbortSignal) {

@@ -48,7 +48,13 @@ export const flows = (ctx: Context) => handle(ctx,(id,body)=>({ flows:body.flow_
 export const flowApply = (ctx: Context) => handle(ctx,(id,body)=>body.action === 'create' ? createPersonFlow(id,body) : controlPersonFlow(id,body))
 export const flowConversation = (ctx: Context) => handle(ctx,id => personFlowConversation(id,ctx.params.id,ctx.query))
 export const taskChat = (ctx: Context) => handle(ctx, id => personTaskChat(id, ctx.params.id, String(ctx.query.execution_id || '')))
-export const taskContinue = (ctx: Context) => handle(ctx, (id, body) => submitPersonTaskInput(id, ctx.params.id, body))
+export const taskContinue = (ctx: Context) => handle(ctx, async (id, body) => {
+  const controller = new AbortController()
+  const abort = () => { if (!ctx.res?.writableEnded) controller.abort() }
+  ctx.res?.once?.('close', abort)
+  try { return await submitPersonTaskInput(id, ctx.params.id, body, controller.signal) }
+  finally { ctx.res?.off?.('close', abort) }
+})
 export const taskInsert = (ctx: Context) => handle(ctx, (id, body) => insertPersonTaskMessage(id, ctx.params.id, body))
 export const taskRemove = (ctx: Context) => handle(ctx, (id, body) => removePersonTaskMessage(id, ctx.params.id, body))
 export const executions = (ctx: Context) => handle(ctx, id => ({ executions: taskPersonExecutions(id, ctx.params.id) }))

@@ -10,6 +10,7 @@ import { bindLegacyAppEvents } from '../services/webhooks/legacy-app-events'
 import { registerGroupEventAccess } from '../services/webhooks/app-events'
 import { publishGroupMessage, publishGroupInteraction } from '../services/webhooks/domain-events'
 import { publishPluginObservation } from '../services/plugins/event-source'
+import { hasMessageBeforeSendHooks, transformMessageBeforeSend } from '../services/plugins/integration'
 import { Server, Socket, Namespace } from 'socket.io'
 import type { Server as HttpServer } from 'http'
 import { mkdirSync } from 'fs'
@@ -4226,7 +4227,7 @@ export class GroupChatServer {
         })
         socket.on('load_messages', (data: { roomId?: string; offset?: number; limit?: number; before?: string; history?: boolean }, ack?: (response?: unknown) => void) => this.handleLoadMessages(socket, data, ack))
         socket.on('update_member_profile', (data: { roomId?: string; name?: string; description?: string } | undefined, ack?: (response?: unknown) => void) => this.handleUpdateMemberProfile(socket, data, ack))
-        socket.on('message', (data: IncomingGroupChatMessage, ack?: (response?: unknown) => void) => this.handleMessage(socket, data, ack))
+        socket.on('message', (data: IncomingGroupChatMessage, ack?: (response?: unknown) => void) => { void this.handleMessage(socket, data, ack) })
         socket.on('message_stream_start', (data: { roomId?: string; id?: string; senderId?: string; senderName?: string; timestamp?: number; run_id?: string; agentSessionId?: string }) => this.handleMessageStreamStart(socket, data))
         socket.on('message_stream_delta', (data: { roomId?: string; id?: string; delta?: string }) => this.handleMessageStreamDelta(socket, data))
         socket.on('message_reasoning_delta', (data: { roomId?: string; id?: string; delta?: string }) => this.handleMessageReasoningDelta(socket, data))
@@ -4868,7 +4869,7 @@ export class GroupChatServer {
         return { mentions: normalized }
     }
 
-    private handleMessage(socket: Socket, data: IncomingGroupChatMessage, ack?: (res: any) => void): void {
+    private async handleMessage(socket: Socket, data: IncomingGroupChatMessage, ack?: (res: any) => void): Promise<void> {
         if (!data || (typeof data.content !== 'string' && !Array.isArray(data.content))) {
             ack?.({ error: 'Invalid message content' })
             return
@@ -4892,11 +4893,57 @@ export class GroupChatServer {
         const isHumanMessage = member?.source === 'human'
         const role = isHumanMessage ? 'user' : normalizeMessageRole(data.role)
         const canCarryMentions = role === 'user' || role === 'assistant'
-        let messageContent: unknown = data.content
-        let runtimeInput: ContentBlock[] | undefined = Array.isArray(data.content)
-            ? data.content as ContentBlock[]
+        let rawContent: string | ContentBlock[] = data.content as string | ContentBlock[]
+        let rawMentions: unknown = data.mentions
+        if (isHumanMessage) {
+            const authUser = socket.data?.authUser as AuthenticatedUser | undefined
+            if (authUser && Number.isSafeInteger(authUser.id) && authUser.id > 0) {
+                const roomInfo = typeof this.storage.getRoom === 'function' ? this.storage.getRoom(roomId) : undefined
+                const profile = String(roomInfo?.summaryProfile || 'default').trim() || 'default'
+                const identity = {
+                    userId: authUser.id,
+                    profile,
+                    runtime: 'group-chat',
+                    ...(roomInfo?.workspace ? { workspace: roomInfo.workspace } : {}),
+                    surface: 'group-chat',
+                }
+                if (hasMessageBeforeSendHooks(identity)) {
+                    const controller = new AbortController()
+                    const abortOnDisconnect = () => controller.abort(new Error('Socket disconnected'))
+                    socket.once('disconnect', abortOnDisconnect)
+                    try {
+                        const transformed = await transformMessageBeforeSend(
+                            identity,
+                            {
+                                channel: 'group-chat',
+                                content: rawContent,
+                                roomId,
+                                ...(Array.isArray(rawMentions) ? { mentions: rawMentions } : {}),
+                            },
+                            controller.signal,
+                        )
+                        rawContent = transformed.content
+                        if (transformed.hasMentions) {
+                            rawMentions = transformed.mentions
+                        }
+                    } catch (error) {
+                        ack?.({ error: error instanceof Error ? error.message : 'Message rejected by plugin' })
+                        return
+                    } finally {
+                        socket.off('disconnect', abortOnDisconnect)
+                    }
+                    if (!room.hasOnlineMember(socketId)) {
+                        ack?.({ error: 'Not in room' })
+                        return
+                    }
+                }
+            }
+        }
+        let messageContent: unknown = rawContent
+        let runtimeInput: ContentBlock[] | undefined = Array.isArray(rawContent)
+            ? rawContent as ContentBlock[]
             : undefined
-        const structuredHumanContent = isHumanMessage ? humanStructuredContent(data.content) : null
+        const structuredHumanContent = isHumanMessage ? humanStructuredContent(rawContent) : null
         if (structuredHumanContent) {
             try {
                 const normalized = normalizeHumanGroupChatContent(roomId, structuredHumanContent)
@@ -4910,8 +4957,8 @@ export class GroupChatServer {
                 return
             }
         }
-        const requestsAllMention = Array.isArray(data.mentions)
-            ? data.mentions.some(mention => Boolean(mention)
+        const requestsAllMention = Array.isArray(rawMentions)
+            ? rawMentions.some(mention => Boolean(mention)
                 && typeof mention === 'object'
                 && !Array.isArray(mention)
                 && (mention as Record<string, unknown>).type === 'all')
@@ -4925,7 +4972,7 @@ export class GroupChatServer {
         }
         const content = contentToStorageString(messageContent)
         const mentionResult = canCarryMentions
-            ? this.normalizeStructuredMentions(roomId, member, contentToText(messageContent), data.mentions)
+            ? this.normalizeStructuredMentions(roomId, member, contentToText(messageContent), rawMentions)
             : {}
         if (mentionResult.error) {
             ack?.({ error: mentionResult.error })

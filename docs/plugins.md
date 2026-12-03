@@ -489,12 +489,12 @@ Studio 会将插件变更通知所有已启动的 Hermes Worker，包括群聊�
 适用于启用了该 MCP server 的 Hermes、Ekko 和已接入 Studio MCP 的 Coding Agent。升级后刷新 MCP 管理页，已有 Agent 连接需重新连接或新开一轮运行，以加载独立服务和新工具名。外部运行时可能缓存工具目录，
 安装/启用后刷新 MCP 或开始新一轮运行；禁用后即使目录缓存仍在，调用也会被拒绝。
 
+`message.beforeSend` 在单聊（全部 Agent）、群聊人类消息、BOT 主对话与 BOT 任务追问发出前执行，接收 `{channel,content,displayContent?,sessionId?,roomId?,taskId?,agent?,mode?,mentions?}`，可修改 `content`（单聊/BOT 还可选设 `displayContent`，群聊可选改 `mentions`），或返回 `{deny:'reason'}` 阻止发送，不可篡改 `channel`/`sessionId`/`roomId`/`taskId`/`agent`/`mode`；改写后仍执行群聊附件及 `@all` 权限校验。
 `input.transform` 接收本轮输入消息，`context.transform` 接收每次模型调用的消息副本，
 `tool.before` 接收 `{name,input}`，`tool.after` 接收 `{name,input,result}`。
 返回 `{value}` 修改内容，或 `{deny: 'reason'}` 阻止操作。同一插件按 priority 升序，
 插件间按 ID 排序。工具名不可替换，修改参数后仍经过正常授权。失败或被拒绝的工具
-不会进入 `tool.after`。这些深度钩子仅支持 Ekko；其他 Agent 提供共享工具与业务事件，
-不会伪装为具有模型内部控制能力。Pi/DSH 原生插件不是无需修改就兼容此 SDK。
+不会进入 `tool.after`。`input.transform`/`context.transform`/`tool.before`/`tool.after` 这四个深度钩子仅支持 Ekko；`message.beforeSend` 跨所有 Agent 与会话入口统一生效。Pi/DSH 原生插件不是无需修改就兼容此 SDK。
 
 工作流节点可选择插件动作，填写 JSON 参数。动作 schema 声明 `input` 且参数未提供它时，
 宿主填入节点任务及上游输出。节点复用现有审批、分支、循环、状态、重试和取消机制，
