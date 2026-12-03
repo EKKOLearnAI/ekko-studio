@@ -24,7 +24,7 @@ export async function personSnapshot(userId: number, sessionId = '', options: { 
 }
 export async function configurePerson(userId: number, input: Record<string, unknown>) {
   const sessionId = input.session_id === undefined ? undefined : personText(input.session_id, 'session_id', 100)
-  if (!sessionId && ['model', 'reasoning_effort', 'use_global_default', 'workspace'].some(key => input[key] !== undefined))
+  if (!sessionId && ['model', 'reasoning_effort', 'use_global_default', 'workspace', 'default_agent_id'].some(key => input[key] !== undefined))
     throw personError('session_id is required for Bot settings')
   const sharedChange = ['timezone', 'agents', 'compressionThreshold', 'maxSteps', 'maxConcurrentTasks', 'taskTimeoutMinutes'].some(key => input[key] !== undefined)
   const busySession = sharedChange ? undefined : sessionId
@@ -52,6 +52,17 @@ export async function configurePerson(userId: number, input: Record<string, unkn
   settings.reasoningEffort = effective.settings.reasoningEffort
   if (input.timezone !== undefined) { settings.timezone = personText(input.timezone, 'timezone', 100); new Intl.DateTimeFormat('en-US', { timeZone: settings.timezone }) }
   if (input.agents !== undefined) settings.agents = await validatePersonAgents(userId, input.agents)
+  if (input.default_agent_id !== undefined) {
+    if (input.default_agent_id === null || input.default_agent_id === '') {
+      settings.defaultAgentId = null
+    } else {
+      const agentId = personText(input.default_agent_id, 'default_agent_id', 100)
+      if (!settings.agents.some(agent => agent.id === agentId)) throw personError('Execution agent not found', 404)
+      settings.defaultAgentId = agentId
+    }
+  } else if (settings.defaultAgentId && !settings.agents.some(agent => agent.id === settings.defaultAgentId)) {
+    settings.defaultAgentId = null
+  }
   if (input.compressionThreshold !== undefined) {
     const value = input.compressionThreshold
     if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0.05 || value > 0.95)) throw personError('Invalid compressionThreshold')

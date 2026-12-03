@@ -55,7 +55,9 @@ export function personSettings(userId: number, sessionId?: string): { settings: 
   const workspace = !sessionId ? shared.workspace
     : Object.hasOwn(local, 'workspace') ? String(local.workspace ?? '')
       : session?.workspace || shared.workspace || join(getWebUiHome(), 'person', String(userId), 'workspace')
-  return { settings: { ...shared, workspace, model: local.model ?? null, reasoningEffort: local.reasoningEffort ?? '' }, revision: row?.revision || 0 }
+  const defaultAgentId = sessionId && typeof local.defaultAgentId === 'string' && local.defaultAgentId.trim()
+    ? local.defaultAgentId.trim() : null
+  return { settings: { ...shared, workspace, model: local.model ?? null, reasoningEffort: local.reasoningEffort ?? '', defaultAgentId }, revision: row?.revision || 0 }
 }
 export function savePersonSettings(userId: number, settings: PersonSettings, revision: number, workspace?: string, sessionId?: string) {
   return personTransaction(() => savePersonSettingsInTransaction(userId, settings, revision, workspace, sessionId))
@@ -64,10 +66,21 @@ export function savePersonSettings(userId: number, settings: PersonSettings, rev
 export function savePersonSettingsInTransaction(userId: number, settings: PersonSettings, revision: number, workspace?: string, sessionId?: string) {
   const account = personSettings(userId)
   if (account.revision !== revision) throw personError('Settings changed; reload and retry', 409)
+  const validAgentIds = new Set(settings.agents.map(agent => agent.id))
+  const defaultAgentId = settings.defaultAgentId && validAgentIds.has(settings.defaultAgentId) ? settings.defaultAgentId : null
   if (sessionId) {
     requirePersonSession(userId, sessionId)
     personDb().prepare('INSERT INTO person_conversation_settings VALUES (?,?,?) ON CONFLICT(session_id) DO UPDATE SET settings_json=excluded.settings_json')
-      .run(sessionId, userId, JSON.stringify({ model: settings.model, reasoningEffort: settings.reasoningEffort, workspace: settings.workspace }))
+      .run(sessionId, userId, JSON.stringify({ model: settings.model, reasoningEffort: settings.reasoningEffort, workspace: settings.workspace, defaultAgentId }))
+  }
+  const conversations = personDb().prepare('SELECT session_id, settings_json FROM person_conversation_settings WHERE owner_user_id=?').all(userId) as { session_id: string; settings_json: string }[]
+  for (const conversation of conversations) {
+    if (conversation.session_id === sessionId) continue
+    const local = JSON.parse(String(conversation.settings_json || '{}'))
+    if (typeof local.defaultAgentId === 'string' && local.defaultAgentId && !validAgentIds.has(local.defaultAgentId)) {
+      personDb().prepare('UPDATE person_conversation_settings SET settings_json=? WHERE session_id=? AND owner_user_id=?')
+        .run(JSON.stringify({ ...local, defaultAgentId: null }), conversation.session_id, userId)
+    }
   }
   personDb().prepare('INSERT INTO person_accounts VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET settings_json=excluded.settings_json,revision=excluded.revision')
     .run(userId, JSON.stringify(sharedPersonSettings(sessionId ? { ...settings, workspace: account.settings.workspace } : settings)), revision + 1)

@@ -105,7 +105,10 @@ async function effectivePersonSettingsImpl(userId: number, stored = personSettin
   const reasoningEffort = resolveModelReasoningEffort(stored.settings.reasoningEffort, { reasoning_efforts: reasoningEfforts }) || ''
   const policy = await readCompressionPolicy(profile)
   const contextTokens = model ? getModelContextLength({ profile: model.profile, provider: model.provider, model: model.model }) : 0
-  return { revision: stored.revision, settings: { ...stored.settings, model, reasoningEffort } as PersonSettings,
+  const defaultAgentId = stored.settings.defaultAgentId
+    && stored.settings.agents.some(agent => agent.id === stored.settings.defaultAgentId)
+    ? stored.settings.defaultAgentId : null
+  return { revision: stored.revision, settings: { ...stored.settings, model, reasoningEffort, defaultAgentId } as PersonSettings,
     inherits_global_model: !stored.settings.model, reasoning_efforts: reasoningEfforts, contextTokens,
     compression: { enabled: policy.enabled, threshold: stored.settings.compressionThreshold ?? policy.threshold, globalThreshold: policy.threshold } }
 }

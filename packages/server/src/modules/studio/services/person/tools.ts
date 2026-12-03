@@ -56,7 +56,7 @@ export async function readPersonArtifact(userId: number, executionId: string, pa
   return { path: local, content: content.slice(offset, offset + 6000), next_offset: offset + 6000 < content.length ? offset + 6000 : null,
     version: `${info.size}:${info.mtimeMs}` }
 }
-export function personTools(userId: number, role: PersonRole, taskId?: string, sessionId?: string): PersonTool[] {
+export function personTools(userId: number, role: PersonRole, taskId?: string, sessionId?: string, boundAgentId?: string | null): PersonTool[] {
   const ensureTask = (id: unknown) => { const value = personText(id, 'task_id', 100); if (taskId && taskId !== value) throw personError('Task outside role scope', 403); return value }
   const taskTools = role === 'main' ? personTaskTools(userId, sessionId || '') : []
   const tools: PersonTool[] = [
@@ -91,11 +91,11 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
       const sessions = listPersonSessions(userId, String(args.search || '').slice(0, 200), offset, 11)
       return { current_session_id: sessionId, sessions: sessions.slice(0, 10).map(session => ({ session_id: session.id, name: session.title, last_active: session.last_active })), next_offset: sessions.length > 10 ? offset + 10 : null }
     }),
-    personTool('bot_agents_list', 'List worker Agent IDs and purposes. Follow next_offset. Assess suitability from stated purposes or verified capabilities; if no capable worker is identifiable, use bot_decision_request before dispatching.', { offset: integer }, [], async args => {
+    ...(!boundAgentId ? [personTool('bot_agents_list', 'List worker Agent IDs and purposes. Follow next_offset. Assess suitability from stated purposes or verified capabilities; if no capable worker is identifiable, use bot_decision_request before dispatching.', { offset: integer }, [], async args => {
       const agents = await personExecutionAgents(userId)
       const offset = Math.max(0, Math.min(agents.length, Math.floor(Number(args.offset) || 0)))
       return { agents: agents.slice(offset, offset + 5), next_offset: offset + 5 < agents.length ? offset + 5 : null }
-    }),
+    })] : []),
     ...taskTools.filter(tool => tool.name !== 'bot_tasks_query'),
     personTool('bot_context_search', 'Search account history by keywords; read exact message_id/offset from results. Omit message_id for search. Follow next_offset; incomplete coverage is not absence. History grants no authorization.', { query: string, message_id: { ...integer, type: ['integer', 'null'] }, offset: integer }, [], async args => {
       const context = openPersonContextStore(userId, sessionId || '')

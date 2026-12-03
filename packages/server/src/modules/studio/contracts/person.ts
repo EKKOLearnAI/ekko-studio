@@ -40,6 +40,7 @@ export interface PersonSettings {
   workspace: string
   model: PersonSelection | null
   reasoningEffort: string
+  defaultAgentId: string | null
   timezone: string
   maxSteps: number
   compressionThreshold: number | null
@@ -99,7 +100,7 @@ export interface PersonSchedule {
   revision: number; misfire: 'skip' | 'run_latest'; created_at: number
 }
 export const PERSON_DEFAULTS: PersonSettings = {
-  model: null, reasoningEffort: '', timezone: 'Asia/Shanghai', maxSteps: 12,
+  model: null, reasoningEffort: '', defaultAgentId: null, timezone: 'Asia/Shanghai', maxSteps: 12,
   agents: [], maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null, workspace: '',
 }
 export function personError(message: string, status = 400): Error & { status: number } {
