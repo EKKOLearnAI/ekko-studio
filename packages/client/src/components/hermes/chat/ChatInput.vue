@@ -1372,6 +1372,8 @@ function openAttachmentPreview(attachment: Attachment) {
             {{ t('chat.attachFiles') }}
           </NTooltip>
 
+          <slot name="after-attach" />
+
           <NPopover
             v-if="showPermissionAction"
             v-model:show="showPermissionPopover"

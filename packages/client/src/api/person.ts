@@ -60,7 +60,7 @@ export interface PersonSnapshot {
   active_tasks?: PersonTask[]
   active_agent_task_count?: number
   session: SessionSummary | null
-  settings: PersonGeneralSettings & { model: PersonModel | null; reasoningEffort: string; agents: PersonAgentPreset[]; workspace: string }; revision: number; busy: boolean
+  settings: PersonGeneralSettings & { model: PersonModel | null; reasoningEffort: string; defaultAgentId?: string | null; agents: PersonAgentPreset[]; workspace: string }; revision: number; busy: boolean
   history_revision: number; can_clear: boolean
   inherits_global_model: boolean; reasoning_efforts: string[]
   compression: { enabled: boolean; threshold: number; globalThreshold: number }

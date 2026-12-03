@@ -42,9 +42,13 @@ export function requirePersonAgents(userId: number): PersonAgentPreset[] {
   if (!agents.length) throw personError('Configure at least one Agent preset in Person settings before chatting', 409)
   return agents
 }
-export async function selectPersonExecutionAgent(userId: number, id?: unknown) {
+export async function selectPersonExecutionAgent(userId: number, id?: unknown, defaultAgentId?: string | null) {
   const agents = requirePersonAgents(userId)
-  const preset = id ? agents.find(agent => agent.id === id) : agents.length === 1 ? agents[0] : undefined
+  const hasExplicitId = id !== undefined && id !== null && id !== ''
+  const preset = hasExplicitId
+    ? agents.find(agent => agent.id === id)
+    : (defaultAgentId ? agents.find(agent => agent.id === defaultAgentId) : undefined)
+      ?? (agents.length === 1 ? agents[0] : undefined)
   if (!preset) throw personError('Choose one of the configured execution agents')
   await validatePersonSelection(userId, preset.selection)
   return { ...preset.selection, agentId: preset.id, agentName: preset.name }

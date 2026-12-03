@@ -30,6 +30,7 @@ import PersonMemoryPanel from '@/components/hermes/person/PersonMemoryPanel.vue'
 import PersonPanelIcon from '@/components/hermes/person/PersonPanelIcon.vue'
 import { useTaskDrawerLayout } from '@/components/hermes/tasks/useTaskDrawerLayout'
 import PersonAgentSettings from '@/components/hermes/person/PersonAgentSettings.vue'
+import PersonAgentSelector from '@/components/hermes/person/PersonAgentSelector.vue'
 import PersonGeneralSettings from '@/components/hermes/person/PersonGeneralSettings.vue'
 import PersonTaskActivity from '@/components/hermes/person/PersonTaskActivity.vue'
 import { onPersonUpdated } from '@/api/studio/chat'
@@ -83,6 +84,7 @@ let personDeployment: AgentDeploymentController | null = null
 const newConversationDefaults = ref<PersonSnapshot | null>(null)
 const newConversationModel = ref<PersonModel | null>(null)
 const newConversationEffort = ref('')
+const newConversationAgentId = ref<string | null>(null)
 const newConversationWorkspace = ref<string | null>(null)
 const duplicateBotName = ref(false)
 const createdConversation = ref<SessionSummary | null>(null)
@@ -129,6 +131,7 @@ const sidebarSessions = computed(() => [...conversations.value]
 function resetConversationDraft() {
   newConversationBot.value = DEFAULT_PERSON_BOT_TYPE; newConversationName.value = selectedBotName.value
   newConversationModel.value = null; newConversationEffort.value = ''
+  newConversationAgentId.value = null
   newConversationWorkspace.value = null; duplicateBotName.value = false
   newConversationDefaults.value = null; createdConversation.value = null
 }
@@ -270,6 +273,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
     const created = createdConversation.value ?? await personRequest<SessionSummary>('/conversations', {
       title: newConversationName.value.trim(), bot_type: newConversationBot.value,
       ...(newConversationModel.value ? { model: newConversationModel.value } : {}), reasoning_effort: newConversationEffort.value,
+      ...(newConversationAgentId.value ? { default_agent_id: newConversationAgentId.value } : {}),
       ...(newConversationWorkspace.value?.trim() ? { workspace: newConversationWorkspace.value.trim() } : {}), expected_revision: draftDefaults.value?.revision,
     }, 'POST', lifetime.signal)
     createdConversation.value = created
@@ -433,6 +437,7 @@ const modelGroups = ref<PersonModelGroup[]>([])
 const settingsWrites = ref(0)
 let settingsChain = Promise.resolve()
 const optimisticEffort = ref<string | null>(null)
+const optimisticAgentId = ref<string | null | undefined>(undefined)
 const { drawerWidth } = useTaskDrawerLayout()
 let bootstrapping = true
 let snapshotRequest: { sequence: number; sessionId: string; controller: AbortController } | null = null
@@ -475,6 +480,15 @@ function displayModel(model: string, provider: string) {
 }
 const modelLabel = computed(() => currentModel.value ? displayModel(currentModel.value.model, pickerProvider.value) : t('models.selectModel'))
 const reasoningEffort = computed(() => isNewConversation.value ? newConversationEffort.value : optimisticEffort.value ?? data.value?.settings.reasoningEffort ?? '')
+const availableAgents = computed(() => (isNewConversation.value ? draftDefaults.value : data.value)?.settings.agents ?? [])
+const currentAgentId = computed<string | null>(() => {
+  const raw = isNewConversation.value
+    ? newConversationAgentId.value
+    : optimisticAgentId.value !== undefined
+      ? optimisticAgentId.value
+      : data.value?.settings.defaultAgentId ?? null
+  return raw && availableAgents.value.some(agent => agent.id === raw) ? raw : null
+})
 function openPanel(name: string) { requestedFlow.value=null; tab.value = name; showPanel.value = true; void refresh() }
 async function openActivityFlow(flow: PersonFlow) {
   openPanel('flows')
@@ -624,7 +638,7 @@ function saveSettings(patch: Record<string, unknown>) {
       await refresh()
     }
   })
-    .finally(() => { settingsWrites.value--; if (!settingsWrites.value) optimisticEffort.value = null })
+    .finally(() => { settingsWrites.value--; if (!settingsWrites.value) { optimisticEffort.value = null; optimisticAgentId.value = undefined } })
   return settingsChain.then(() => saved)
 }
 const modelProtocol = useModelProtocolSelection(applyModel, computed(() => modelsLoading.value || settingsWrites.value > 0 || busy.value || creating.value))
@@ -650,6 +664,10 @@ function selectEffort(value: string) {
   if (isNewConversation.value) newConversationEffort.value = value
   else { optimisticEffort.value = value; void saveSettings({ reasoning_effort: value }) }
 }
+function selectDefaultAgent(agentId: string | null) {
+  if (isNewConversation.value) newConversationAgentId.value = agentId
+  else { optimisticAgentId.value = agentId; void saveSettings({ default_agent_id: agentId }) }
+}
 function memoryForget(memory: PersonMemory) { return act(() => personRequest('/memory', { id: memory.id, expected_revision: memory.revision, forget: true })) }
 function scheduleAction(schedule: PersonSchedule, action: string) { return act(() => personRequest('/schedules/apply', { schedule_id: schedule.id, action, expected_revision: schedule.revision, idempotency_key: clientUuid() })) }
 function saveSchedule(input: Record<string, unknown>) { return act(() => personRequest('/schedules/apply', input)) }
@@ -657,7 +675,7 @@ function saveSchedule(input: Record<string, unknown>) { return act(() => personR
 watch(busy, (running, wasRunning) => { if (wasRunning && !running) void refresh() })
 watch(selectedSessionId, id => {
   requestedFlow.value=null
-  optimisticEffort.value = null; showModelPicker.value = false; showAgentSetup.value = false
+  optimisticEffort.value = null; optimisticAgentId.value = undefined; showModelPicker.value = false; showAgentSetup.value = false
   if (!id) resetConversationDraft()
 })
 const stopPersonUpdates = onPersonUpdated(() => { void loadConversations().catch(() => {}); void refresh() })
@@ -778,7 +796,12 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           :model-label="modelLabel" :model-disabled="draftLocked" :model-expanded="showModelPicker"
           :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="draftLocked || !currentModel"
           :scoped-reasoning-efforts="draftReasoningEfforts" :default-effort-label="t('person.defaultEffort')"
-          @update:reasoning-effort="selectEffort" @model-click="openModels" />
+          @update:reasoning-effort="selectEffort" @model-click="openModels">
+          <template #after-attach>
+            <PersonAgentSelector :agents="availableAgents" :model-value="currentAgentId" :disabled="draftLocked" :mobile="isMobile"
+              @update:model-value="selectDefaultAgent" @configure="configureAgents" />
+          </template>
+        </ChatInput>
       </NewChatPage>
       <NModal v-model:show="showWorkspace" preset="dialog" :title="t('chat.setWorkspaceTitle')" :positive-text="t('common.ok')" :negative-text="t('common.cancel')"
         :positive-button-props="{ loading: settingsWrites > 0, disabled: isNewConversation ? draftLocked : !workspaceValue?.trim() || busy || pending }" style="width: var(--studio-workspace-picker-width)" @positive-click="saveWorkspace">
@@ -807,7 +830,12 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           :model-label="modelLabel" :model-disabled="busy || settingsWrites > 0" :model-expanded="showModelPicker"
           :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="busy || !currentModel"
           :default-effort-label="t('person.defaultEffort')"
-          :scoped-reasoning-efforts="data.reasoning_efforts" @update:reasoning-effort="selectEffort" @model-click="openModels" />
+          :scoped-reasoning-efforts="data.reasoning_efforts" @update:reasoning-effort="selectEffort" @model-click="openModels">
+          <template #after-attach>
+            <PersonAgentSelector :agents="availableAgents" :model-value="currentAgentId" :disabled="busy || pending || settingsWrites > 0" :mobile="isMobile"
+              @update:model-value="selectDefaultAgent" @configure="configureAgents" />
+          </template>
+        </ChatInput>
       </div>
       </div>
       <PersonTaskChat v-if="taskPanelOpen" ref="taskChatRef" :inert="isMobile && toolsOpen || undefined"

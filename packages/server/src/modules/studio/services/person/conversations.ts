@@ -50,6 +50,12 @@ export async function createPersonConversation(userId: number, title: unknown, i
     if (typeof input.reasoning_effort !== 'string' || (input.reasoning_effort !== '' && !PERSON_REASONING_EFFORTS.includes(input.reasoning_effort as any))) throw personError('Invalid reasoning effort')
     initial.reasoningEffort = input.reasoning_effort
   }
+  let defaultAgentId: string | null = null
+  if (input.default_agent_id !== undefined && input.default_agent_id !== null && input.default_agent_id !== '') {
+    const agentId = personText(input.default_agent_id, 'default_agent_id', 100)
+    if (!stored.settings.agents.some(agent => agent.id === agentId)) throw personError('Execution agent not found', 404)
+    defaultAgentId = agentId
+  }
   const { settings, reasoning_efforts } = await effectivePersonSettings(userId, { ...stored, settings: initial })
   if (input.reasoning_effort && !reasoning_efforts.includes(input.reasoning_effort as any)) throw personError('Model does not support this reasoning effort')
   personUser(userId)
@@ -61,12 +67,13 @@ export async function createPersonConversation(userId: number, title: unknown, i
     // Recheck after model/directory awaits, under the same write lock as insertion.
     assertPersonBotNameAvailable(userId, name)
     checkRevision()
+    if (defaultAgentId && !personSettings(userId).settings.agents.some(agent => agent.id === defaultAgentId)) throw personError('Execution agent not found', 404)
     requireExistingWorkspaceDirectory(workspace)
     createSession({ id, user_id: userId, studio_user_id: userId, title: name, bot_type: bot.type,
       source: 'builtin_agent', agent: 'ekko-agent', agent_preset: 'person', agent_mode: 'scoped',
       profile: settings.model?.profile || 'default', workspace, push_enabled: false })
     personDb().prepare('INSERT INTO person_conversation_settings VALUES (?,?,?)')
-      .run(id, userId, JSON.stringify({ model: initial.model, reasoningEffort: settings.reasoningEffort, workspace }))
+      .run(id, userId, JSON.stringify({ model: initial.model, reasoningEffort: settings.reasoningEffort, workspace, defaultAgentId }))
   })
   personUpdated(userId)
   return (await ensurePersonSession(userId, id)).session

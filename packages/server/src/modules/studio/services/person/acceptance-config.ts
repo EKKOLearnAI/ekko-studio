@@ -4,7 +4,7 @@ import { personError, personText } from '../../contracts/person'
 import { selectPersonExecutionAgent } from './agents'
 import { requirePersonSession } from '../../repositories/person-session-store'
 
-export async function parsePersonAcceptance(userId: number, value: unknown, initialGoal: string): Promise<PersonAcceptanceConfig | undefined> {
+export async function parsePersonAcceptance(userId: number, value: unknown, initialGoal: string, defaultAgentId?: string | null): Promise<PersonAcceptanceConfig | undefined> {
   if (value === undefined) return
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw personError('Invalid acceptance configuration')
   const raw = value as Record<string, unknown>
@@ -12,7 +12,9 @@ export async function parsePersonAcceptance(userId: number, value: unknown, init
   if (!raw.enabled) return
   if (!Array.isArray(raw.criteria) || !raw.criteria.length || raw.criteria.length > 20) throw personError('Acceptance requires 1–20 explicit criteria')
   const criteria = raw.criteria.map((text, i) => ({ id: `c${i+1}`, text: personText(text,'acceptance criterion',2000) }))
-  const verifier_agent_id = personText(raw.verifier_agent_id,'verifier_agent_id',100)
+  const verifier_agent_id = raw.verifier_agent_id !== undefined && raw.verifier_agent_id !== null && raw.verifier_agent_id !== ''
+    ? personText(raw.verifier_agent_id, 'verifier_agent_id', 100)
+    : personText(defaultAgentId, 'verifier_agent_id', 100)
   const reviewer_session_id=raw.reviewer_session_id===undefined?undefined:requirePersonSession(userId,personText(raw.reviewer_session_id,'reviewer_session_id',100)).id
   const max_attempts = raw.max_attempts ?? 3, timeout_minutes = raw.timeout_minutes ?? 30
   if (!Number.isSafeInteger(max_attempts) || Number(max_attempts) < 1 || Number(max_attempts) > 5) throw personError('Acceptance max_attempts must be 1–5')
