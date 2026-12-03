@@ -38,6 +38,7 @@ export function validateAgent(definition: AgentDefinition): void {
   const features = definition.features
   if (!features || !Array.isArray(features.surfaces) || !features.surfaces.length || features.surfaces.some(value => !['chat', 'group-chat', 'workflow', 'api'].includes(value)) || typeof features.streaming !== 'boolean' || typeof features.resume !== 'boolean') throw new PluginError('Invalid Agent features')
   if (features.permissionModes !== undefined && (!Array.isArray(features.permissionModes) || !features.permissionModes.length || features.permissionModes.some(value => !isAgentPermissionMode(value)))) throw new PluginError('Invalid Agent permissionModes')
+  if (features.modelSwitching !== undefined && typeof features.modelSwitching !== 'boolean') throw new PluginError('Invalid Agent modelSwitching')
   if ('images' in features || 'files' in features || 'supportsImages' in features || 'supportsFiles' in features) throw new PluginError('Images and files are required Agent inputs, not optional capabilities')
 }
 
@@ -74,6 +75,7 @@ export class PluginAgentRuntime {
       ...(this.installGuideUrl ? { installGuideUrl: this.installGuideUrl } : {}),
       modes: Object.keys(d.modes) as AgentMode[],
       permissionModes: (d.features.permissionModes ? [...new Set(d.features.permissionModes)] : ['full_access', 'ask']) as AgentPermissionMode[],
+      modelSwitching: d.features.modelSwitching !== false,
       surfaces: d.features.surfaces,
       actions: {
         settings: !!d.management.settings,

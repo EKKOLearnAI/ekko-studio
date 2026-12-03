@@ -16,7 +16,7 @@ const metadata = (id: string) => catalog.agents.find(agent => agent.id === id)
 configureBuiltinAgents({
   mcpServers: getPluginAgentManagedMcpServerConfigs,
   list: () => getCodingAgentDefinitions().map(agent => ({ id: agent.id, name: agent.name, vendor: agent.provider, description: '', icon: metadata(agent.id)?.icon || '', origin: 'builtin',
-    modes: (metadata(agent.id)?.modes || ['scoped', 'global']) as Array<'scoped' | 'global'>, permissionModes: builtinAgentPermissionModes(agent.id), surfaces: ['chat', 'group-chat', 'workflow', 'api'],
+    modes: (metadata(agent.id)?.modes || ['scoped', 'global']) as Array<'scoped' | 'global'>, permissionModes: builtinAgentPermissionModes(agent.id), modelSwitching: true, surfaces: ['chat', 'group-chat', 'workflow', 'api'],
     actions: { settings: Boolean(metadata(agent.id)?.config.settings || metadata(agent.id)?.config.mcp), checkUpdate: Boolean(metadata(agent.id)?.installation.updates), upgrade: Boolean(metadata(agent.id)?.installation.updates), remove: Boolean(metadata(agent.id)?.installation.remove), autoUpdate: Boolean(agent.packageName) } })),
   status: async id => { const agent = getCodingAgentDefinition(id); if (!agent) throw new Error('Unknown Agent'); return getCodingAgentStatus(agent) },
   settings: id => ({ name: 'codingAgent.config', params: { agentId: id, section: metadata(id)?.config.settings || metadata(id)?.config.memory ? 'settings' : 'mcp' } }),

@@ -630,11 +630,11 @@ export async function setSessionCategory(id: string, categoryId: number | null):
   })
 }
 
-export async function setSessionModel(id: string, model: string, provider: string, apiMode?: ProviderApiMode): Promise<boolean> {
+export async function setSessionModel(id: string, model: string, provider: string, apiMode?: ProviderApiMode, reasoningEffort?: string): Promise<boolean> {
   try {
     await request(`/api/studio/sessions/${id}/model`, {
       method: 'POST',
-      body: JSON.stringify({ model, provider, apiMode }),
+      body: JSON.stringify({ model, provider, apiMode, ...(reasoningEffort !== undefined ? { reasoningEffort } : {}) }),
     })
     return true
   } catch {

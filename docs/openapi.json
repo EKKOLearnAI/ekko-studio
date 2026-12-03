@@ -25794,6 +25794,12 @@
                   },
                   "provider": {
                     "type": "string"
+                  },
+                  "reasoning_effort": {
+                    "type": "string"
+                  },
+                  "reasoningEffort": {
+                    "type": "string"
                   }
                 },
                 "required": [

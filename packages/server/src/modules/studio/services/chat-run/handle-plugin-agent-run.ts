@@ -145,16 +145,17 @@ export async function handlePluginAgentRun(
       emit('message.created', { message_id: userMessage.id, role, content: userMessage.content, timestamp: userMessage.timestamp })
     }
     let model: AgentScopedModel | { model?: string; reasoningEffort?: string }
+    const effectiveEffort = data.reasoning_effort !== undefined ? data.reasoning_effort : (stored?.reasoning_effort || undefined)
     if (mode === 'global') {
       const catalog = await agent.models(identity, false, signal)
-      const chosen = data.model || stored?.model || ''
+      const chosen = data.model !== undefined ? data.model : (stored?.model || '')
       if (chosen && !catalog.models.some(value => value.id === chosen && !value.hidden)) throw new Error('Selected Agent model is no longer available')
       if (catalog.status !== 'ready' && catalog.status !== 'empty') throw new Error(catalog.message || `Agent model catalog: ${catalog.status}`)
-      model = { ...(chosen ? { model: chosen } : {}), reasoningEffort: data.reasoning_effort }
+      model = { ...(chosen ? { model: chosen } : {}), ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}) }
     } else {
       const provider = data.provider || stored?.provider || '', selected = data.model || stored?.model || '', apiMode = data.apiMode || data.api_mode || stored?.api_mode || ''
       if (!provider || !selected || !apiMode) throw new Error('Scoped Agent requires provider, model and apiMode')
-      const lease = await scopedAgentModel({ identity, agentId: id, provider, model: selected, apiMode, protocols: agent.definition.modes.scoped!.protocols, reasoningEffort: data.reasoning_effort, signal })
+      const lease = await scopedAgentModel({ identity, agentId: id, provider, model: selected, apiMode, protocols: agent.definition.modes.scoped!.protocols, reasoningEffort: effectiveEffort, signal })
       model = lease.model; disposeModel = lease.dispose
     }
     signal.throwIfAborted()
@@ -168,7 +169,7 @@ export async function handlePluginAgentRun(
       signal.throwIfAborted()
     }
     updateSession(sessionId, { model: model.model || '', provider: mode === 'global' ? '' : (model as AgentScopedModel).provider, agent_mode: mode,
-      reasoning_effort: data.reasoning_effort || '', api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || stored?.api_mode || '' })
+      reasoning_effort: effectiveEffort || '', api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || stored?.api_mode || '' })
     emit('run.started', { model: model.model, agent: id })
     const interactions = agentRunInteractions({ sessionId, runId, signal, deadlineAt, emit,
       scope: permissionMode === 'ask' ? { ownerUserId: userId, profile, sessionId, agentId: id, workspaceDir, mode } : undefined })

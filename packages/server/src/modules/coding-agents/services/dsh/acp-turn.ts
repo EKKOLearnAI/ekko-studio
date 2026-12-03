@@ -191,8 +191,21 @@ export class DshAcpTurn {
     this.callbacks.session(this.sessionId)
     let options = session.configOptions || []
     if (input.modelValue) {
+      let resolvedModelValue = input.modelValue
+      if (!resolvedModelValue.startsWith('[')) {
+        const modelOptions: any[] = options.find((option: any) => option.id === 'model')?.options || []
+        const flat = modelOptions.flatMap((entry: any) => Array.isArray(entry?.options) ? entry.options : [entry])
+        const matched = flat.find((entry: any) => {
+          if (entry?.value === resolvedModelValue) return true
+          try {
+            const parsed = JSON.parse(String(entry?.value || ''))
+            return Array.isArray(parsed) && parsed[1] === resolvedModelValue
+          } catch { return false }
+        })
+        if (typeof matched?.value === 'string' && matched.value) resolvedModelValue = matched.value
+      }
       const configured = await this.request('session/set_config_option', {
-        sessionId: this.sessionId, configId: 'model', value: input.modelValue,
+        sessionId: this.sessionId, configId: 'model', value: resolvedModelValue,
       })
       options = configured.configOptions || options
     }

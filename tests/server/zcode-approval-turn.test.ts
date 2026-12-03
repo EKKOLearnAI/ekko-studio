@@ -44,3 +44,67 @@ it('restores build mode before sending input and limits permission responses to 
   expect(finish).toHaveBeenCalledOnce()
   expect(frames.some(f => f.id === '3')).toBe(false)
 })
+
+it('applies session/setModel with persistAsWorkspaceLastUsed=false when resuming in yolo mode', () => {
+  const frames: any[] = []
+  const stdout = new PassThrough(), stdin = new Writable({ write(data, _, done) { frames.push(JSON.parse(String(data))); done() } })
+  const child = Object.assign(new EventEmitter(), { stdout, stdin }) as unknown as ChildProcess
+  const finish = vi.fn(), session = vi.fn()
+  startZcodeApprovalTurn(child, {
+    workspaceDir: '/w',
+    nativeSessionId: 's',
+    mode: 'yolo',
+    modelSelection: { providerId: 'zai', modelId: 'glm-5.3', options: { reasoningLevel: 'high' } },
+    text: 'continue',
+    images: [],
+    session,
+    event: () => {},
+    finish,
+  })
+  const receive = (frame: object) => stdout.write(JSON.stringify(frame) + '\n')
+  const snapshot = (mode: string) => ({ session: { mode, sessionId: 's', workspace: { workspacePath: '/w' } } })
+  expect(frames[0]).toMatchObject({ method: 'session/resume', params: { sessionId: 's' } })
+  receive({ id: 'session/resume', result: snapshot('yolo') })
+  expect(frames.at(-1)).toEqual({
+    id: 'session/setModel',
+    method: 'session/setModel',
+    params: {
+      sessionId: 's',
+      model: { providerId: 'zai', modelId: 'glm-5.3', options: { reasoningLevel: 'high' } },
+      persistAsWorkspaceLastUsed: false,
+    },
+  })
+  receive({ id: 'session/setModel', result: snapshot('yolo') })
+  expect(session).toHaveBeenCalledWith('s')
+  expect(frames.at(-1)).toMatchObject({ method: 'session/subscribe', params: { sessionId: 's' } })
+  receive({ id: 'session/subscribe', result: {} })
+  expect(frames.at(-1)).toMatchObject({ method: 'session/send', params: { content: 'continue' } })
+})
+
+it('applies session/setThoughtLevel when only thoughtLevel is overridden on resume', () => {
+  const frames: any[] = []
+  const stdout = new PassThrough(), stdin = new Writable({ write(data, _, done) { frames.push(JSON.parse(String(data))); done() } })
+  const child = Object.assign(new EventEmitter(), { stdout, stdin }) as unknown as ChildProcess
+  const finish = vi.fn(), session = vi.fn()
+  startZcodeApprovalTurn(child, {
+    workspaceDir: '/w',
+    nativeSessionId: 's',
+    mode: 'yolo',
+    thoughtLevel: 'max',
+    text: 'think harder',
+    images: [],
+    session,
+    event: () => {},
+    finish,
+  })
+  const receive = (frame: object) => stdout.write(JSON.stringify(frame) + '\n')
+  const snapshot = (mode: string) => ({ session: { mode, sessionId: 's', workspace: { workspacePath: '/w' } } })
+  receive({ id: 'session/resume', result: snapshot('yolo') })
+  expect(frames.at(-1)).toEqual({
+    id: 'session/setThoughtLevel',
+    method: 'session/setThoughtLevel',
+    params: { sessionId: 's', thoughtLevel: 'max', persistAsWorkspaceLastUsed: false },
+  })
+  receive({ id: 'session/setThoughtLevel', result: snapshot('yolo') })
+  expect(frames.at(-1)).toMatchObject({ method: 'session/subscribe', params: { sessionId: 's' } })
+})

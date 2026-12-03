@@ -36,6 +36,14 @@ export function agentSupportsAskPermission(id: string): boolean {
   return agentPermissionModes(id).includes('ask')
 }
 
+export function agentSupportsSessionModelSwitching(id: string): boolean {
+  const value = String(id || '').trim()
+  if (value.startsWith('plugin:')) {
+    return pluginDescriptors.value.find(agent => agent.id === value)?.modelSwitching !== false
+  }
+  return true
+}
+
 export const NATIVE_CODING_AGENT_IDS = ['qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'] as const
 export function isNativeCodingAgent(value: unknown): value is typeof NATIVE_CODING_AGENT_IDS[number] {
   return typeof value === 'string' && (NATIVE_CODING_AGENT_IDS as readonly string[]).includes(value)

@@ -80,13 +80,10 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
     config: options => {
       if (run.launch.mode !== 'global') return
       const model = options.find(option => option.id === 'model')?.currentValue
-      try {
-        const [, name] = JSON.parse(model)
-        if (typeof name === 'string') {
-          run.launch.model = name
-          updateSession(run.launch.sessionId, { model: name })
-        }
-      } catch { /* Older ACP implementations may use opaque model values. */ }
+      if (typeof model === 'string' && model.trim() && !run.launch.model) {
+        run.launch.model = model
+        updateSession(run.launch.sessionId, { model })
+      }
     },
     update: update => {
       if (run.exited || run.stoppedByUser || run.printCompleted) return
