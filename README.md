@@ -27,12 +27,12 @@
 
 ### On your phone
 
-Pick an Agent, follow a group discussion, or check a workflow while Studio runs on your computer.
+Choose an Agent for a conversation, give a BOT a name and character, or browse the plugin catalog. These screens are from the mobile H5 preview of App 1.1.1.
 
 <p align="center">
-  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="Choose an Agent for a new conversation on iPhone" width="30%"/></a>
-  <a href="./docs/screenshots/overview/app-group-chat.webp"><img src="./docs/screenshots/overview/app-group-chat.webp" alt="Several agents replying in one group chat on iPhone" width="30%"/></a>
-  <a href="./docs/screenshots/overview/app-workflow.webp"><img src="./docs/screenshots/overview/app-workflow.webp" alt="A workflow with connected nodes on iPhone" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="The new chat screen with Ekko selected in the Agent picker" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="A new BOT with a character, name, and draft first message" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="The plugin catalog showing MIMO Code and Obsidian Notes MCP" width="30%"/></a>
 </p>
 
 The official download page lists the Android APK, Google Play, and App Store options under **App**. [Download Ekko Studio for your phone](https://ekkostudio.xyz/#download)

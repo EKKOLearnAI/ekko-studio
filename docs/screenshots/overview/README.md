@@ -16,10 +16,10 @@ The two composers contain unsent example messages. The isolated profile had no m
 
 ## Mobile app
 
-The iPhone images are the Chinese-language screenshots published with the Ekko Studio 1.0.9 App Store listing, retrieved on December 3, 2026. The original artwork and framing are preserved in 643 × 1398 WebP copies. The same three images appear in both READMEs. [Ekko Studio on the App Store](https://apps.apple.com/app/ekko-studio/id6801958141)
+The mobile screenshots were captured on December 3, 2026, from Ekko Studio App 1.1.1 (build 180, source revision `1015c9a`). HBuilderX served the running mobile H5 preview at `localhost:5173`. The browser used a 393 × 852 CSS-pixel viewport at 2× density. Both READMEs use the same Chinese dark-theme captures, saved as 786 × 1704 WebP images.
 
 | App screen | Repository image |
 | --- | --- |
 | Choose an Agent for a new conversation | [New chat](./app-new-chat.webp) |
-| Read replies from multiple agents in a group | [Group chat](./app-group-chat.webp) |
-| Inspect a workflow on a phone | [Workflow](./app-workflow.webp) |
+| Choose a BOT character and draft its first message | [New BOT](./app-bot.webp) |
+| Browse available plugins and installation options | [Plugin catalog](./app-plugins.webp) |

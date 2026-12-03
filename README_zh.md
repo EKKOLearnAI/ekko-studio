@@ -27,12 +27,12 @@
 
 ### 手机上看 Studio
 
-在手机上选 Agent 开始对话，查看群里各个 Agent 的回复，或打开工作流看节点进度。
+在手机上选择 Agent 发起对话，为 BOT 命名并挑选形象，或到插件中心浏览可安装的插件。下图截自 App 1.1.1 的移动端 H5 预览。
 
 <p align="center">
-  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="在 iPhone 上选择 Agent 并新建对话" width="30%"/></a>
-  <a href="./docs/screenshots/overview/app-group-chat.webp"><img src="./docs/screenshots/overview/app-group-chat.webp" alt="在 iPhone 群聊中查看多个 Agent 的回复" width="30%"/></a>
-  <a href="./docs/screenshots/overview/app-workflow.webp"><img src="./docs/screenshots/overview/app-workflow.webp" alt="在 iPhone 上查看工作流节点和连线" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="在新建对话页选中 Ekko Agent" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="为新 BOT 选择折折形象，填写名称和第一条消息" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="插件中心里的 MIMO Code 和 Obsidian Notes MCP" width="30%"/></a>
 </p>
 
 进入官网下载区，选择 **App**，即可找到 Android APK、Google Play 和 App Store 入口。[前往官网下载手机 App](https://ekkostudio.xyz/#download)
