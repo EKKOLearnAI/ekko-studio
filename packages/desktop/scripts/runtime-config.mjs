@@ -1,7 +1,16 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+
 export const DEFAULT_HERMES_VERSION = '0.22.5'
 export const DEFAULT_HERMES_SOURCE_REPOSITORY = 'https://github.com/NousResearch/hermes-agent.git'
 export const DEFAULT_HERMES_SOURCE_REF = 'v0.22.5'
 export const DEFAULT_HERMES_SOURCE_COMMIT = 'bf0203a794a07aac3ff764972ab9087baa4e4f4e'
+
+export function usesHermesPmBrowser(source) {
+  const nativeLauncher = existsSync(join(source, 'browser', 'launcher.py'))
+    || existsSync(join(source, 'tools', 'browser_launcher.py'))
+  return nativeLauncher && existsSync(join(source, 'hermes_cli', 'browser_runtime.py'))
+}
 
 export function hermesVersion(env = process.env) {
   return env.HERMES_VERSION || DEFAULT_HERMES_VERSION

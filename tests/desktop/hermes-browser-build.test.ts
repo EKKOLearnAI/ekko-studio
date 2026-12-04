@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { usesHermesPmBrowser } from '../../packages/desktop/scripts/runtime-config.mjs'
 
 const directories: string[] = []
 const script = resolve('packages/desktop/scripts/prepare-hermes-browser.py')
@@ -13,6 +14,21 @@ function fixture() {
   directories.push(source)
   return source
 }
+
+it('recognizes both native launcher layouts and keeps the legacy browser for Hermes 0.22.5', () => {
+  const source = fixture()
+  for (const dir of ['hermes_cli', 'tools', 'browser']) mkdirSync(join(source, dir))
+  writeFileSync(join(source, 'hermes_cli', 'browser_runtime.py'), '')
+  writeFileSync(join(source, 'tools', 'browser_use_cli.py'), '')
+  expect(usesHermesPmBrowser(source)).toBe(false)
+
+  const oldLauncher = join(source, 'tools', 'browser_launcher.py')
+  writeFileSync(oldLauncher, '')
+  expect(usesHermesPmBrowser(source)).toBe(true)
+  rmSync(oldLauncher)
+  writeFileSync(join(source, 'browser', 'launcher.py'), '')
+  expect(usesHermesPmBrowser(source)).toBe(true)
+})
 
 it('refuses an existing payload manifest owned by another installer', () => {
   const source = fixture()
