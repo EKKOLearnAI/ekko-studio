@@ -162,7 +162,7 @@ test('counts a sent composer turn only when its matching successful reply arrive
     await page.reload()
     await page.evaluate(k => localStorage.removeItem(k), key)
     await page.locator('textarea').fill('An explicit user message')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByRole('button', { name: '发送', exact: true }).click()
     const { session_id, queue_id } = await run
     expect(queue_id).toBeTruthy()
     const reply = { event: 'run.completed', session_id, run_id: 'fixture-run', output: 'Finished' }
