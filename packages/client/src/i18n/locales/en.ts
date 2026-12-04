@@ -4018,6 +4018,13 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_37_1: "New Studio installations store data in ~/.ekko-studio. Upgrades keep using an existing ~/.hermes-web-ui directory without moving any data. A custom data directory still takes precedence. (#3962)",
+    new_0_8_37_2: "The Agent account list shows the time window with the lowest percentage of quota remaining. Open the quota details to see the remaining and used percentages for each window. (#3965)",
+    new_0_8_37_3: "The personal assistant’s memory page now labels each memory as shared by all bots on the same account. (#3966)",
+    new_0_8_37_4: "In desktop direct chats, the Full Access label now matches the text size of the settings, model and reasoning controls beside it. (#3964)",
+    new_0_8_37_5: "Plugins can edit or block outgoing messages in direct chats, group chats, BOT conversations and follow-ups on BOT tasks. (#3961)",
+    new_0_8_37_6: "Studio can discover and manage MCP tools with Hermes 0.23.6. Desktop builds also support packaging its terminal UI, dashboard and browser runtime. (#3960, #3968)",
+    new_0_8_37_7: "When hosting Hermes independently, set HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1 before starting Studio to keep using the model provider configured in Hermes, even after you quit Studio. (#3967)",
     new_0_8_36_1: "In a new or existing BOT chat, use the selector beside the attachment button to choose an execution Agent for that conversation. It receives new tasks and is the default verifier when task verification is enabled. You can switch back to Smart match at any time. (#3955)",
     new_0_8_36_2: "In a global-mode Coding Agent chat, you can now switch models, return to the Agent default or adjust the reasoning effort supported by the model. Your next message uses the new settings in the same conversation. Plugin Agents can opt out of this feature. (#3958)",
     new_0_8_36_3: "When resuming a chat, ZCode applies the selected model and reasoning effort to that session. DSH recognizes short model names saved in older chats, and Grok applies a changed selection on the next turn. (#3958)",

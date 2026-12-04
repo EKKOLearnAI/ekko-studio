@@ -3601,6 +3601,13 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_37_1: "As novas instalações do Studio guardam os dados em ~/.ekko-studio. Ao atualizar, o Studio continua a usar o diretório ~/.hermes-web-ui existente sem mover os dados. Um diretório personalizado continua a ter prioridade. (#3962)",
+    new_0_8_37_2: "A lista de contas de agentes mostra o período com a menor percentagem de quota disponível. Nos detalhes da quota pode consultar as percentagens disponível e utilizada de cada período. (#3965)",
+    new_0_8_37_3: "Na página de memória do assistente pessoal, cada memória indica que é partilhada por todos os bots da mesma conta. (#3966)",
+    new_0_8_37_4: "Nas conversas diretas no computador, o texto «Acesso total» tem agora o mesmo tamanho que os controlos de definições, modelo e raciocínio ao lado. (#3964)",
+    new_0_8_37_5: "Os plugins podem editar ou bloquear mensagens antes do envio em conversas diretas, em grupo, com um BOT e no seguimento de tarefas de um BOT. (#3961)",
+    new_0_8_37_6: "O Studio pode detetar e gerir ferramentas MCP com o Hermes 0.23.6. A compilação para computador também permite incluir a interface de terminal, o painel e o ambiente de execução do navegador dessa versão. (#3960, #3968)",
+    new_0_8_37_7: "Se alojar o Hermes de forma independente, defina HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1 antes de iniciar o Studio para continuar a usar o fornecedor de modelos configurado no Hermes mesmo depois de fechar o Studio. (#3967)",
     new_0_8_36_1: "Numa conversa nova ou existente com um BOT, use o seletor junto ao botão de anexos para escolher o agente de execução. O agente recebe as novas tarefas e, quando a verificação está ativa, é o verificador predefinido. Pode voltar à correspondência inteligente a qualquer momento. (#3955)",
     new_0_8_36_2: "Numa conversa individual com um agente de programação em modo global, pode mudar de modelo, voltar ao modelo predefinido do agente ou ajustar o esforço de raciocínio suportado. A mensagem seguinte usa as novas definições na mesma conversa. Os agentes de plugins podem desativar esta funcionalidade. (#3958)",
     new_0_8_36_3: "Ao retomar uma conversa, o ZCode aplica o modelo e o esforço de raciocínio à sessão atual. O DSH reconhece nomes curtos de modelos guardados em conversas antigas e o Grok aplica a nova seleção no turno seguinte. (#3958)",
