@@ -1364,6 +1364,7 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
+@use '@/styles/agent-list-layout' as agent-list;
 
 .agent-manager-panel {
   height: 100%;
@@ -1656,7 +1657,7 @@ onUnmounted(() => {
 
 .agent-list-header {
   display: grid;
-  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
+  grid-template-columns: agent-list.$columns;
   align-items: center;
   gap: calc(16px * var(--spacing-scale, 1));
   padding: calc(8px * var(--spacing-scale, 1)) calc(18px * var(--spacing-scale, 1));
@@ -1686,7 +1687,7 @@ onUnmounted(() => {
   color: $error !important;
 }
 
-@container (max-width: 740px) {
+@container (max-width: #{agent-list.$stack-at}) {
   .agent-list-header {
     display: none;
   }
