@@ -1277,6 +1277,9 @@ export default {
     outlineEmpty: 'لا يوجد محتوى في المحادثة',
     outlineUserQuestion: 'سؤال المستخدم',
     inputPlaceholder: 'اكتب رسالة... (Enter للإرسال، Shift+Enter لسطر جديد)',
+    inputPlaceholderMobile: 'اكتب رسالة...',
+    removeAttachment: 'إزالة المرفق {name}',
+    dropFilesHint: 'أفلت الملفات لإرفاقها',
     inputHeightResizeHint: 'اسحب لتغيير حجم حقل المحادثة. انقر مرتين لإعادة التعيين.',
     slashCommandArgs: {
       message: '<message>',
@@ -3730,6 +3733,7 @@ export default {
     joined: 'تم الانضمام إلى الغرفة',
     joinFailed: 'تعذّر الانضمام إلى الغرفة',
     inputPlaceholder: 'اكتب رسالة... (Enter للإرسال)',
+    inputPlaceholderMobile: 'اكتب رسالة...',
     messageDisplayLimit: 'تعرض المحادثة الجماعية حتى 500 رسالة',
     olderMessagesLoadFailed: 'تعذر تحميل الرسائل السابقة.',
     retryOlderMessages: 'إعادة محاولة تحميل الرسائل السابقة',

@@ -1284,6 +1284,9 @@ export default {
     outlineEmpty: '暂无会话内容',
     outlineUserQuestion: '用户问题',
     inputPlaceholder: '输入消息... (Enter 发送，Shift+Enter 换行)',
+    inputPlaceholderMobile: '输入消息...',
+    removeAttachment: '移除附件 {name}',
+    dropFilesHint: '释放以添加附件',
     inputHeightResizeHint: '拖拽调整聊天输入框高度，双击恢复自动高度。',
     slashCommandArgs: {
       message: '<消息>',
@@ -3796,6 +3799,7 @@ export default {
     joined: '已加入房间',
     joinFailed: '加入房间失败',
     inputPlaceholder: '输入消息... (Enter 发送)',
+    inputPlaceholderMobile: '输入消息...',
     messageDisplayLimit: '群聊最多展示 500 条消息',
     olderMessagesLoadFailed: '更早的消息加载失败。',
     retryOlderMessages: '重试加载更早消息',

@@ -236,6 +236,8 @@ const manualTextareaResize = ref(false)
 const configuredTextareaHeight = computed(() =>
   isMobileViewport.value ? null : clampChatInputHeight(settingsStore.display.chat_input_height),
 )
+const visibleAttachments = computed(() => attachments.value.filter(item => !item.videoFrameFor))
+const inputPlaceholder = computed(() => t(isMobileViewport.value ? 'chat.inputPlaceholderMobile' : 'chat.inputPlaceholder'))
 
 type SlashCommandOption = {
   name: string
@@ -466,10 +468,10 @@ async function loadBundles() {
 
 // 自定义高度拖拽
 const textareaHeight = ref<number | null>(null) // null = auto
-const inputWrapperStyle = computed(() => {
-  const height = textareaHeight.value ?? configuredTextareaHeight.value
+const textareaStyle = computed(() => {
+  const height = textareaHeight.value
   if (height === null) return {}
-  return { minHeight: `${height + 71}px` }
+  return { height: `${height}px`, flex: '0 0 auto' }
 })
 
 function syncViewport() {
@@ -484,8 +486,11 @@ function resetTextareaHeight() {
 
 function autoSizeTextarea(el: HTMLTextAreaElement | undefined = textareaRef.value) {
   if (!el || textareaHeight.value !== null) return
+  const maxAutoHeight = typeof window !== 'undefined'
+    ? Math.max(120, Math.min(240, Math.round(window.innerHeight * 0.32)))
+    : 240
   el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 100)}px`
+  el.style.height = `${Math.min(el.scrollHeight, maxAutoHeight)}px`
 }
 
 function focusTextareaFromInputWrapper(event: MouseEvent) {
@@ -498,7 +503,12 @@ function focusTextareaFromInputWrapper(event: MouseEvent) {
     'button',
     'input',
     'textarea',
+    'summary',
+    'details',
     '[role="button"]',
+    '.context-usage-row',
+    '.message-reference-preview',
+    '.attachment-previews',
     '.context-limit-editable',
     '.input-toolbar',
     '.resize-handle',
@@ -1127,7 +1137,12 @@ async function handleSend() {
   slashActive.value = false
 
   if (textareaRef.value) {
-    textareaRef.value.style.height = 'auto'
+    if (textareaHeight.value !== null) {
+      textareaRef.value.style.height = `${textareaHeight.value}px`
+    } else {
+      textareaRef.value.style.height = 'auto'
+      nextTick(() => autoSizeTextarea(textareaRef.value))
+    }
   }
 }
 
@@ -1239,97 +1254,14 @@ function openAttachmentPreview(attachment: Attachment) {
 
 <template>
   <div class="chat-input-area">
-    <!-- Attachment previews -->
-    <div v-if="attachments.some(att => !att.videoFrameFor)" class="attachment-previews">
-      <div
-        v-for="att in attachments.filter(item => !item.videoFrameFor)"
-        :key="att.id"
-        class="attachment-preview"
-        :class="{ image: isImage(att.type), 'has-context': !!att.context }"
-      >
-        <template v-if="isImage(att.type)">
-          <button
-            type="button"
-            class="attachment-thumb-button"
-            :aria-label="att.name"
-            @click="openAttachmentPreview(att)"
-          >
-            <img :src="att.url" :alt="att.name" class="attachment-thumb" />
-          </button>
-        </template>
-        <template v-else>
-          <div class="attachment-file">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            <span class="file-name">{{ att.name }}</span>
-            <span class="file-size">{{ formatSize(att.size) }}</span>
-          </div>
-        </template>
-        <details v-if="att.context" class="attachment-context">
-          <summary>{{ t('browser.selectionData') }}</summary>
-          <pre>{{ att.context }}</pre>
-        </details>
-        <button class="attachment-remove" @click="removeAttachment(att.id)">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-    </div>
-    <ImagePreviewOverlay
-      v-if="previewAttachment"
-      :src="previewAttachment.url"
-      :alt="previewAttachment.name"
-      @close="previewAttachment = null"
-    />
-
-    <div v-if="activeMessageReference" class="message-reference-preview">
-      <span class="message-reference-text">{{ messageReferencePreview }}</span>
-      <button
-        type="button"
-        class="message-reference-remove"
-        :aria-label="t('chat.cancelReference')"
-        :title="t('chat.cancelReference')"
-        @click.stop="clearMessageReference"
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </svg>
-      </button>
-    </div>
-
     <slot name="before-context-usage" />
-    <div v-if="showContextUsage" class="context-usage-row">
-      <span class="context-info" :class="{ 'context-warning': showContextLimit && usagePercent > 80 }">
-        <template v-if="showSessionUsage">{{ t('chat.sessionUsage') }} </template>
-        {{ formatTokens(totalTokens) }}
-        <template v-if="showContextLimit">
-          /
-          <NTooltip trigger="hover" :disabled="isMobileViewport">
-            <template #trigger>
-              <span class="context-limit-editable" @click="handleEditContextLimit">
-                {{ formatTokens(contextLength) }}
-              </span>
-            </template>
-            <span>{{ t('chat.contextClickToEdit') }}</span>
-          </NTooltip>
-          · {{ t('chat.contextRemaining') }} {{ formatTokens(remainingTokens) }}
-        </template>
-      </span>
-      <div v-if="showContextLimit && totalTokens != null" class="context-bar">
-        <div
-          class="context-bar-fill"
-          :class="{
-            'context-bar-warn': usagePercent > 60 && usagePercent <= 80,
-            'context-bar-danger': usagePercent > 80,
-          }"
-          :style="{ width: `${usagePercent}%` }"
-        />
-      </div>
-    </div>
 
     <div
       class="input-wrapper"
-      :class="{ 'drag-over': isDragging }"
-      :style="inputWrapperStyle"
+      :class="{
+        'drag-over': isDragging,
+        'has-context-row': showContextUsage,
+      }"
       @dragover="handleDragOver"
       @dragenter="handleDragEnter"
       @dragleave="handleDragLeave"
@@ -1348,15 +1280,112 @@ function openAttachmentPreview(attachment: Attachment) {
         :title="t('chat.inputHeightResizeHint')"
         @mousedown="startResize"
         @dblclick="resetTextareaHeight"
-      ></div>
+      >
+        <span class="resize-handle-grip" aria-hidden="true" />
+      </div>
+
+      <div v-if="showContextUsage" class="context-usage-row">
+        <span class="context-info" :class="{ 'context-warning': showContextLimit && usagePercent > 80 }">
+          <template v-if="showSessionUsage">{{ t('chat.sessionUsage') }} </template>
+          {{ formatTokens(totalTokens) }}
+          <template v-if="showContextLimit">
+            /
+            <NTooltip trigger="hover" :disabled="isMobileViewport">
+              <template #trigger>
+                <span class="context-limit-editable" @click="handleEditContextLimit">
+                  {{ formatTokens(contextLength) }}
+                </span>
+              </template>
+              <span>{{ t('chat.contextClickToEdit') }}</span>
+            </NTooltip>
+            · {{ t('chat.contextRemaining') }} {{ formatTokens(remainingTokens) }}
+          </template>
+        </span>
+        <div v-if="showContextLimit && totalTokens != null" class="context-bar">
+          <div
+            class="context-bar-fill"
+            :class="{
+              'context-bar-warn': usagePercent > 60 && usagePercent <= 80,
+              'context-bar-danger': usagePercent > 80,
+            }"
+            :style="{ width: `${usagePercent}%` }"
+          />
+        </div>
+      </div>
+
+      <div v-if="activeMessageReference" class="message-reference-preview">
+        <svg class="message-reference-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="9 14 4 9 9 4" />
+          <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+        </svg>
+        <span class="message-reference-text">{{ messageReferencePreview }}</span>
+        <button
+          type="button"
+          class="message-reference-remove"
+          :aria-label="t('chat.cancelReference')"
+          :title="t('chat.cancelReference')"
+          @click.stop="clearMessageReference"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Attachment previews -->
+      <div v-if="visibleAttachments.length > 0" class="attachment-previews">
+        <div
+          v-for="att in visibleAttachments"
+          :key="att.id"
+          class="attachment-preview"
+          :class="{ image: isImage(att.type), 'has-context': !!att.context }"
+        >
+          <template v-if="isImage(att.type)">
+            <button
+              type="button"
+              class="attachment-thumb-button"
+              :aria-label="att.name"
+              @click="openAttachmentPreview(att)"
+            >
+              <img :src="att.url" :alt="att.name" class="attachment-thumb" />
+            </button>
+          </template>
+          <template v-else>
+            <div class="attachment-file">
+              <span class="attachment-file-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </span>
+              <span class="attachment-file-meta">
+                <span class="file-name">{{ att.name }}</span>
+                <span class="file-size">{{ formatSize(att.size) }}</span>
+              </span>
+            </div>
+          </template>
+          <details v-if="att.context" class="attachment-context">
+            <summary>{{ t('browser.selectionData') }}</summary>
+            <pre>{{ att.context }}</pre>
+          </details>
+          <button
+            type="button"
+            class="attachment-remove"
+            :aria-label="t('chat.removeAttachment', { name: att.name })"
+            :title="t('chat.removeAttachment', { name: att.name })"
+            @click.stop="removeAttachment(att.id)"
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
       <textarea
         ref="textareaRef"
         v-model="inputText"
         :readonly="submitting"
         class="input-textarea"
         dir="auto"
-        :style="textareaHeight ? { height: textareaHeight + 'px' } : {}"
-        :placeholder="t('chat.inputPlaceholder')"
+        :style="textareaStyle"
+        :placeholder="inputPlaceholder"
         rows="1"
         @keydown="handleKeydown"
         @compositionstart="handleCompositionStart"
@@ -1369,7 +1398,7 @@ function openAttachmentPreview(attachment: Attachment) {
         <div class="input-top-bar">
           <NTooltip trigger="hover" :disabled="isMobileViewport">
             <template #trigger>
-              <NButton quaternary size="tiny" @click="handleAttachClick" circle class="toolbar-icon-button">
+              <NButton quaternary size="tiny" @click="handleAttachClick" circle class="toolbar-icon-button" :aria-label="t('chat.attachFiles')">
                 <template #icon>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                 </template>
@@ -1392,10 +1421,10 @@ function openAttachmentPreview(attachment: Attachment) {
                 <template #trigger>
                   <NButton
                     quaternary
-                    size="small"
+                    size="tiny"
                     :circle="isMobileViewport"
                     class="permission-mode-button"
-                    :color="permissionMode === 'ask' ? 'var(--success)' : 'var(--warning)'"
+                    :class="permissionMode === 'ask' ? 'permission-mode-button--ask' : 'permission-mode-button--full-access'"
                     :disabled="permissionDisabled || submitting"
                     :aria-label="`${t('chat.permissionMode')}: ${permissionModeLabel}`"
                     aria-haspopup="menu"
@@ -1403,14 +1432,14 @@ function openAttachmentPreview(attachment: Attachment) {
                     @keydown.esc.stop="showPermissionPopover = false"
                   >
                     <template #icon>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <svg class="permission-mode-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 2.8 4.8 5.8v5.5c0 4.6 3.1 8.8 7.2 9.9 4.1-1.1 7.2-5.3 7.2-9.9V5.8L12 2.8Z"/>
                         <path v-if="permissionMode === 'ask'" d="m9.2 12.2 1.9 1.9 3.9-4.1"/>
                         <path v-else d="M12 8.2v3.6M12 15.2h.01"/>
                       </svg>
                     </template>
                     <template v-if="!isMobileViewport" #default>
-                      <span :class="{ 'full-access-label': permissionMode === 'full_access' }">{{ permissionModeLabel }}</span>
+                      <span class="permission-mode-label">{{ permissionModeLabel }}</span>
                     </template>
                   </NButton>
                 </template>
@@ -1467,17 +1496,20 @@ function openAttachmentPreview(attachment: Attachment) {
                 <NButton
                   quaternary
                   size="tiny"
+                  :circle="isMobileViewport"
                   class="input-settings-button"
                   :aria-label="t('sidebar.settings')"
                 >
                   <template #icon>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="3"/>
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06A2 2 0 1 1 7.04 4.3l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.77 1 1.4 1H21a2 2 0 1 1 0 4h-.09c-.63 0-1.2.4-1.51 1Z"/>
                     </svg>
                   </template>
-                  <span class="input-settings-label">{{ t('sidebar.settings') }}</span>
-                  <svg class="toolbar-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  <template v-if="!isMobileViewport" #default>
+                    <span class="input-settings-label">{{ t('sidebar.settings') }}</span>
+                    <svg class="toolbar-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </template>
                 </NButton>
               </template>
               {{ t('sidebar.settings') }}
@@ -1504,7 +1536,7 @@ function openAttachmentPreview(attachment: Attachment) {
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    stroke-width="1.8"
+                    stroke-width="1.75"
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
@@ -1530,11 +1562,11 @@ function openAttachmentPreview(attachment: Attachment) {
             v-if="(!draft || draftConfig) && !isMoaSession && (!isGlobalCodingAgentSession || supportsNativeReasoning || currentReasoningEffort)"
             v-model:show="showReasoningEffort"
             trigger="click"
-            placement="top-start"
+            placement="top"
             :disabled="!canEditReasoningEffort"
           >
             <template #trigger>
-              <NTooltip trigger="hover" :disabled="isMobileViewport">
+              <NTooltip trigger="hover" :disabled="isMobileViewport || showReasoningEffort">
                 <template #trigger>
                   <NButton
                     quaternary
@@ -1546,13 +1578,13 @@ function openAttachmentPreview(attachment: Attachment) {
                     @keydown.esc.stop="showReasoningEffort = false"
                   >
                     <template #icon>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/>
                         <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/>
                       </svg>
                     </template>
                     <span class="reasoning-effort-label">{{ reasoningEffortLabel }}</span>
-                    <svg v-if="canEditReasoningEffort" class="toolbar-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                    <svg v-if="canEditReasoningEffort && !isMobileViewport" class="toolbar-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
                   </NButton>
                 </template>
                 {{ t('chat.reasoningEffort.tooltip') }}: {{ reasoningEffortLabel }}
@@ -1604,46 +1636,63 @@ function openAttachmentPreview(attachment: Attachment) {
             :class="{ 'send-button--stop': sendButtonIsStop }"
             :disabled="sendButtonIsStop ? (stopDisabled || stopPending) : !canSend || sendDisabled || submitting"
             :aria-busy="sendButtonIsStop && stopPending"
-            :aria-label="sendButtonIsStop ? 'Stop' : 'Send'"
+            :aria-label="sendButtonIsStop ? t('chat.stop') : t('chat.send')"
             @click="sendButtonIsStop ? handleStop() : handleSend()"
           >
             <template #icon>
               <svg
                 v-if="sendButtonIsStop"
-                width="18"
-                height="18"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 aria-hidden="true"
               >
                 <rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" />
               </svg>
-              <svg v-else width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
             </template>
             <span class="visually-hidden">{{ sendButtonIsStop ? t('chat.stop') : t('chat.send') }}</span>
           </NButton>
         </div>
       </div>
-      <Transition name="dropdown-fade">
-        <div
-          v-if="slashActive && filteredBridgeCommands.length > 0"
-          ref="commandDropdownRef"
-          class="slash-command-dropdown"
-        >
-          <div
-            v-for="(command, i) in filteredBridgeCommands"
-            :key="command.key"
-            class="slash-command-item"
-            :class="{ active: i === slashActiveIndex }"
-            @mousedown.prevent="selectBridgeCommand(command)"
-            @mouseenter="handleCommandHover(i)"
-          >
-            <span class="slash-command-name">/{{ command.name }}</span>
-            <span v-if="command.args" class="slash-command-args">{{ command.args }}</span>
-            <span class="slash-command-desc">{{ command.description }}</span>
-          </div>
-        </div>
-      </Transition>
+
+      <div v-if="isDragging" class="drag-over-overlay" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <span>{{ t('chat.dropFilesHint') }}</span>
+      </div>
     </div>
+
+    <ImagePreviewOverlay
+      v-if="previewAttachment"
+      :src="previewAttachment.url"
+      :alt="previewAttachment.name"
+      @close="previewAttachment = null"
+    />
+
+    <Transition name="dropdown-fade">
+      <div
+        v-if="slashActive && filteredBridgeCommands.length > 0"
+        ref="commandDropdownRef"
+        class="slash-command-dropdown"
+      >
+        <div
+          v-for="(command, i) in filteredBridgeCommands"
+          :key="command.key"
+          class="slash-command-item"
+          :class="{ active: i === slashActiveIndex }"
+          @mousedown.prevent="selectBridgeCommand(command)"
+          @mouseenter="handleCommandHover(i)"
+        >
+          <span class="slash-command-name">/{{ command.name }}</span>
+          <span v-if="command.args" class="slash-command-args">{{ command.args }}</span>
+          <span class="slash-command-desc">{{ command.description }}</span>
+        </div>
+      </div>
+    </Transition>
 
     <NModal
       v-model:show="showSkillPicker"
@@ -1768,7 +1817,7 @@ function openAttachmentPreview(attachment: Attachment) {
       style="width: 400px"
     >
       <div class="context-edit-content">
-        <p style="margin-bottom: 16px; color: #666;">
+        <p class="context-edit-desc">
           {{ t('chat.contextEditDesc') }}
         </p>
         <NInputNumber
@@ -1781,10 +1830,10 @@ function openAttachmentPreview(attachment: Attachment) {
           style="width: 100%"
         >
           <template #suffix>
-            <span style="color: #999;">tokens</span>
+            <span class="context-edit-suffix">tokens</span>
           </template>
         </NInputNumber>
-        <div style="margin-top: 12px; font-size: 12px; color: #999;">
+        <div class="context-edit-hint">
           {{ t('chat.contextEditHint') }}
         </div>
       </div>
@@ -1808,116 +1857,91 @@ function openAttachmentPreview(attachment: Attachment) {
 .chat-input-area {
   position: relative;
   z-index: 80;
-  padding: calc(6px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
+  padding: calc(6px * var(--spacing-scale, 1)) calc(14px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
   border-top: 0;
   background-color: var(--theme-content-bg, $bg-main-surface);
   flex-shrink: 0;
 }
 
+.context-edit-desc {
+  margin-bottom: 16px;
+  color: $text-secondary;
+}
+
+.context-edit-suffix {
+  color: $text-muted;
+}
+
+.context-edit-hint {
+  margin-top: 12px;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  color: $text-muted;
+}
+
 .input-top-bar {
   display: flex;
   align-items: center;
-  gap: calc(7px * var(--spacing-scale, 1));
+  gap: calc(4px * var(--spacing-scale, 1));
   min-width: 0;
   flex: 1;
   padding: 0;
 }
 
-.auto-play-speech-switch {
-  display: flex;
-  align-items: center;
-  gap: calc(5px * var(--spacing-scale, 1));
-  padding: 0 0 0 calc(2px * var(--spacing-scale, 1));
-  margin-inline-start: 0;
-
-  .switch-label {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    color: var(--text-muted);
-    font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-
-    svg {
-      opacity: 1;
-    }
-  }
-
-  :deep(.n-switch),
-  :deep(.n-switch__rail) {
-    margin-inline-end: 0;
-  }
-}
-
-.tool-trace-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  width: 24px;
-  min-width: 24px;
-  height: 22px;
-  margin-inline-start: 0;
-  padding: 0;
-  background: transparent !important;
-  opacity: 1;
+.toolbar-icon-button,
+.input-settings-button,
+.input-model-button,
+.reasoning-effort-button,
+.permission-mode-button {
+  height: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  transition: background-color $transition-fast, color $transition-fast;
 
   :deep(.n-button__state-border),
   :deep(.n-button__border),
   :deep(.n-button__ripple) {
     display: none;
   }
+}
 
-  .tool-trace-icon {
-    display: block;
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-  }
+.toolbar-icon-button {
+  width: 28px;
+  min-width: 28px;
+  color: $text-secondary;
 
-  &.active {
-    color: var(--text-muted);
-    opacity: 1;
-  }
-
-  &:hover {
-    color: var(--text-muted);
-    opacity: 1;
+  &:hover:not(:disabled) {
+    color: $text-primary;
   }
 }
 
 .input-settings-button {
   color: $text-secondary;
-  border-radius: 999px;
-  padding: 0 calc(7px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+  padding: 0 calc(8px * var(--spacing-scale, 1)) 0 calc(7px * var(--spacing-scale, 1));
 
   :deep(.n-button__content) {
     gap: calc(4px * var(--spacing-scale, 1));
   }
 
-  :deep(.n-button__state-border),
-  :deep(.n-button__border),
-  :deep(.n-button__ripple) {
-    display: none;
+  &:hover:not(:disabled) {
+    color: $text-primary;
   }
 }
 
 .input-model-button {
   color: $text-secondary;
-  border-radius: 999px;
-  max-width: 190px;
-  padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+  max-width: 210px;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0 calc(6px * var(--spacing-scale, 1)) 0 calc(8px * var(--spacing-scale, 1));
 
   :deep(.n-button__content) {
     gap: calc(4px * var(--spacing-scale, 1));
     min-width: 0;
   }
 
-  :deep(.n-button__state-border),
-  :deep(.n-button__border),
-  :deep(.n-button__ripple) {
-    display: none;
+  &:hover:not(:disabled) {
+    color: $text-primary;
   }
 }
 
@@ -1932,12 +1956,15 @@ function openAttachmentPreview(attachment: Attachment) {
 
 .reasoning-effort-button {
   color: $text-secondary;
-  border-radius: 999px;
-  padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+  padding: 0 calc(6px * var(--spacing-scale, 1)) 0 calc(8px * var(--spacing-scale, 1));
 
   :deep(.n-button__content) {
     gap: calc(4px * var(--spacing-scale, 1));
     min-width: 0;
+  }
+
+  &:hover:not(:disabled) {
+    color: $text-primary;
   }
 }
 
@@ -1988,7 +2015,7 @@ function openAttachmentPreview(attachment: Attachment) {
   margin: 0 3px;
 
   :deep(.n-slider-rail) {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(var(--text-primary-rgb), 0.14);
   }
 
   :deep(.n-slider-rail__fill) {
@@ -2098,69 +2125,50 @@ function openAttachmentPreview(attachment: Attachment) {
 .context-usage-row {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: calc(7px * var(--spacing-scale, 1));
+  justify-content: space-between;
+  gap: calc(8px * var(--spacing-scale, 1));
   position: relative;
   width: 100%;
   min-width: 0;
-  max-width: 100%;
-  margin-inline-start: 0;
-  padding: calc(4px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
-  border: var(--border-width, 1px) solid var(--input-border-color);
-  border-bottom: 0;
-  border-radius: $radius-sm $radius-sm 0 0;
-  background-color: var(--theme-card-bg, $bg-card);
+  padding: 0 0 calc(7px * var(--spacing-scale, 1));
+  margin-bottom: calc(2px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid rgba(var(--text-primary-rgb), 0.06);
   color: $text-muted;
-  transition: border-color $transition-fast;
-
-  .dark & {
-    background-color: var(--theme-content-bg, $bg-main-surface);
-  }
-}
-
-.context-usage-row + .input-wrapper {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-
-.chat-input-area:has(.input-wrapper:hover) .context-usage-row {
-  border-color: var(--input-border-hover-color);
-}
-
-.chat-input-area:has(.input-wrapper:focus-within) .context-usage-row {
-  border-color: var(--input-border-focus-color);
+  cursor: default;
 }
 
 .context-info {
   font-size: calc(var(--font-size-base, 14px) * 11 / 14);
+  font-variant-numeric: tabular-nums;
   color: inherit;
   min-width: 0;
   white-space: nowrap;
 
   &.context-warning {
-    color: #e8a735;
+    color: var(--warning);
   }
 }
 
 .context-limit-editable {
   cursor: pointer;
-  border-bottom: var(--border-width, 1px) dashed transparent;
-  transition: all 0.2s ease;
+  border-bottom: var(--border-width, 1px) dashed rgba(var(--text-muted-rgb), 0.45);
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
   padding: 0 calc(2px * var(--spacing-scale, 1));
+  border-radius: var(--radius-component, 3px);
 
   &:hover {
-    border-bottom-color: $text-muted;
-    background: rgba(128, 128, 128, 0.1);
-    border-radius: var(--radius-component, 2px);
+    color: $text-primary;
+    border-bottom-color: $text-secondary;
+    background: var(--bg-hover);
   }
 }
 
 .context-bar {
-  width: 60px;
+  width: 68px;
   height: 4px;
-  margin-inline-start: -4px;
+  flex-shrink: 0;
   background: rgba(var(--text-muted-rgb), 0.2);
-  border-radius: var(--radius-component, 2px);
+  border-radius: 999px;
   overflow: hidden;
 }
 
@@ -2168,48 +2176,23 @@ function openAttachmentPreview(attachment: Attachment) {
   height: 100%;
   background: linear-gradient(
     90deg,
-    rgba(var(--text-muted-rgb), 0.45),
-    rgba(var(--text-muted-rgb), 0.85)
+    rgba(var(--text-muted-rgb), 0.5),
+    rgba(var(--text-muted-rgb), 0.88)
   );
-  border-radius: var(--radius-component, 2px);
+  border-radius: 999px;
   transition: width 0.3s ease;
 
   &.context-bar-warn {
-    background: linear-gradient(90deg, #c98a1a, #e8a735);
+    background: linear-gradient(90deg, rgba(var(--warning-rgb), 0.78), var(--warning));
   }
 
   &.context-bar-danger {
-    background: linear-gradient(90deg, #c43a2a, #e85d4a);
+    background: linear-gradient(90deg, rgba(var(--error-rgb), 0.82), var(--error));
   }
 }
 
 .dark .context-limit-editable {
   color: var(--text-secondary);
-
-  &:hover {
-    border-bottom-color: var(--text-muted);
-    background: rgba(var(--text-muted-rgb), 0.1);
-  }
-}
-
-.dark .context-bar {
-  background: rgba(var(--text-muted-rgb), 0.2);
-}
-
-.dark .context-bar-fill {
-  background: linear-gradient(
-    90deg,
-    rgba(var(--text-muted-rgb), 0.5),
-    rgba(var(--text-muted-rgb), 0.9)
-  );
-
-  &.context-bar-warn {
-    background: linear-gradient(90deg, #d99d35, #f0bc58);
-  }
-
-  &.context-bar-danger {
-    background: linear-gradient(90deg, #d95445, #ff7a68);
-  }
 }
 
 @media (max-width: 768px) {
@@ -2219,61 +2202,59 @@ function openAttachmentPreview(attachment: Attachment) {
   }
 
   .input-top-bar {
-    gap: calc(5px * var(--spacing-scale, 1));
+    gap: calc(3px * var(--spacing-scale, 1));
   }
 
-  .auto-play-speech-switch {
-    display: none;
-  }
-
-  .reasoning-effort-label {
-    max-width: 64px;
-  }
-
-  .reasoning-effort-slider-popover {
-    width: min(220px, calc(100vw - 96px));
-  }
-
-  .reasoning-effort-slider {
-    --reasoning-effort-gradient-width: min(214px, calc(100vw - 102px));
-  }
-
-  .input-model-button {
-    min-width: 35px;
-    max-width: 35px;
-    padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
-  }
-
-  .input-model-label {
-    display: none;
-  }
-
-  .input-settings-button {
-    min-width: 36px;
-    padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
-
-    :deep(.n-button__content) {
-      gap: calc(2px * var(--spacing-scale, 1));
-    }
+  .toolbar-icon-button,
+  .input-settings-button,
+  .permission-mode-button {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
 
     :deep(.n-button__icon) {
       margin: 0;
     }
   }
 
-  .input-settings-label {
-    display: none;
+  .input-model-button,
+  .reasoning-effort-button {
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .input-model-button {
+    max-width: 118px;
+    padding: 0 calc(5px * var(--spacing-scale, 1)) 0 calc(7px * var(--spacing-scale, 1));
+  }
+
+  .reasoning-effort-button {
+    padding: 0 calc(7px * var(--spacing-scale, 1));
+  }
+
+  .reasoning-effort-label {
+    max-width: 48px;
+  }
+
+  .reasoning-effort-slider-popover {
+    width: min(240px, calc(100vw - 64px));
+  }
+
+  .reasoning-effort-slider {
+    --reasoning-effort-gradient-width: min(234px, calc(100vw - 70px));
   }
 
   .context-info {
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: calc(var(--font-size-base, 14px) * 10 / 14);
+    font-size: calc(var(--font-size-base, 14px) * 10.5 / 14);
     line-height: var(--line-height, calc(var(--font-size-base, 14px) * 14 / 14));
   }
 
   .context-bar {
-    width: 42px;
+    width: 44px;
     flex-shrink: 0;
   }
 }
@@ -2282,20 +2263,22 @@ function openAttachmentPreview(attachment: Attachment) {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: calc(8px * var(--spacing-scale, 1));
-  padding: 0 0 calc(10px * var(--spacing-scale, 1));
+  padding: calc(2px * var(--spacing-scale, 1)) 0 calc(4px * var(--spacing-scale, 1));
+  cursor: default;
 }
 
 .attachment-preview {
   position: relative;
-  border-radius: $radius-sm;
+  border-radius: calc(var(--radius-sm, 6px) + 2px);
   overflow: hidden;
-  background-color: $bg-secondary;
-  border: var(--border-width, 1px) solid $border-color;
+  background-color: rgba(var(--text-primary-rgb), 0.04);
+  border: var(--border-width, 1px) solid rgba(var(--text-primary-rgb), 0.1);
 
   &.image {
-    width: 112px;
-    height: 72px;
+    width: 68px;
+    height: 68px;
   }
 
   &.image.has-context {
@@ -2308,7 +2291,7 @@ function openAttachmentPreview(attachment: Attachment) {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .attachment-thumb-button {
@@ -2317,13 +2300,7 @@ function openAttachmentPreview(attachment: Attachment) {
   height: 100%;
   padding: 0;
   border: 0;
-  background:
-    linear-gradient(45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%);
-  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
-  background-size: 12px 12px;
+  background: rgba(var(--text-primary-rgb), 0.03);
   cursor: zoom-in;
 }
 
@@ -2333,7 +2310,7 @@ function openAttachmentPreview(attachment: Attachment) {
   height: auto;
   max-height: 220px;
   object-fit: contain;
-  background: #fff;
+  background: var(--theme-input-bg, var(--bg-composer));
 }
 
 .attachment-preview.has-context .attachment-thumb-button {
@@ -2352,48 +2329,90 @@ function openAttachmentPreview(attachment: Attachment) {
 
 .attachment-file {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  gap: calc(8px * var(--spacing-scale, 1));
+  height: 44px;
+  padding: 0 calc(34px * var(--spacing-scale, 1)) 0 calc(10px * var(--spacing-scale, 1));
+  min-width: 112px;
+  max-width: 220px;
+  color: $text-secondary;
+}
+
+.attachment-file-icon {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: calc(2px * var(--spacing-scale, 1));
-  padding: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
-  min-width: 80px;
-  max-width: 140px;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: $radius-sm;
+  background: rgba(var(--text-primary-rgb), 0.06);
   color: $text-secondary;
+}
+
+.attachment-file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
 
   .file-name {
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
+    font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+    line-height: 1.25;
+    color: $text-primary;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 100%;
   }
 
   .file-size {
-    font-size: calc(var(--font-size-base, 14px) * 10 / 14);
+    font-size: calc(var(--font-size-base, 14px) * 10.5 / 14);
+    line-height: 1.2;
     color: $text-muted;
   }
 }
 
 .attachment-remove {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 18px;
-  height: 18px;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: none;
-  background: rgba(0, 0, 0, 0.5);
-  color: var(--text-on-overlay);
+  background: rgba(var(--accent-primary-rgb), 0.72);
+  color: var(--text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity $transition-fast;
+  opacity: 0.72;
+  transition: opacity $transition-fast, transform $transition-fast;
 
-  .attachment-preview:hover & {
+  .attachment-preview:not(.image) & {
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+  }
+
+  .attachment-preview:hover &,
+  &:hover,
+  &:focus-visible {
     opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent-primary;
+    outline-offset: 1px;
+  }
+}
+
+@media (hover: none) {
+  .attachment-remove {
+    width: 24px;
+    height: 24px;
+    opacity: 0.92;
   }
 }
 
@@ -2405,50 +2424,83 @@ function openAttachmentPreview(attachment: Attachment) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: calc(8px * var(--spacing-scale, 1));
+  gap: calc(6px * var(--spacing-scale, 1));
   width: 100%;
-  min-height: 150px;
-  background-color: var(--theme-card-bg, $bg-card);
-  border: var(--border-width, 1px) solid var(--input-border-color);
-  border-radius: $radius-md;
-  padding: calc(12px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
+  min-height: 104px;
+  background-color: var(--theme-input-bg, var(--bg-composer));
+  border: var(--border-width, 1px) solid var(--theme-input-border, var(--composer-border-color));
+  border-radius: var(--theme-input-radius, var(--radius-component, 14px));
+  padding: calc(10px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
   position: relative;
   cursor: text;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
-  transition: border-color $transition-fast, box-shadow $transition-fast;
+  box-shadow: var(--theme-input-shadow, var(--composer-shadow));
+  transition: border-color $transition-fast, box-shadow $transition-fast, background-color $transition-fast;
 
   &:focus-within {
-    border-color: var(--input-border-focus-color);
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.11);
+    border-color: var(--composer-border-focus-color);
+    box-shadow: var(--theme-input-shadow, var(--composer-shadow-focus));
   }
 
   &:hover:not(:focus-within) {
-    border-color: var(--input-border-hover-color);
+    border-color: var(--composer-border-hover-color);
   }
 
   &.drag-over {
     border-color: $accent-primary;
-    background-color: rgba(var(--accent-primary-rgb), 0.04);
+    border-style: dashed;
   }
 
-  .dark & {
-    background-color: var(--theme-content-bg, $bg-main-surface);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  .comic & {
+    border-width: var(--border-width, var(--comic-border-width));
   }
+}
+
+.drag-over-overlay {
+  position: absolute;
+  inset: 4px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--spacing-scale, 1));
+  border-radius: calc(var(--theme-input-radius, var(--radius-component, 14px)) - 4px);
+  background: rgba(var(--accent-primary-rgb), 0.08);
+  color: $text-primary;
+  font-size: calc(var(--font-size-base, 14px) * 13 / 14);
+  font-weight: 500;
+  pointer-events: none;
 }
 
 .resize-handle {
   position: absolute;
-  top: -4px;
-  left: 0;
-  right: 0;
-  height: 8px;
+  top: -5px;
+  left: 16px;
+  right: 16px;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: row-resize;
-  z-index: 2;
+  z-index: 4;
 
-  &:hover {
-    background: rgba($accent-primary, 0.15);
-    border-radius: var(--radius-component, 4px);
+  &:hover .resize-handle-grip,
+  &:active .resize-handle-grip {
+    opacity: 1;
+    width: 44px;
+    background: rgba(var(--accent-primary-rgb), 0.36);
+  }
+}
+
+.resize-handle-grip {
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(var(--text-muted-rgb), 0.28);
+  opacity: 0;
+  transition: opacity $transition-fast, width $transition-fast, background-color $transition-fast;
+
+  .input-wrapper:hover & {
+    opacity: 0.7;
   }
 }
 
@@ -2462,11 +2514,11 @@ function openAttachmentPreview(attachment: Attachment) {
   color: $text-primary;
   font-family: $font-ui;
   font-size: calc(var(--font-size-base, 14px) * 14 / 14);
-  line-height: var(--line-height, 1.5);
+  line-height: var(--line-height, 1.55);
   resize: none;
   max-height: 400px;
   min-height: 44px;
-  padding: 0;
+  padding: calc(2px * var(--spacing-scale, 1)) 0;
   overflow-y: auto;
 
   @media (max-width: 768px) {
@@ -2485,13 +2537,17 @@ function openAttachmentPreview(attachment: Attachment) {
 .message-reference-preview {
   display: flex;
   align-items: center;
-  gap: calc(10px * var(--spacing-scale, 1));
+  gap: calc(8px * var(--spacing-scale, 1));
   min-width: 0;
-  margin: 0 8px 8px;
-  padding: calc(4px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 8px);
-  background: rgba(var(--accent-primary-rgb), 0.07);
+  padding: calc(5px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
+  border-radius: $radius-md;
+  background: rgba(var(--accent-primary-rgb), 0.06);
   cursor: default;
+}
+
+.message-reference-icon {
+  flex: none;
+  color: $text-muted;
 }
 
 .message-reference-text {
@@ -2500,7 +2556,7 @@ function openAttachmentPreview(attachment: Attachment) {
   overflow: hidden;
   color: $text-secondary;
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-  line-height: var(--line-height, calc(var(--font-size-base, 14px) * 24 / 14));
+  line-height: var(--line-height, calc(var(--font-size-base, 14px) * 18 / 14));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2509,25 +2565,25 @@ function openAttachmentPreview(attachment: Attachment) {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 26px;
+  flex: 0 0 24px;
   width: 24px;
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-component, 7px);
+  border-radius: 999px;
   background: transparent;
   color: $text-muted;
   cursor: pointer;
 
   &:hover {
     color: $text-primary;
-    background: rgba(var(--text-primary-rgb), 0.08);
+    background: var(--bg-hover);
   }
 }
 
 .input-actions {
   display: flex;
-  gap: calc(7px * var(--spacing-scale, 1));
+  gap: calc(6px * var(--spacing-scale, 1));
   flex-shrink: 0;
   align-items: center;
 }
@@ -2536,21 +2592,54 @@ function openAttachmentPreview(attachment: Attachment) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(12px * var(--spacing-scale, 1));
+  gap: calc(8px * var(--spacing-scale, 1));
   margin-top: auto;
   min-height: 32px;
 }
 
-.toolbar-icon-button {
-  color: $text-muted;
+.permission-mode-button {
+  color: $text-secondary;
+  padding: 0 calc(9px * var(--spacing-scale, 1)) 0 calc(7px * var(--spacing-scale, 1));
+
+  :deep(.n-button__content) {
+    gap: calc(4px * var(--spacing-scale, 1));
+  }
+
+  svg {
+    display: block;
+    flex: none;
+  }
+
+  &:hover:not(:disabled) {
+    color: $text-primary;
+  }
 }
 
-.permission-mode-button svg {
-  display: block;
-  flex: none;
+.permission-mode-button--full-access {
+  background: rgba(var(--warning-rgb), 0.1);
+
+  .permission-mode-icon {
+    color: var(--warning);
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--warning-rgb), 0.16);
+  }
 }
 
-.full-access-label {
+.permission-mode-button--ask {
+  background: rgba(var(--success-rgb), 0.1);
+
+  .permission-mode-icon {
+    color: var(--success);
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--success-rgb), 0.16);
+  }
+}
+
+.permission-mode-label {
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 }
 
@@ -2629,12 +2718,13 @@ function openAttachmentPreview(attachment: Attachment) {
 }
 
 .send-button {
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
   padding: 0 !important;
   border: 0 !important;
   box-shadow: none !important;
+  transition: transform $transition-fast, background-color $transition-fast, color $transition-fast;
 
   :deep(.n-button__icon) {
     margin: 0 !important;
@@ -2651,9 +2741,13 @@ function openAttachmentPreview(attachment: Attachment) {
     display: none;
   }
 
+  &:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
   &:disabled {
-    color: var(--text-on-overlay);
-    background-color: #9f9f9f;
+    color: var(--text-muted);
+    background-color: rgba(var(--text-primary-rgb), 0.1);
     opacity: 1;
   }
 }
@@ -2672,21 +2766,17 @@ function openAttachmentPreview(attachment: Attachment) {
 
 .slash-command-dropdown {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: calc(100% + 8px);
+  left: calc(14px * var(--spacing-scale, 1));
+  right: calc(14px * var(--spacing-scale, 1));
+  bottom: calc(100% + 2px);
   max-height: 240px;
   overflow-y: auto;
-  background: $bg-primary;
+  background: var(--theme-overlay-bg, $bg-card);
   border: var(--border-width, 1px) solid $border-color;
-  border-radius: $radius-sm;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
-  z-index: 20;
+  border-radius: var(--theme-overlay-radius, var(--radius-component, 12px));
+  box-shadow: var(--theme-overlay-shadow, var(--overlay-shadow));
+  z-index: 30;
   padding: calc(4px * var(--spacing-scale, 1));
-
-  .dark & {
-    background: #2a2a2a;
-  }
 }
 
 .slash-command-item {
@@ -2908,18 +2998,23 @@ function openAttachmentPreview(attachment: Attachment) {
   }
 
   .input-wrapper {
-    min-height: 96px;
+    min-height: 92px;
     gap: calc(6px * var(--spacing-scale, 1));
     padding: calc(8px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
   }
 
+  .slash-command-dropdown {
+    left: 8px;
+    right: 8px;
+  }
+
   .input-textarea {
-    min-height: 24px;
+    min-height: 28px;
   }
 
   .input-textarea::placeholder {
-    font-size: calc(var(--font-size-base, 14px) * 13 / 14);
-    line-height: var(--line-height, 1.35);
+    font-size: calc(var(--font-size-base, 14px) * 14 / 14);
+    line-height: var(--line-height, 1.4);
   }
 }
 

@@ -260,7 +260,7 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
 
 .queue-remove:hover {
   color: $error;
-  background: rgba($error, 0.1);
+  background: rgba(var(--error-rgb), 0.1);
 }
 
 .queue-remove:disabled {

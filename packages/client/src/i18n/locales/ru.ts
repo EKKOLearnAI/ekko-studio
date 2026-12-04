@@ -1190,6 +1190,9 @@ export default {
     outlineEmpty: 'Нет содержимого беседы',
     outlineUserQuestion: 'Вопрос пользователя',
     inputPlaceholder: 'Введите сообщение... (Enter — отправить, Shift+Enter — новая строка)',
+    inputPlaceholderMobile: 'Введите сообщение...',
+    removeAttachment: 'Удалить вложение {name}',
+    dropFilesHint: 'Перетащите файлы, чтобы прикрепить',
     inputHeightResizeHint: 'Перетащите, чтобы изменить высоту поля ввода, и дважды щелкните для сброса.',
     slashCommandArgs: {
       message: '<сообщение>',
@@ -3417,6 +3420,7 @@ export default {
     joined: 'Вы присоединились к комнате',
     joinFailed: 'Не удалось присоединиться к комнате',
     inputPlaceholder: 'Введите сообщение... (Enter — отправить)',
+    inputPlaceholderMobile: 'Введите сообщение...',
     messageDisplayLimit: 'Групповой чат показывает не более 500 сообщений',
     olderMessagesLoadFailed: 'Не удалось загрузить предыдущие сообщения.',
     retryOlderMessages: 'Повторить загрузку предыдущих сообщений',

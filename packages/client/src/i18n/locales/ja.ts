@@ -1260,6 +1260,9 @@ export default {
     outlineEmpty: '会話内容はありません',
     outlineUserQuestion: 'ユーザーの質問',
     inputPlaceholder: 'メッセージを入力... (Enter で送信、Shift+Enter で改行)',
+    inputPlaceholderMobile: 'メッセージを入力...',
+    removeAttachment: '添付ファイル {name} を削除',
+    dropFilesHint: 'ドロップしてファイルを添付',
     inputHeightResizeHint: 'ドラッグして入力欄の高さを変更。ダブルクリックでリセット。',
     slashCommandArgs: {
       message: '<メッセージ>',
@@ -3509,6 +3512,7 @@ export default {
     joined: 'ルームに参加しました',
     joinFailed: 'ルームへの参加に失敗しました',
     inputPlaceholder: 'メッセージを入力...（Enter で送信）',
+    inputPlaceholderMobile: 'メッセージを入力...',
     messageDisplayLimit: 'グループチャットには最大 500 件のメッセージを表示します',
     olderMessagesLoadFailed: '以前のメッセージを読み込めませんでした。',
     retryOlderMessages: '以前のメッセージを再読み込み',

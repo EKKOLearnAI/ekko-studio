@@ -1260,6 +1260,9 @@ export default {
     outlineEmpty: '대화 내용이 없습니다',
     outlineUserQuestion: '사용자 질문',
     inputPlaceholder: '메시지를 입력하세요... (Enter로 전송, Shift+Enter로 줄바꿈)',
+    inputPlaceholderMobile: '메시지를 입력하세요...',
+    removeAttachment: '첨부 파일 {name} 제거',
+    dropFilesHint: '파일을 놓아 첨부',
     inputHeightResizeHint: '드래그해서 채팅 입력창 높이를 바꾸고, 더블클릭하면 자동 높이로 돌아갑니다.',
     slashCommandArgs: {
       message: '<메시지>',
@@ -3509,6 +3512,7 @@ export default {
     joined: '방에 참여했습니다',
     joinFailed: '방 참여 실패',
     inputPlaceholder: '메시지 입력... (Enter로 전송)',
+    inputPlaceholderMobile: '메시지 입력...',
     messageDisplayLimit: '그룹 채팅에는 최대 500개의 메시지가 표시됩니다',
     olderMessagesLoadFailed: '이전 메시지를 불러오지 못했습니다.',
     retryOlderMessages: '이전 메시지 다시 불러오기',
