@@ -109,7 +109,7 @@ const recentEventTypes = computed(() => props.events.slice(-5).map(event => even
 }
 
 .voice-transcript-overlay__error {
-  color: var(--error-color, #d03050);
+  color: var(--error);
 }
 
 .voice-transcript-overlay__debug {

@@ -26,11 +26,6 @@
       "unowned-background | .bundle-command-preview | background: var(--bg-secondary)": 1
     },
     "packages/client/src/components/hermes/chat/ChatInput.vue": {
-      "literal-color | <p> | color: #666": 1,
-      "literal-color | <span> | color: #999": 1,
-      "literal-color | <div> | color: #999": 1,
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-rail) | background: rgba(255, 255, 255, 0.14)": 1,
-      "unowned-background | .reasoning-effort-slider :deep(.n-slider-rail) | background: rgba(255, 255, 255, 0.14)": 1,
       "literal-color | .reasoning-effort-slider :deep(.n-slider-rail__fill) | background: linear-gradient( 90deg, #38bdf8 0%, #22d3ee 20%, #34d399 40%, #facc15 62%, #fb923c 82%, #ef4444 100% )": 1,
       "unowned-background | .reasoning-effort-slider :deep(.n-slider-rail__fill) | background: linear-gradient( 90deg, #38bdf8 0%, #22d3ee 20%, #34d399 40%, #facc15 62%, #fb923c 82%, #ef4444 100% )": 1,
       "literal-color | .reasoning-effort-slider :deep(.n-slider-rail__fill) | box-shadow: 0 0 8px rgba(56, 189, 248, 0.24)": 1,
@@ -44,31 +39,6 @@
       "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle) | box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.38), 0 0 12px rgba(239, 68, 68, 0.46), 0 3px 9px rgba(24, 18, 44, 0.44)": 1,
       "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle::after) | background: rgba(255, 255, 255, 0.5)": 1,
       "unowned-background | .reasoning-effort-slider--max :deep(.n-slider-handle::after) | background: rgba(255, 255, 255, 0.5)": 1,
-      "literal-color | .context-info.context-warning | color: #e8a735": 1,
-      "literal-color | .context-limit-editable:hover | background: rgba(128, 128, 128, 0.1)": 1,
-      "literal-color | .context-bar-fill.context-bar-warn | background: linear-gradient(90deg, #c98a1a, #e8a735)": 1,
-      "unowned-background | .context-bar-fill.context-bar-warn | background: linear-gradient(90deg, #c98a1a, #e8a735)": 1,
-      "literal-color | .context-bar-fill.context-bar-danger | background: linear-gradient(90deg, #c43a2a, #e85d4a)": 1,
-      "unowned-background | .context-bar-fill.context-bar-danger | background: linear-gradient(90deg, #c43a2a, #e85d4a)": 1,
-      "literal-color | .dark .context-bar-fill.context-bar-warn | background: linear-gradient(90deg, #d99d35, #f0bc58)": 1,
-      "unowned-background | .dark .context-bar-fill.context-bar-warn | background: linear-gradient(90deg, #d99d35, #f0bc58)": 1,
-      "literal-color | .dark .context-bar-fill.context-bar-danger | background: linear-gradient(90deg, #d95445, #ff7a68)": 1,
-      "unowned-background | .dark .context-bar-fill.context-bar-danger | background: linear-gradient(90deg, #d95445, #ff7a68)": 1,
-      "unowned-background | .attachment-preview | background-color: $bg-secondary": 1,
-      "literal-color | .attachment-thumb-button | background: linear-gradient(45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%)": 1,
-      "unowned-background | .attachment-thumb-button | background: linear-gradient(45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%)": 1,
-      "literal-color | .attachment-preview.has-context .attachment-thumb | background: #fff": 1,
-      "unowned-background | .attachment-preview.has-context .attachment-thumb | background: #fff": 1,
-      "literal-color | .attachment-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "unowned-background | .attachment-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "literal-color | .input-wrapper | box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08)": 1,
-      "literal-color | .input-wrapper:focus-within | box-shadow: 0 10px 32px rgba(0, 0, 0, 0.11)": 1,
-      "literal-color | .dark .input-wrapper | box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32)": 1,
-      "literal-color | .send-button:disabled | background-color: #9f9f9f": 1,
-      "unowned-background | .slash-command-dropdown | background: $bg-primary": 1,
-      "literal-color | .slash-command-dropdown | box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16)": 1,
-      "literal-color | .dark .slash-command-dropdown | background: #2a2a2a": 1,
-      "unowned-background | .dark .slash-command-dropdown | background: #2a2a2a": 1,
       "unowned-background | .skill-picker-item | background: $bg-secondary": 1,
       "literal-color | .bundle-picker-delete:hover, .bundle-picker-delete:focus-visible | background: rgba(239, 68, 68, 0.12)": 1,
       "literal-color | .bundle-picker-delete:hover, .bundle-picker-delete:focus-visible | color: #ef4444": 1
@@ -503,12 +473,6 @@
     "packages/client/src/components/hermes/chat/ToolRunSummary.vue": {
       "unowned-background | .tool-run-header | background: rgba(var(--bg-main-surface-rgb), 0.28)": 1
     },
-    "packages/client/src/components/hermes/chat/VoiceDialogueControls.vue": {
-      "literal-color | .voice-dialogue-controls__toggle:hover | background: rgba(128, 128, 128, 0.12)": 1,
-      "literal-color | .voice-dialogue-controls__toggle.active | background: rgba(208, 48, 80, 0.12)": 1,
-      "literal-color | .voice-dialogue-controls__toggle.active:hover | background: rgba(208, 48, 80, 0.18)": 1,
-      "literal-color | .voice-dialogue-controls__cancel:hover | background: rgba(128, 128, 128, 0.12)": 1
-    },
     "packages/client/src/components/hermes/chat/VoiceTranscriptOverlay.vue": {
       "unowned-background | .voice-transcript-overlay | background: var(--bg-card, var(--bg-input, #ffffff))": 1,
       "literal-color | .voice-transcript-overlay | box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14)": 1,
@@ -604,18 +568,6 @@
       "literal-color | 83.33% | box-shadow: 0 0 0 2px #5f27cd, 0 0 10px rgba(95, 39, 205, 0.4), 0 0 20px rgba(95, 39, 205, 0.2)": 1,
       "literal-color | 100% | box-shadow: 0 0 0 2px #ff6b6b, 0 0 10px rgba(255, 107, 107, 0.4), 0 0 20px rgba(255, 107, 107, 0.2)": 1,
       "literal-color | .run-card | box-shadow: 0 4px 14px rgba(0, 0, 0, 0.035)": 1
-    },
-    "packages/client/src/components/hermes/group-chat/GroupChatInput.vue": {
-      "unowned-background | .attachment-preview | background-color: $bg-secondary": 1,
-      "literal-color | .attachment-thumb-button | background: linear-gradient(45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%)": 1,
-      "unowned-background | .attachment-thumb-button | background: linear-gradient(45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(127, 127, 127, 0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(127, 127, 127, 0.08) 75%)": 1,
-      "literal-color | .attachment-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "unowned-background | .attachment-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "literal-color | .input-wrapper | box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08)": 1,
-      "literal-color | .input-wrapper:focus-within | box-shadow: 0 10px 32px rgba(0, 0, 0, 0.11)": 1,
-      "literal-color | .dark .input-wrapper | box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32)": 1,
-      "literal-color | .send-button:disabled | background-color: #9f9f9f": 1,
-      "literal-color | .mention-dropdown | box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3)": 1
     },
     "packages/client/src/components/hermes/group-chat/GroupChatPanel.vue": {
       "literal-color | .sidebar-backdrop | background: rgba(0, 0, 0, 0.4)": 1,

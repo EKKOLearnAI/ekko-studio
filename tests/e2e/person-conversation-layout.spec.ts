@@ -284,7 +284,7 @@ test('rejects late Agent reads, refreshes files and sends only to the current Ag
   await tools(page)
   await expect(page.locator('.person-tools-panel')).toContainText('a2-only.txt')
   await page.locator('.person-task-chat textarea').fill('只发送给当前 Agent')
-  await page.locator('.person-task-chat').getByRole('button', { name: 'Send', exact: true }).click()
+  await page.locator('.person-task-chat').getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => state.posts.length).toBe(1)
   expect(state.posts[0].path).toContain('/tasks/a2/chat')
   await chooseTask(page, state.tasks[0].title)

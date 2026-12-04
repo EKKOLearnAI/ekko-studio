@@ -1276,6 +1276,9 @@ export default {
     outlineEmpty: '暫無會話內容',
     outlineUserQuestion: '使用者問題',
     inputPlaceholder: '輸入訊息... (Enter 發送，Shift+Enter 換行)',
+    inputPlaceholderMobile: '輸入訊息...',
+    removeAttachment: '移除附件 {name}',
+    dropFilesHint: '放開以新增附件',
     inputHeightResizeHint: '拖曳調整聊天輸入框高度，雙擊可恢復自動高度。',
     slashCommandArgs: {
       message: '<訊息>',
@@ -3691,6 +3694,7 @@ export default {
     joined: '已加入房間',
     joinFailed: '加入房間失敗',
     inputPlaceholder: '輸入訊息... (Enter 發送)',
+    inputPlaceholderMobile: '輸入訊息...',
     messageDisplayLimit: '群聊最多顯示 500 則訊息',
     olderMessagesLoadFailed: '較早的訊息載入失敗。',
     retryOlderMessages: '重試載入較早訊息',

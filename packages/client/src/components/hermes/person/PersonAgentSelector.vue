@@ -167,10 +167,13 @@ function openConfigure() {
 @use '@/styles/variables' as *;
 
 .person-agent-selector-button {
+  height: 28px;
+  min-height: 28px;
   color: $text-secondary;
   border-radius: 999px;
   max-width: 170px;
-  padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+  padding: 0 calc(6px * var(--spacing-scale, 1)) 0 calc(7px * var(--spacing-scale, 1));
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 
   &.active {
     color: $accent-primary;
@@ -334,6 +337,8 @@ function openConfigure() {
 
 @media (max-width: 768px) {
   .person-agent-selector-button.mobile {
+    height: 32px;
+    min-height: 32px;
     max-width: 116px;
   }
 }

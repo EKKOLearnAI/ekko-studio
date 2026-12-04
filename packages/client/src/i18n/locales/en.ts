@@ -1284,6 +1284,9 @@ export default {
     outlineEmpty: 'No conversation content',
     outlineUserQuestion: 'User question',
     inputPlaceholder: 'Type a message... (Enter to send, Shift+Enter for new line)',
+    inputPlaceholderMobile: 'Type a message...',
+    removeAttachment: 'Remove attachment {name}',
+    dropFilesHint: 'Drop files to attach',
     inputHeightResizeHint: 'Drag to resize the chat input. Double-click to reset.',
     slashCommandArgs: {
       message: '<message>',
@@ -3748,6 +3751,7 @@ export default {
     joined: 'Joined room',
     joinFailed: 'Failed to join room',
     inputPlaceholder: 'Type a message... (Enter to send)',
+    inputPlaceholderMobile: 'Type a message...',
     messageDisplayLimit: 'Group chat displays up to 500 messages',
     olderMessagesLoadFailed: 'Earlier messages could not be loaded.',
     retryOlderMessages: 'Retry loading earlier messages',

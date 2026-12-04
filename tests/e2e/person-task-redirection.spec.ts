@@ -112,7 +112,7 @@ test('appends every manual task-detail message while preserving the running task
   const texts = ['还要注明数据来源', '哦不查贵阳的吧', '先停下来，不要继续查了']
   for (const [index, text] of texts.entries()) {
     await page.locator('textarea').fill(text)
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect.poll(() => requests.length).toBe(index + 1)
     await expect(page.locator('textarea')).toHaveValue('')
   }
@@ -143,7 +143,7 @@ test('keeps the original corrective draft when a stale request is rejected', asy
   await page.setViewportSize({ width: 390, height: 844 })
   const { requests, errors } = await setup(page, true)
   await page.locator('textarea').fill('哦不查贵阳的吧')
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => requests.length).toBe(1)
   await expect(page.locator('textarea')).toHaveValue('哦不查贵阳的吧')
   await expect(page.locator('textarea')).toHaveAttribute('data-original-composer', 'true')
