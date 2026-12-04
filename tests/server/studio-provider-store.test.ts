@@ -31,6 +31,7 @@ import { AgentBridgeClient } from '../../packages/server/src/modules/hermes/serv
 
 let source: string
 beforeEach(async () => {
+  vi.stubEnv('HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION', undefined)
   fixture.home = await mkdtemp(join(tmpdir(), 'studio-provider-store-'))
   fixture.enabled = true
   source = join(fixture.home, 'legacy')
@@ -48,7 +49,34 @@ beforeEach(async () => {
   configureProviderSources({ profileDir: profile => join(source, profile), profiles: userId => userId === 1 ? ['work', 'default'] : ['default'], environmentKeys: ['DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'], environmentMap: { deepseek: { api_key_env: 'DEEPSEEK_API_KEY', base_url_env: 'DEEPSEEK_BASE_URL' } } })
   configureProviderProjection(async () => [{ provider: 'deepseek', models: ['family/model'] }])
 })
-afterEach(async () => { await rm(fixture.home, { recursive: true, force: true }) })
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  await rm(fixture.home, { recursive: true, force: true })
+})
+
+it('preserves native Hermes settings and session selection when projection is disabled', async () => {
+  vi.stubEnv('HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION', '1')
+  const resolver = vi.fn(async () => [])
+  configureProviderProjection(resolver)
+  await withProviderAccount(1, async () => {
+    const files = ['config.yaml', '.env', 'auth.json'].map(name => join(source, 'default', name))
+    const original = await Promise.all(files.map(path => readFile(path)))
+    await synchronizeHermesProvider('default')
+    expect(await Promise.all(files.map(path => readFile(path)))).toEqual(original)
+
+    const dir = providerProfileDir('default')
+    await mkdir(dir, { recursive: true })
+    const marker = join(dir, 'projection.json')
+    await writeFile(marker, 'stale')
+    await synchronizeHermesProvider('default')
+    expect(await hermesGatewaySelection('default', 'deepseek', 'family/model', 'session')).toEqual({
+      provider: 'deepseek', model: 'family/model',
+    })
+    expect(await Promise.all(files.map(path => readFile(path)))).toEqual(original)
+    expect(await readFile(marker, 'utf8')).toBe('stale')
+    expect(resolver).not.toHaveBeenCalled()
+  })
+})
 
 it('keeps stored credentials and model defaults when an old client echoes the readiness marker during an edit', async () => {
   await withProviderAccount(1, async () => {

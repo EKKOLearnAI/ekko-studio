@@ -14,6 +14,8 @@ let modelGroups: ((profile: string) => Promise<Group[]>) | undefined
 export const configureProviderProjection = (resolver: NonNullable<typeof modelGroups>) => { modelGroups = resolver }
 export const studioModelGatewayUrl = () => `http://127.0.0.1:${config.port}/api/ekko-studio/models/v1`
 
+const projectionDisabled = () => process.env.HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION === '1'
+
 function parse(raw: string | undefined): Record<string, any> {
   if (!raw?.trim()) return {}
   let value: unknown
@@ -23,6 +25,7 @@ function parse(raw: string | undefined): Record<string, any> {
 }
 
 export async function synchronizeHermesProvider(profile: string): Promise<void> {
+  if (projectionDisabled()) return
   if (!modelGroups) throw new Error('Provider projection is not configured')
   const dir = providerProfileDir(profile)
   const cfg = await readConfigYamlForProfile(profile)
@@ -97,7 +100,7 @@ export async function synchronizeHermesProvider(profile: string): Promise<void> 
 
 export async function hermesGatewaySelection(profile: string, provider: string, model: string, sessionId?: string) {
   const selected = logicalModelSelection(profile, provider, model)
-  if (selected.provider === 'moa') return { model: selected.model, provider: selected.provider }
+  if (projectionDisabled() || selected.provider === 'moa') return { model: selected.model, provider: selected.provider }
   await synchronizeHermesProvider(profile)
   const credential = await internalModelCredential(profile)
   const routedModel = qualifyModelRoute(await providerRouteNamespace(profile, selected.provider), selected.model)
