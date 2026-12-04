@@ -23,6 +23,7 @@ export interface AgentQuotaSummary {
   hasTerminal?: boolean
   windows?: AgentQuotaWindow[]
   balanceText?: string
+  extraUsageText?: string
   asOfText?: string
   error?: string
 }

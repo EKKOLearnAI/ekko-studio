@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
 
 .agent-list-header-telemetry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 114px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: calc(10px * var(--spacing-scale, 1));
 }
 

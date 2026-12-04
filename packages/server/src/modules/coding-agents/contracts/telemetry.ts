@@ -26,6 +26,7 @@ export interface CodingAgentQuotaStatus {
   supported: boolean
   windows: CodingAgentQuotaWindow[]
   balanceText?: string
+  extraUsageText?: string
   plan?: string
   asOf?: string
   checkedAt: string

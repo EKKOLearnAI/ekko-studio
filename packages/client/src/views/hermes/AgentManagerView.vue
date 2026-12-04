@@ -772,10 +772,12 @@ function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
     displayText: win.displayText,
     resetText: formatResetText(win.resetsAt),
   }))
-  if (!windows.length && !entry.quota.balanceText && !entry.quota.error) return undefined
+  // Older Studio servers put Claude’s spent/limit pair in the balance field.
+  const legacySpend = id === 'claude-code' && !entry.quota.extraUsageText ? entry.quota.balanceText : undefined
   return {
     windows,
-    balanceText: entry.quota.balanceText,
+    balanceText: legacySpend ? undefined : entry.quota.balanceText,
+    extraUsageText: entry.quota.extraUsageText || legacySpend,
     asOfText: formatAsOfText(entry.quota.asOf),
     error: entry.quota.error,
   }
@@ -1667,7 +1669,7 @@ onUnmounted(() => {
 
 .agent-list-header-telemetry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 114px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: calc(10px * var(--spacing-scale, 1));
 }
 
