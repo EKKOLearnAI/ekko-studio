@@ -14,7 +14,10 @@ def build(source: Path, target: str) -> None:
     with TemporaryDirectory(prefix="studio-hermes-frontend-") as temp:
         store = prepare_tools(["pnpm"], out=Path(temp), target=target)
         tools = verified_tools(["pnpm"], source_store=store, target=target)
-        env = tools.environment({**os.environ, "CI": "1", "HERMES_PYTHON": sys.executable})
+        # npm run sets its own user agent. Windows passes the key to Python in
+        # uppercase, which can shadow pnpm's lifecycle value in Hermes' preinstall.
+        base_env = {key: value for key, value in os.environ.items() if key.lower() != "npm_config_user_agent"}
+        env = tools.environment({**base_env, "CI": "1", "HERMES_PYTHON": sys.executable})
         prepare_source_dependencies(source, ("ui-tui", "web"), env=env, explicit=True)
         build_source_tui(source, env=env)
         build_source_web(source, env=env)
