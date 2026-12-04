@@ -108,22 +108,24 @@ const showSignInButton = computed(() =>
         <div class="agent-col-account">
           <slot name="account">
             <div v-if="account" class="agent-account-line">
-              <span
-                class="agent-account-dot"
-                :class="{
-                  'agent-account-dot--signed': account.signedIn && !account.expired,
-                  'agent-account-dot--expired': account.expired,
-                }"
-                aria-hidden="true"
-              />
-              <span
-                class="agent-account-label"
-                :class="{ 'agent-account-label--muted': !account.signedIn }"
-                :title="account.label"
-              >
-                {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
+              <span class="agent-account-user">
+                <span
+                  class="agent-account-dot"
+                  :class="{
+                    'agent-account-dot--signed': account.signedIn && !account.expired,
+                    'agent-account-dot--expired': account.expired,
+                  }"
+                  aria-hidden="true"
+                />
+                <span
+                  class="agent-account-label"
+                  :class="{ 'agent-account-label--muted': !account.signedIn }"
+                  :title="account.label"
+                >
+                  {{ account.signedIn ? (account.label || t('agentManager.accountSignIn')) : t('agentManager.accountNotSignedIn') }}
+                </span>
               </span>
-              <span v-if="displayPlan" class="agent-plan-chip">{{ displayPlan }}</span>
+              <span v-if="displayPlan" class="agent-plan-chip" :title="displayPlan">{{ displayPlan }}</span>
               <span v-if="account.expired" class="agent-account-expired">
                 {{ t('agentManager.accountExpired') }}
               </span>
@@ -157,16 +159,18 @@ const showSignInButton = computed(() =>
                 :class="`agent-quota-trigger-dot--${quotaTone}`"
                 aria-hidden="true"
               />
-              <template v-if="limitingWindow">
-                <span class="agent-quota-trigger-label">{{ limitingWindow.label }}</span>
-                <span class="agent-quota-trigger-value">{{ limitingWindow.remainingText }}</span>
-              </template>
-              <template v-else-if="quota.balanceText">
-                <span class="agent-quota-trigger-label">{{ t('agentManager.quotaBalance') }}</span>
-                <span class="agent-quota-trigger-value">{{ quota.balanceText }}</span>
-              </template>
-              <span v-else class="agent-quota-trigger-label">
-                {{ quota.dashboardUrl || quota.hasTerminal || quota.extraUsageText ? t('agentManager.quotaUsage') : t('agentManager.quotaNoReading') }}
+              <span class="agent-quota-trigger-text">
+                <template v-if="limitingWindow">
+                  <span class="agent-quota-trigger-label">{{ limitingWindow.label }}</span>
+                  <span class="agent-quota-trigger-value">{{ limitingWindow.remainingText }}</span>
+                </template>
+                <template v-else-if="quota.balanceText">
+                  <span class="agent-quota-trigger-label">{{ t('agentManager.quotaBalance') }}</span>
+                  <span class="agent-quota-trigger-value">{{ quota.balanceText }}</span>
+                </template>
+                <span v-else class="agent-quota-trigger-label">
+                  {{ quota.dashboardUrl || quota.hasTerminal || quota.extraUsageText ? t('agentManager.quotaUsage') : t('agentManager.quotaNoReading') }}
+                </span>
               </span>
               <svg
                 class="agent-quota-trigger-chevron"
@@ -205,9 +209,9 @@ const showSignInButton = computed(() =>
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
+@use '@/styles/agent-list-layout' as agent-list;
 
 .agent-card {
-  container-type: inline-size;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -237,7 +241,7 @@ const showSignInButton = computed(() =>
 }
 
 .agent-card--aligned .agent-row-main {
-  grid-template-columns: minmax(190px, 1.1fr) minmax(260px, 1.35fr) 196px;
+  grid-template-columns: agent-list.$columns;
 }
 
 .agent-identity {
@@ -349,6 +353,7 @@ const showSignInButton = computed(() =>
 
 .agent-col-account {
   min-width: 0;
+  max-width: 100%;
 }
 
 .agent-col-quota {
@@ -362,9 +367,18 @@ const showSignInButton = computed(() =>
   min-width: 0;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: calc(6px * var(--spacing-scale, 1));
   font-size: calc(var(--font-size-base, 14px) * 12.5 / 14);
   color: $text-secondary;
+}
+
+.agent-account-user {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .agent-account-dot {
@@ -401,7 +415,10 @@ const showSignInButton = computed(() =>
 }
 
 .agent-plan-chip {
-  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 1px 6px;
   border-radius: 999px;
   border: var(--border-width, 1px) solid $border-light;
@@ -460,7 +477,6 @@ const showSignInButton = computed(() =>
   font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
   line-height: 1.4;
   max-width: 100%;
-  overflow-wrap: anywhere;
   text-align: start;
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
@@ -500,6 +516,22 @@ const showSignInButton = computed(() =>
 
 .agent-quota-trigger-dot--danger {
   background: $error;
+}
+
+.agent-quota-trigger-text {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+  column-gap: inherit;
+}
+
+.agent-quota-trigger-label,
+.agent-quota-trigger-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-quota-trigger-label {
@@ -546,7 +578,8 @@ const showSignInButton = computed(() =>
 .agent-actions {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: calc(6px * var(--spacing-scale, 1));
 }
 
@@ -561,7 +594,7 @@ const showSignInButton = computed(() =>
   }
 }
 
-@container (max-width: 740px) {
+@container (max-width: #{agent-list.$stack-at}) {
   .agent-row-main,
   .agent-card--with-telemetry .agent-row-main,
   .agent-card--aligned .agent-row-main {
@@ -586,8 +619,6 @@ const showSignInButton = computed(() =>
 
   .agent-col-quota {
     max-width: 100%;
-    margin-inline-start: auto;
-    justify-content: flex-end;
   }
 
   .agent-description {
@@ -606,7 +637,7 @@ const showSignInButton = computed(() =>
   }
 
   .agent-actions {
-    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 
   .agent-row-extra {

@@ -1,5 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { resolve } from 'node:path'
+
+async function expectReadableGeminiQuota(button: Locator) {
+  for (const text of [/Gemini Models · 7\s*天/, '剩余 33.4%']) {
+    const field = button.getByText(text, { exact: true })
+    await expect(field).toBeVisible()
+    const lines = await field.evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return { count: range.getClientRects().length, clipped: el.scrollWidth > el.clientWidth + 1 }
+    })
+    expect(lines).toEqual({ count: 1, clipped: false })
+  }
+}
 
 test('renders compact account row with quota modal and completes device login flow', async ({ page }, testInfo) => {
   const errors: string[] = []
@@ -85,6 +98,15 @@ test('renders compact account row with quota modal and completes device login fl
       },
       antigravity: {
         id: 'antigravity',
+        account: { supported: true, signedIn: true, label: 'studio.user@example.com', plan: 'Google AI Pro', checkedAt: twoHoursLater },
+        quota: {
+          supported: true,
+          windows: [{ id: 'weekly', label: 'Gemini Models · 7d', usedPercent: 66.6, resetsAt: fourDaysLater }],
+          checkedAt: twoHoursLater,
+        },
+      },
+      cursor: {
+        id: 'cursor',
         account: { supported: true, signedIn: true, label: 'Example', checkedAt: twoHoursLater },
         quota: { supported: true, windows: [], checkedAt: twoHoursLater },
       },
@@ -225,6 +247,7 @@ test('renders compact account row with quota modal and completes device login fl
   const claudeCard = page.getByTestId('agent-card-claude-code')
   const codexCard = page.getByTestId('agent-card-codex')
   const copilotCard = page.getByTestId('agent-card-copilot')
+  const geminiQuota = page.getByTestId('agent-card-antigravity').getByTestId('agent-quota-btn')
 
   await expect(page.locator('.agent-manager-panel')).toHaveAttribute('aria-busy', 'false')
   await expect(claudeCard).toContainText('ekko@studio.dev')
@@ -233,6 +256,7 @@ test('renders compact account row with quota modal and completes device login fl
   await expect(codexCard).toContainText('dev@openai.test')
   await expect(codexCard.getByTestId('agent-quota-btn')).toHaveText(/7\s*天\s*剩余 6%/)
   await expect(copilotCard).toContainText('未登录')
+  await expectReadableGeminiQuota(geminiQuota)
 
   await page.waitForTimeout(350)
   await page.screenshot({ path: testInfo.outputPath('agent-telemetry-light.png') })
@@ -265,7 +289,7 @@ test('renders compact account row with quota modal and completes device login fl
   await page.keyboard.press('Escape')
   await expect(quotaModal).toBeHidden()
 
-  const unknown = page.getByTestId('agent-card-antigravity').getByTestId('agent-quota-btn')
+  const unknown = page.getByTestId('agent-card-cursor').getByTestId('agent-quota-btn')
   await expect(unknown).toHaveText('暂无额度数据')
   await unknown.click()
   await expect(quotaModal).toContainText('暂无可用套餐用量数据')
@@ -319,6 +343,7 @@ test('renders compact account row with quota modal and completes device login fl
   await page.screenshot({ path: testInfo.outputPath('agent-telemetry-dark.png') })
 
   await page.setViewportSize({ width: 390, height: 844 })
+  await expectReadableGeminiQuota(geminiQuota)
   await page.evaluate(async () => { await (window as any).agentFixture.theme(false) })
   await page.waitForTimeout(250)
   await claudeCard.scrollIntoViewIfNeeded()
