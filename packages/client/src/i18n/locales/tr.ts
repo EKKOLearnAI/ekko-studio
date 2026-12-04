@@ -175,6 +175,13 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_37_1: "Yeni Studio kurulumları verileri ~/.ekko-studio dizinine kaydeder. Güncellemede mevcut ~/.hermes-web-ui dizini veriler taşınmadan kullanılmaya devam eder. Elle belirlediğiniz veri dizini önceliklidir. (#3962)",
+    new_0_8_37_2: "Ajan hesapları listesi, kalan kota yüzdesinin en düşük olduğu dönemi gösterir. Kota ayrıntılarında her dönem için kalan ve kullanılan yüzdeleri görebilirsiniz. (#3965)",
+    new_0_8_37_3: "Kişisel asistanın bellek sayfasında her kaydın aynı hesaptaki tüm botlar tarafından paylaşıldığı artık belirtilir. (#3966)",
+    new_0_8_37_4: "Masaüstünde bire bir sohbetlerde “Tam Erişim” etiketinin yazı boyutu, yanındaki ayar, model ve akıl yürütme denetimleriyle eşleşir. (#3964)",
+    new_0_8_37_5: "Eklentiler bire bir sohbetlerde, grup sohbetlerinde, BOT görüşmelerinde ve BOT görevlerine ilişkin takip mesajlarında içeriği gönderilmeden önce düzenleyebilir veya gönderimi engelleyebilir. (#3961)",
+    new_0_8_37_6: "Studio, Hermes 0.23.6 ile MCP araçlarını bulup yönetebilir. Masaüstü derlemeleri bu sürümün terminal arayüzünü, panosunu ve tarayıcı çalışma zamanını da paketleyebilir. (#3960, #3968)",
+    new_0_8_37_7: "Hermes’i bağımsız çalıştırıyorsanız Studio’yu başlatmadan önce HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1 ayarını yapın. Studio’yu kapattıktan sonra da Hermes’te yapılandırdığınız model sağlayıcısını kullanabilirsiniz. (#3967)",
     new_0_8_36_1: "Yeni veya mevcut bir BOT sohbetinde ek düğmesinin yanından o sohbetin yürütme ajanını seçebilirsiniz. Yeni görevleri bu ajan üstlenir ve görev doğrulaması açıkken varsayılan doğrulayıcı olur. İstediğiniz zaman akıllı eşleştirmeye dönebilirsiniz. (#3955)",
     new_0_8_36_2: "Genel modda bir kodlama ajanıyla bire bir sohbet ederken modeli değiştirebilir, ajanın varsayılan modeline dönebilir veya modelin desteklediği akıl yürütme düzeyini ayarlayabilirsiniz. Yeni ayarlar aynı sohbette bir sonraki iletiyle geçerli olur. Eklenti ajanları bu özelliği kapatabilir. (#3958)",
     new_0_8_36_3: "Sohbeti sürdürdüğünüzde ZCode seçtiğiniz modeli ve akıl yürütme düzeyini o oturuma uygular. DSH eski sohbetlere kaydedilen kısa model adlarını tanır. Grok yeni seçimi sonraki turda kullanır. (#3958)",

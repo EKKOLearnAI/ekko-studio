@@ -3601,6 +3601,13 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_37_1: "Les nouvelles installations de Studio enregistrent les données dans ~/.ekko-studio. Lors d’une mise à jour, Studio continue d’utiliser le dossier ~/.hermes-web-ui s’il existe, sans déplacer de données. Un dossier personnalisé reste prioritaire. (#3962)",
+    new_0_8_37_2: "La liste des comptes d’agents affiche la période dont le pourcentage de quota restant est le plus faible. Le détail du quota indique les pourcentages restant et consommé pour chaque période. (#3965)",
+    new_0_8_37_3: "Sur la page mémoire de l’assistant personnel, chaque souvenir est désormais indiqué comme partagé par tous les bots du même compte. (#3966)",
+    new_0_8_37_4: "Dans les conversations directes sur ordinateur, le libellé « Accès complet » utilise la même taille de texte que les réglages voisins du modèle et du raisonnement. (#3964)",
+    new_0_8_37_5: "Les extensions peuvent modifier ou bloquer les messages avant leur envoi dans les conversations directes, les groupes, les échanges avec un BOT et les messages de suivi de ses tâches. (#3961)",
+    new_0_8_37_6: "Studio peut détecter et gérer les outils MCP avec Hermes 0.23.6. Les versions pour ordinateur peuvent aussi intégrer son interface de terminal, son tableau de bord et son environnement d’exécution du navigateur. (#3960, #3968)",
+    new_0_8_37_7: "Si vous hébergez Hermes séparément, définissez HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1 avant de lancer Studio pour conserver le fournisseur de modèles configuré dans Hermes, même après avoir quitté Studio. (#3967)",
     new_0_8_36_1: "Dans une discussion BOT nouvelle ou existante, le sélecteur à côté du bouton de pièce jointe permet de choisir l’agent d’exécution. Il reçoit les nouvelles tâches et sert de vérificateur par défaut si la vérification est activée. Vous pouvez revenir à la sélection intelligente à tout moment. (#3955)",
     new_0_8_36_2: "Dans une discussion individuelle avec un agent de programmation en mode global, vous pouvez changer de modèle, revenir au modèle par défaut de l’agent ou régler l’effort de raisonnement pris en charge. Le prochain message utilise ces réglages dans la même discussion. Les agents fournis par des extensions peuvent désactiver cette fonction. (#3958)",
     new_0_8_36_3: "À la reprise d’une discussion, ZCode applique le modèle et l’effort de raisonnement à la session en cours. DSH reconnaît les noms courts de modèles enregistrés dans les anciennes discussions. Grok applique le nouveau choix au tour suivant. (#3958)",

@@ -3601,6 +3601,13 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_37_1: "Las instalaciones nuevas de Studio guardan los datos en ~/.ekko-studio. Al actualizar, Studio sigue usando el directorio ~/.hermes-web-ui si ya existe, sin mover los datos. Los directorios personalizados siguen teniendo prioridad. (#3962)",
+    new_0_8_37_2: "La lista de cuentas de agentes muestra el período con el menor porcentaje de cuota disponible. En los detalles puedes consultar el porcentaje disponible y el consumido en cada período. (#3965)",
+    new_0_8_37_3: "En la página de memoria del asistente personal, cada recuerdo indica que lo comparten todos los bots de la misma cuenta. (#3966)",
+    new_0_8_37_4: "En los chats directos de escritorio, la etiqueta «Acceso total» tiene el mismo tamaño de letra que los controles de ajustes, modelo y razonamiento. (#3964)",
+    new_0_8_37_5: "Los complementos pueden editar o bloquear los mensajes antes de enviarlos en chats directos, chats de grupo, conversaciones con un BOT y consultas de seguimiento de tareas de un BOT. (#3961)",
+    new_0_8_37_6: "Studio puede detectar y gestionar herramientas MCP con Hermes 0.23.6. Las compilaciones de escritorio también permiten empaquetar su interfaz de terminal, su panel y su entorno de ejecución del navegador. (#3960, #3968)",
+    new_0_8_37_7: "Si alojas Hermes de forma independiente, establece HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1 antes de iniciar Studio para seguir usando el proveedor de modelos configurado en Hermes incluso después de cerrar Studio. (#3967)",
     new_0_8_36_1: "En un chat de BOT nuevo o existente, el selector junto al botón de adjuntos permite elegir el agente de ejecución de esa conversación. Recibirá las nuevas tareas y será el verificador predeterminado cuando se active la verificación. Puedes volver a la selección inteligente en cualquier momento. (#3955)",
     new_0_8_36_2: "En un chat individual con un agente de programación en modo global puedes cambiar de modelo, volver al predeterminado del agente o ajustar el nivel de razonamiento que admita el modelo. El cambio se aplica al siguiente mensaje del mismo chat. Los agentes de complementos pueden desactivar esta función. (#3958)",
     new_0_8_36_3: "Al reanudar un chat, ZCode aplica el modelo y el nivel de razonamiento a esa sesión. DSH reconoce los nombres cortos de modelo guardados en chats antiguos y Grok usa la nueva selección en el siguiente turno. (#3958)",

@@ -3601,6 +3601,13 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_37_1: "Neue Studio-Installationen speichern Daten in ~/.ekko-studio. Beim Upgrade wird ein vorhandenes Verzeichnis ~/.hermes-web-ui ohne Datenumzug weiterverwendet. Ein selbst festgelegtes Datenverzeichnis hat Vorrang. (#3962)",
+    new_0_8_37_2: "Die Agent-Kontoliste zeigt den Zeitraum mit dem geringsten prozentualen Restkontingent. In den Kontingentdetails stehen für jeden Zeitraum der verbleibende und der verbrauchte Anteil. (#3965)",
+    new_0_8_37_3: "Auf der Speicherseite des persönlichen Assistenten ist jeder Eintrag als gemeinsame Erinnerung aller Bots desselben Kontos gekennzeichnet. (#3966)",
+    new_0_8_37_4: "In Direktchats auf dem Desktop hat „Vollzugriff“ jetzt dieselbe Schriftgröße wie die benachbarten Einstellungen zur Modellwahl und zum Denkaufwand. (#3964)",
+    new_0_8_37_5: "Plugins können ausgehende Nachrichten in Direktchats, Gruppenchats, BOT-Unterhaltungen und Rückfragen zu BOT-Aufgaben vor dem Senden bearbeiten oder blockieren. (#3961)",
+    new_0_8_37_6: "Studio kann MCP-Werkzeuge mit Hermes 0.23.6 erkennen und verwalten. Desktop-Builds können auch dessen Terminaloberfläche, Dashboard und Browser-Laufzeitumgebung bündeln. (#3960, #3968)",
+    new_0_8_37_7: "Wenn Sie Hermes eigenständig betreiben, setzen Sie vor dem Start von Studio HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION=1. Hermes nutzt dann weiterhin seinen eigenen Modellanbieter, auch nach dem Beenden von Studio. (#3967)",
     new_0_8_36_1: "In neuen und bestehenden BOT-Chats können Sie neben der Schaltfläche für Anhänge einen Agenten für die Ausführung auswählen. Er übernimmt neue Aufgaben und ist bei aktivierter Aufgabenprüfung als Prüfer voreingestellt. Sie können jederzeit zur intelligenten Auswahl zurückkehren. (#3955)",
     new_0_8_36_2: "Im Einzelchat mit einem Coding Agent im globalen Modus können Sie das Modell wechseln, zum Standardmodell des Agenten zurückkehren oder den unterstützten Denkaufwand anpassen. Die nächste Nachricht nutzt die neue Einstellung im selben Chat. Plugin-Agenten können diese Funktion deaktivieren. (#3958)",
     new_0_8_36_3: "Beim Fortsetzen eines Chats übernimmt ZCode Modell und Denkaufwand für die aktuelle Sitzung. DSH erkennt kurze Modellnamen aus älteren Chats. Grok übernimmt die neue Auswahl in der nächsten Runde. (#3958)",
