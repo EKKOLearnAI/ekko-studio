@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AgentAccountSummary, AgentQuotaSummary, AgentQuotaWindow } from './agent-manager-types'
+import type { AgentAccountSummary, AgentQuotaSummary } from './agent-manager-types'
+import { useAgentQuotaWindows } from './use-agent-quota-windows'
 
 const props = defineProps<{
   name: string
@@ -46,45 +47,15 @@ const statusTone = computed<'active' | 'idle'>(() =>
   props.builtIn || props.installed ? 'active' : 'idle',
 )
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, Math.round(value)))
-}
-
-const peakWindow = computed<AgentQuotaWindow | null>(() => {
-  const list = props.quota?.windows || []
-  if (!list.length) return null
-  return list.reduce((best, item) => (item.usedPercent > best.usedPercent ? item : best), list[0]!)
+const windows = useAgentQuotaWindows(() => props.quota?.windows)
+const limitingWindow = computed(() => {
+  if (!windows.value.length) return undefined
+  return windows.value.reduce((least, win) => win.usedPercent > least.usedPercent ? win : least)
 })
-
-const quotaSummaryText = computed<string>(() => {
-  if (peakWindow.value) {
-    return peakWindow.value.displayText || `${clampPercent(peakWindow.value.usedPercent)}%`
-  }
-  if (props.quota?.balanceText) return props.quota.balanceText
-  return ''
-})
-
-const quotaTone = computed<'normal' | 'warning' | 'danger'>(() => {
-  if (peakWindow.value) {
-    if (peakWindow.value.usedPercent >= 90) return 'danger'
-    if (peakWindow.value.usedPercent >= 75) return 'warning'
-    return 'normal'
-  }
-  if (props.quota?.error) return 'warning'
-  return 'normal'
-})
-
-const quotaTooltip = computed<string | undefined>(() => {
-  const list = props.quota?.windows || []
-  if (list.length) {
-    return list
-      .map(win => `${win.label} ${win.displayText || `${clampPercent(win.usedPercent)}%`}`)
-      .join(' · ')
-  }
-  if (props.quota?.balanceText) return props.quota.balanceText
-  if (props.quota?.error) return props.quota.error
-  return undefined
+const quotaTone = computed(() => limitingWindow.value?.tone || (props.quota?.error ? 'warning' : 'normal'))
+const quotaTooltip = computed(() => {
+  if (windows.value.length) return windows.value.map(win => `${win.label} ${win.remainingText}`).join(' · ')
+  return props.quota?.error || props.quota?.balanceText || props.quota?.extraUsageText
 })
 
 const showSignInButton = computed(() =>
@@ -186,8 +157,17 @@ const showSignInButton = computed(() =>
                 :class="`agent-quota-trigger-dot--${quotaTone}`"
                 aria-hidden="true"
               />
-              <span class="agent-quota-trigger-label">{{ t('agentManager.quotaUsage') }}</span>
-              <span v-if="quotaSummaryText" class="agent-quota-trigger-value">{{ quotaSummaryText }}</span>
+              <template v-if="limitingWindow">
+                <span class="agent-quota-trigger-label">{{ limitingWindow.label }}</span>
+                <span class="agent-quota-trigger-value">{{ limitingWindow.remainingText }}</span>
+              </template>
+              <template v-else-if="quota.balanceText">
+                <span class="agent-quota-trigger-label">{{ t('agentManager.quotaBalance') }}</span>
+                <span class="agent-quota-trigger-value">{{ quota.balanceText }}</span>
+              </template>
+              <span v-else class="agent-quota-trigger-label">
+                {{ quota.dashboardUrl || quota.hasTerminal || quota.extraUsageText ? t('agentManager.quotaUsage') : t('agentManager.quotaNoReading') }}
+              </span>
               <svg
                 class="agent-quota-trigger-chevron"
                 width="12"
@@ -362,7 +342,7 @@ const showSignInButton = computed(() =>
 .agent-telemetry {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 114px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: calc(10px * var(--spacing-scale, 1));
 }
@@ -479,7 +459,9 @@ const showSignInButton = computed(() =>
   font-family: inherit;
   font-size: calc(var(--font-size-base, 14px) * 11.5 / 14);
   line-height: 1.4;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 
@@ -592,6 +574,7 @@ const showSignInButton = computed(() =>
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     padding: calc(6px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
     border-radius: calc(var(--radius-component, 10px) * 0.8);
     background: rgba(var(--text-primary-rgb), 0.03);
@@ -602,7 +585,8 @@ const showSignInButton = computed(() =>
   }
 
   .agent-col-quota {
-    flex: 0 0 auto;
+    max-width: 100%;
+    margin-inline-start: auto;
     justify-content: flex-end;
   }
 

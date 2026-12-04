@@ -56,8 +56,29 @@ export interface QuotaFetchDependencies {
   now?: () => Date
 }
 
+function quotaNumber(value: unknown): number | undefined {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return undefined
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? number : undefined
+}
+
+function countPercent(limit: unknown, used: unknown, remaining?: unknown): number | undefined {
+  const total = quotaNumber(limit)
+  if (!total) return undefined
+  const consumed = quotaNumber(used)
+  if (consumed !== undefined) return clampPercent(consumed / total * 100)
+  const left = quotaNumber(remaining)
+  if (left !== undefined) return clampPercent((1 - left / total) * 100)
+}
+
+function durationLabel(seconds: number): string {
+  if (seconds % 86400 === 0) return `${seconds / 86400}d`
+  if (seconds % 3600 === 0) return `${seconds / 3600}h`
+  if (seconds % 60 === 0) return `${seconds / 60}m`
+  return `${seconds}s`
+}
+
 function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
   return Math.max(0, Math.min(100, Math.round(value * 10) / 10))
 }
 
@@ -95,45 +116,23 @@ export function parseCodexUsagePayload(data: any, now = new Date()): CodingAgent
   }
 
   const windows: CodingAgentQuotaWindow[] = []
-  const primary = data.rate_limit?.primary_window
-  if (primary && typeof primary === 'object') {
-    const used = clampPercent(Number(primary.used_percent ?? 0))
-    const spanSecs = Number(primary.limit_window_seconds || 0)
-    const label = spanSecs >= 86400
-      ? `${Math.round(spanSecs / 86400)}d`
-      : spanSecs >= 3600
-        ? `${Math.round(spanSecs / 3600)}h`
-        : '5h'
+  for (const id of ['primary', 'secondary'] as const) {
+    const win = data.rate_limit?.[`${id}_window`]
+    const used = quotaNumber(win?.used_percent)
+    if (used === undefined) continue
+    const seconds = quotaNumber(win.limit_window_seconds)
+    const label = seconds ? durationLabel(seconds) : (id === 'primary' ? 'Primary' : 'Secondary')
     windows.push({
-      id: 'primary',
-      label,
-      usedPercent: used,
-      resetsAt: toIsoFromUnixSeconds(primary.reset_at, primary.reset_after_seconds, now),
-    })
-  }
-
-  const secondary = data.rate_limit?.secondary_window
-  if (secondary && typeof secondary === 'object') {
-    const used = clampPercent(Number(secondary.used_percent ?? 0))
-    const spanSecs = Number(secondary.limit_window_seconds || 0)
-    const label = spanSecs >= 86400
-      ? `${Math.round(spanSecs / 86400)}d`
-      : spanSecs >= 3600
-        ? `${Math.round(spanSecs / 3600)}h`
-        : '7d'
-    windows.push({
-      id: 'secondary',
-      label,
-      usedPercent: used,
-      resetsAt: toIsoFromUnixSeconds(secondary.reset_at, secondary.reset_after_seconds, now),
+      id, label, usedPercent: clampPercent(used),
+      resetsAt: toIsoFromUnixSeconds(win.reset_at, win.reset_after_seconds, now),
     })
   }
 
   let balanceText: string | undefined
   const credits = data.credits
   if (credits && credits.has_credits && !credits.unlimited) {
-    const parsed = Number.parseFloat(String(credits.balance ?? '').trim())
-    if (Number.isFinite(parsed) && parsed > 0) {
+    const parsed = quotaNumber(credits.balance)
+    if (parsed !== undefined) {
       balanceText = `${Math.round(parsed * 100) / 100} credits`
     }
   }
@@ -166,9 +165,11 @@ export function parseCopilotUsagePayload(data: any, now = new Date()): CodingAge
     const snap = snapshots[key]
     if (!snap || snap.isUnlimitedEntitlement) continue
     const { remainingPercentage, entitlementRequests, usedRequests } = snap
-    if (!Number.isFinite(remainingPercentage)) continue
-    const usedPercent = clampPercent(100 - remainingPercentage)
-    const displayText = Number.isFinite(usedRequests) && entitlementRequests > 0
+    const remaining = quotaNumber(remainingPercentage)
+    const counts = countPercent(entitlementRequests, usedRequests)
+    const usedPercent = remaining === undefined ? counts : clampPercent(100 - remaining)
+    if (usedPercent === undefined) continue
+    const displayText = counts !== undefined
       ? `${usedRequests} / ${entitlementRequests}` : undefined
     windows.push({
       id: key,
@@ -205,9 +206,22 @@ export function parseClaudeUsageOutput(rawOutput: string, now = new Date()): Cod
     return null
   }
 
+  let extraUsageText: string | undefined
+  let inExtraUsage = false
   for (const line of lines) {
     const detected = labelForLine(line)
-    if (detected) activeLabel = detected
+    if (detected) {
+      activeLabel = detected
+      inExtraUsage = false
+    } else if (/^extra\s+usage\b/i.test(line)) {
+      activeLabel = null
+      inExtraUsage = true
+    }
+    if (inExtraUsage || /\bspent\b/i.test(line)) {
+      const pair = /([$€£¥]\s*[\d,.]+\s*\/\s*[$€£¥]\s*[\d,.]+)/.exec(line)
+      if (pair) extraUsageText = pair[1].replace(/\s+/g, ' ')
+      continue
+    }
 
     const pctMatch = /(\d+(?:\.\d+)?)\s*%\s*(used|left|remaining)/i.exec(line)
     if (pctMatch && activeLabel) {
@@ -235,16 +249,7 @@ export function parseClaudeUsageOutput(rawOutput: string, now = new Date()): Cod
     }
   }
 
-  let balanceText: string | undefined
-  for (const line of lines) {
-    const extraMatch = /([$€£¥]\s*[\d,.]+\s*\/\s*[$€£¥]\s*[\d,.]+)/.exec(line)
-    if (extraMatch) {
-      balanceText = extraMatch[1].replace(/\s+/g, ' ')
-      break
-    }
-  }
-
-  if (!windows.length && !balanceText) {
+  if (!windows.length && !extraUsageText) {
     const lowerAll = lines.join(' ').toLowerCase()
     if (/no\s+meters|no\s+usage\s+limits|usage-based/i.test(lowerAll)) {
       return { supported: true, windows: [], checkedAt }
@@ -256,7 +261,7 @@ export function parseClaudeUsageOutput(rawOutput: string, now = new Date()): Cod
   return {
     supported: true,
     windows,
-    balanceText,
+    extraUsageText,
     checkedAt,
   }
 }
@@ -265,7 +270,6 @@ export function parseAntigravityQuotaSummary(data: any, plan?: string, now = new
   const checkedAt = now.toISOString()
   const groups = Array.isArray(data?.groups) ? data.groups : []
   const windows: CodingAgentQuotaWindow[] = []
-  const multipleGroups = groups.length > 1
 
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     const group = groups[gIdx]
@@ -282,11 +286,10 @@ export function parseAntigravityQuotaSummary(data: any, plan?: string, now = new
           ? '7d'
           : String(bucket.displayName || bucket.window || bucket.bucketId || '').trim()
       if (!winLabel) continue
-      const label = multipleGroups && groupName ? `${groupName} · ${winLabel}` : (groupName || winLabel)
-      const rem = bucket.remainingFraction
-      const usedPercent = rem !== null && rem !== undefined && Number.isFinite(Number(rem))
-        ? clampPercent((1 - Number(rem)) * 100)
-        : 100
+      const label = groupName && groupName !== winLabel ? `${groupName} · ${winLabel}` : winLabel
+      const rem = quotaNumber(bucket.remainingFraction)
+      if (rem === undefined || rem > 1) continue
+      const usedPercent = clampPercent((1 - rem) * 100)
       windows.push({
         id: `agy-${gIdx}-${String(bucket.bucketId || bucket.window || bIdx)}`,
         label,
@@ -314,16 +317,15 @@ export function parseAntigravityModelsQuota(data: any, plan?: string, now = new 
     if (id.startsWith('chat_') || id.startsWith('tab_')) continue
     const q = model.quotaInfo
     if (!q || typeof q !== 'object') continue
-    const rem = q.remainingFraction !== undefined && q.remainingFraction !== null && Number.isFinite(Number(q.remainingFraction))
-      ? Number(q.remainingFraction)
-      : 0
+    const rem = quotaNumber(q.remainingFraction)
+    if (rem === undefined || rem > 1) continue
     const isGemini = /gemini/i.test(id) || /MODEL_PROVIDER_GOOGLE/i.test(String(model.modelProvider || ''))
     const poolKey = isGemini ? 'gemini' : 'other'
-    const poolLabel = isGemini ? 'Gemini · 5h' : 'Claude / GPT · 5h'
+    const poolLabel = isGemini ? 'Gemini' : 'Claude / GPT'
     const resetsAt = parseIsoDate(q.resetTime)
     const prev = buckets.get(poolKey)
     if (!prev || rem < prev.minRemaining) {
-      buckets.set(poolKey, { label: poolLabel, minRemaining: rem, resetsAt: resetsAt || prev?.resetsAt })
+      buckets.set(poolKey, { label: poolLabel, minRemaining: rem, resetsAt })
     }
   }
 
@@ -355,8 +357,8 @@ export function parseZhipuPlanPayload(data: any, now = new Date()): CodingAgentQ
   for (let i = 0; i < limits.length; i++) {
     const item = limits[i]
     if (!item || typeof item !== 'object') continue
-    const pct = Number(item.percentage)
-    if (!Number.isFinite(pct)) continue
+    const pct = quotaNumber(item.percentage)
+    if (pct === undefined) continue
     const type = String(item.type || '').toUpperCase()
     const unit = Number(item.unit || 0)
     const num = Number(item.number || 0)
@@ -393,8 +395,9 @@ export function parseOpenCodeGoPayload(data: any, now = new Date()): CodingAgent
   const windows: CodingAgentQuotaWindow[] = []
   for (const [key, label] of defs) {
     const win = usage[key]
-    if (!win || typeof win !== 'object' || win.percent === undefined || win.percent === null) continue
-    const pct = clampPercent(Number(win.percent))
+    const used = quotaNumber(win?.percent)
+    if (used === undefined) continue
+    const pct = clampPercent(used)
     windows.push({
       id: `opencode-${key}`,
       label,
@@ -408,6 +411,15 @@ export function parseOpenCodeGoPayload(data: any, now = new Date()): CodingAgent
     plan: 'Go',
     checkedAt,
   }
+}
+
+function grokUsedPercent(item: Record<string, unknown>): number | undefined {
+  // A bare "percent" has no direction. Prefer the CLI's explicit amounts.
+  const used = quotaNumber(item.used_percent) ?? quotaNumber(item.usedPercent)
+  if (used !== undefined) return clampPercent(used)
+  const remaining = quotaNumber(item.remaining_percent) ?? quotaNumber(item.remainingPercent)
+  if (remaining !== undefined) return clampPercent(100 - remaining)
+  return countPercent(item.limit, item.used, item.remaining)
 }
 
 export function parseGrokUsageOutput(rawOutput: string, now = new Date()): CodingAgentQuotaStatus {
@@ -434,18 +446,9 @@ export function parseGrokUsageOutput(rawOutput: string, now = new Date()): Codin
   for (let i = 0; i < list.length; i++) {
     const item = list[i]
     if (!item || typeof item !== 'object') continue
-    const usedRaw = item.used_percent ?? item.usedPercent ?? item.percent
-    const remRaw = item.remaining_percent ?? item.remainingPercent
-    let usedPercent: number | null = null
-    if (usedRaw !== undefined && usedRaw !== null && Number.isFinite(Number(usedRaw))) {
-      usedPercent = clampPercent(Number(usedRaw))
-    } else if (remRaw !== undefined && remRaw !== null && Number.isFinite(Number(remRaw))) {
-      usedPercent = clampPercent(100 - Number(remRaw))
-    } else if (Number.isFinite(Number(item.used)) && Number.isFinite(Number(item.limit)) && Number(item.limit) > 0) {
-      usedPercent = clampPercent((Number(item.used) / Number(item.limit)) * 100)
-    }
-    if (usedPercent === null) continue
-    const label = String(item.label || item.name || item.window || (i === 0 ? '5h' : '7d')).trim()
+    const usedPercent = grokUsedPercent(item)
+    if (usedPercent === undefined) continue
+    const label = String(item.label || item.name || item.window || 'Quota').trim()
     windows.push({
       id: `grok-${i}`,
       label,
@@ -454,17 +457,18 @@ export function parseGrokUsageOutput(rawOutput: string, now = new Date()): Codin
     })
   }
 
-  if (!windows.length && data?.used_percent !== undefined && Number.isFinite(Number(data.used_percent))) {
+  const primaryUsed = grokUsedPercent(data || {})
+  if (!windows.length && primaryUsed !== undefined) {
     windows.push({
       id: 'grok-primary',
       label: String(data.window || 'Quota'),
-      usedPercent: clampPercent(Number(data.used_percent)),
+      usedPercent: primaryUsed,
       resetsAt: parseIsoDate(data.resets_at ?? data.reset_at),
     })
   }
 
   return {
-    supported: windows.length > 0,
+    supported: list.length > 0 || windows.length > 0,
     windows,
     plan: formatPlanLabel(data?.plan || data?.tier),
     checkedAt,
@@ -479,28 +483,34 @@ export function parseKimiUsagePayload(data: any, now = new Date()): CodingAgentQ
 
   const list = Array.isArray(data.usages) ? data.usages : Array.isArray(data.limits) ? data.limits : []
   const windows: CodingAgentQuotaWindow[] = []
+  // The managed API publishes named ratio windows; older accounts return counts.
+  const ratioWindows = [
+    ['limit_5h', '5h'], ['limit_7d', '7d'],
+    ['limit_month_total', 'Month'], ['limit_month_code', 'Code · Month'],
+  ] as const
+  for (const [id, label] of ratioWindows) {
+    const item = data.usages?.[id]
+    const used = quotaNumber(item?.used_ratio)
+    if (used === undefined || used > 1) continue
+    windows.push({ id, label, usedPercent: clampPercent(used * 100), resetsAt: parseIsoDate(item.reset_time) })
+  }
+  const ratioLabels = new Set(windows.map(win => win.label))
   for (let index = 0; index < list.length; index++) {
     const item = list[index]
     if (!item || typeof item !== 'object') continue
     const detail = item.detail && typeof item.detail === 'object' ? item.detail : item
-    const limit = Number(detail.limit)
-    const used = Number(detail.used)
-    const remaining = Number(detail.remaining)
-    let usedPercent: number | null = null
-    if (Number.isFinite(limit) && limit > 0) {
-      if (Number.isFinite(used)) usedPercent = clampPercent((used / limit) * 100)
-      else if (Number.isFinite(remaining)) usedPercent = clampPercent(((limit - remaining) / limit) * 100)
-    }
-    if (usedPercent === null) continue
+    const usedPercent = countPercent(detail.limit, detail.used, detail.remaining)
+    if (usedPercent === undefined) continue
     const duration = Number(item.window?.duration || 0)
     const unit = String(item.window?.timeUnit || '').toUpperCase()
-    const label = unit.includes('HOUR') && duration > 0
-      ? `${duration}h`
-      : unit.includes('DAY') && duration > 0
-        ? `${duration}d`
-        : unit.includes('MINUTE') && duration >= 60
-          ? `${Math.round(duration / 60)}h`
-          : index === 0 ? '5h' : '7d'
+    let label = String(item.label || 'Quota')
+    if (duration > 0) {
+      if (unit.includes('MINUTE')) label = durationLabel(duration * 60)
+      else if (unit.includes('HOUR')) label = durationLabel(duration * 3600)
+      else if (unit.includes('DAY')) label = `${duration}d`
+      else if (unit.includes('MONTH') && duration === 1) label = 'Month'
+    }
+    if (ratioLabels.has(label)) continue
     windows.push({
       id: `kimi-${index}`,
       label,
@@ -795,7 +805,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
     const quota = await fetchLiveQuota(quotaAgent, credential, options, options)
     if (!quota.error) {
       if (identity) history.last = { identity, quota, fetchedAt: now.getTime() }
-    } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText)) {
+    } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText || cached.quota.extraUsageText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
         asOf: cached.quota.asOf || cached.quota.checkedAt,
@@ -814,7 +824,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
     return { id, account, quota }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText)) {
+    if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText || cached.quota.extraUsageText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
         asOf: cached.quota.asOf || cached.quota.checkedAt,

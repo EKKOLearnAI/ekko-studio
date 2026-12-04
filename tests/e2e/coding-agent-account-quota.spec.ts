@@ -30,10 +30,11 @@ test('renders compact account row with quota modal and completes device login fl
         quota: {
           supported: true,
           plan: 'Max',
+          ...(claudeSessionPercent === 41 ? { balanceText: '$5.00 / $50.00' } : { extraUsageText: '$4.20 / $50.00' }),
           windows: [
             { id: 'session', label: '5h', usedPercent: claudeSessionPercent, resetsAt: twoHoursLater },
-            { id: 'weekly', label: '7d', usedPercent: 62, resetsAt: fourDaysLater },
-            { id: 'sonnet', label: 'Sonnet 7d', usedPercent: 18, resetsAt: fourDaysLater },
+            { id: 'weekly', label: '7d', usedPercent: claudeSessionPercent === 41 ? 100 : 62, resetsAt: fourDaysLater },
+            { id: 'sonnet', label: 'Sonnet 7d', usedPercent: claudeSessionPercent === 41 ? 0 : 18, resetsAt: fourDaysLater },
           ],
           checkedAt: new Date().toISOString(),
         },
@@ -53,6 +54,7 @@ test('renders compact account row with quota modal and completes device login fl
         quota: {
           supported: true,
           plan: 'Pro',
+          balanceText: '0 credits',
           windows: [
             { id: 'primary', label: '5h', usedPercent: 82, resetsAt: twoHoursLater },
             { id: 'secondary', label: '7d', usedPercent: 94, resetsAt: fourDaysLater },
@@ -80,6 +82,11 @@ test('renders compact account row with quota modal and completes device login fl
             : [],
           checkedAt: new Date().toISOString(),
         },
+      },
+      antigravity: {
+        id: 'antigravity',
+        account: { supported: true, signedIn: true, label: 'Example', checkedAt: twoHoursLater },
+        quota: { supported: true, windows: [], checkedAt: twoHoursLater },
       },
       codebuddy: {
         id: 'codebuddy',
@@ -145,7 +152,10 @@ test('renders compact account row with quota modal and completes device login fl
           quota: {
             supported: true,
             plan: 'Team',
-            windows: [{ id: 'monthly', label: 'Month', usedPercent: 51, resetsAt: fourDaysLater }],
+            windows: [
+              { id: 'monthly', label: 'Month', usedPercent: 51, resetsAt: fourDaysLater },
+              { id: 'short', label: '5h', usedPercent: 75 }, { id: 'weekly', label: '7d', usedPercent: 90 },
+            ],
             dashboardUrl: 'https://acme.example/usage', terminalCommand: 'fixture', terminalHint: '/usage',
             checkedAt: new Date().toISOString(),
           },
@@ -219,9 +229,9 @@ test('renders compact account row with quota modal and completes device login fl
   await expect(page.locator('.agent-manager-panel')).toHaveAttribute('aria-busy', 'false')
   await expect(claudeCard).toContainText('ekko@studio.dev')
   await expect(claudeCard).toContainText('Max')
-  await expect(claudeCard.getByTestId('agent-quota-btn')).toContainText('62%')
+  await expect(claudeCard.getByTestId('agent-quota-btn')).toHaveText(/7\s*天\s*剩余 38%/)
   await expect(codexCard).toContainText('dev@openai.test')
-  await expect(codexCard.getByTestId('agent-quota-btn')).toContainText('94%')
+  await expect(codexCard.getByTestId('agent-quota-btn')).toHaveText(/7\s*天\s*剩余 6%/)
   await expect(copilotCard).toContainText('未登录')
 
   await page.waitForTimeout(350)
@@ -231,16 +241,36 @@ test('renders compact account row with quota modal and completes device login fl
   const quotaModal = page.getByTestId('agent-quota-modal')
   await expect(quotaModal).toBeVisible()
   await expect(quotaModal.getByTestId('agent-quota-window')).toHaveCount(3)
-  await expect(quotaModal).toContainText('34%')
+  await expect(quotaModal).toContainText('已用 34%')
+  await expect(quotaModal).toContainText('剩余 66%')
+  await expect(quotaModal).toContainText('额外支出（已花 / 上限）')
+  await expect(quotaModal).toContainText('$4.20 / $50.00')
+  await expect(quotaModal).not.toContainText('账户余额')
   await expect(quotaModal).toContainText('62%')
-  await expect(quotaModal).toContainText('Sonnet 7d')
+  await expect(quotaModal).toContainText(/Sonnet 7\s*天/)
   await page.waitForTimeout(250)
   await page.screenshot({ path: testInfo.outputPath('agent-quota-modal-light.png') })
 
   await quotaModal.getByTestId('agent-quota-refresh').click()
-  await expect(quotaModal).toContainText('41%')
+  await expect(quotaModal).toContainText('剩余 59%')
+  await expect(quotaModal).toContainText('$5.00 / $50.00')
+  await expect(quotaModal).not.toContainText('账户余额')
+  const empty = quotaModal.getByRole('meter', { name: /^7\s*天$/ })
+  const full = quotaModal.getByRole('meter', { name: /Sonnet/ })
+  await expect(empty).toHaveAttribute('aria-valuenow', '0')
+  await expect(full).toHaveAttribute('aria-valuenow', '100')
+  await expect(empty.locator('.agent-quota-fill')).toHaveCSS('width', '0px')
+  await expect(full.locator('.agent-quota-fill')).toHaveClass(/--normal/)
+  await expect(claudeCard.getByTestId('agent-quota-btn')).toContainText('剩余 0%')
   await page.keyboard.press('Escape')
   await expect(quotaModal).toBeHidden()
+
+  const unknown = page.getByTestId('agent-card-antigravity').getByTestId('agent-quota-btn')
+  await expect(unknown).toHaveText('暂无额度数据')
+  await unknown.click()
+  await expect(quotaModal).toContainText('暂无可用套餐用量数据')
+  await expect(quotaModal.getByRole('meter')).toHaveCount(0)
+  await page.keyboard.press('Escape')
 
   await copilotCard.getByTestId('agent-sign-in-btn').click()
   const loginModal = page.getByTestId('agent-login-modal')
@@ -249,7 +279,11 @@ test('renders compact account row with quota modal and completes device login fl
   await expect(loginModal.getByRole('alert')).toContainText('登录会话已结束')
   await loginModal.getByRole('button', { name: '重试' }).click()
   await expect(copilotCard).toContainText('octocat', { timeout: 10_000 })
-  await expect(copilotCard.getByTestId('agent-quota-btn')).toContainText('84 / 300')
+  const copilotQuota = copilotCard.getByTestId('agent-quota-btn')
+  await expect(copilotQuota).toHaveText(/Premium\s*剩余 72%/)
+  await copilotQuota.click()
+  await expect(quotaModal).toContainText('已用 28% · 84 / 300')
+  await page.keyboard.press('Escape')
 
   const codebuddyCard = page.getByTestId('agent-card-codebuddy')
   await expect(codebuddyCard).toContainText('未登录')
@@ -264,12 +298,14 @@ test('renders compact account row with quota modal and completes device login fl
   const pluginCard = page.getByTestId('agent-card-plugin:acme/helper')
   await expect(pluginCard).toContainText('plugin@acme.dev')
   await expect(pluginCard).toContainText('Team')
-  await expect(pluginCard.getByTestId('agent-quota-btn')).toContainText('51%')
+  await expect(pluginCard.getByTestId('agent-quota-btn')).toHaveText(/7\s*天\s*剩余 10%/)
   await pluginCard.getByTestId('agent-quota-btn').click()
   const pluginQuotaModal = page.getByTestId('agent-quota-modal')
   await expect(pluginQuotaModal).toBeVisible()
-  await expect(pluginQuotaModal).toContainText('Month')
-  await expect(pluginQuotaModal).toContainText('51%')
+  await expect(pluginQuotaModal).toContainText(/1\s*个月/)
+  await expect(pluginQuotaModal).toContainText('剩余 49%')
+  await expect(pluginQuotaModal.getByRole('meter', { name: /5\s*小时/ }).locator('.agent-quota-fill')).toHaveClass(/--warning/)
+  await expect(pluginQuotaModal.getByRole('meter', { name: /7\s*天/ }).locator('.agent-quota-fill')).toHaveClass(/--danger/)
   await expect(pluginQuotaModal.getByRole('link')).toHaveAttribute('href', 'https://acme.example/usage')
   await pluginQuotaModal.getByRole('button', { name: '在终端查看用量' }).click()
   const pluginTerminal = page.getByTestId('plugin-terminal-login-drawer')
@@ -292,8 +328,22 @@ test('renders compact account row with quota modal and completes device login fl
   await codexCard.getByTestId('agent-quota-btn').click()
   const mobileQuotaModal = page.getByTestId('agent-quota-modal')
   await expect(mobileQuotaModal).toBeVisible()
-  await expect(mobileQuotaModal).toContainText('82%')
-  await expect(mobileQuotaModal).toContainText('94%')
+  await expect(mobileQuotaModal).toContainText('账户余额')
+  await expect(mobileQuotaModal).toContainText('0 credits')
+  for (const [name, remaining, used, tone] of [
+    [/5\s*小时/, 18, 82, 'warning'], [/7\s*天/, 6, 94, 'danger'],
+  ] as const) {
+    const window = mobileQuotaModal.getByTestId('agent-quota-window').filter({ has: page.getByRole('meter', { name }) })
+    const track = window.getByRole('meter')
+    const fill = track.locator('.agent-quota-fill')
+    await expect(track).toHaveAttribute('aria-valuetext', `剩余 ${remaining}%`)
+    await expect(window).toContainText(`已用 ${used}%`)
+    await expect(fill).toHaveClass(new RegExp(`--${tone}`))
+    await expect.poll(() => track.evaluate(el => {
+      const bar = el.firstElementChild!
+      return Math.round(100 * bar.getBoundingClientRect().width / el.getBoundingClientRect().width)
+    })).toBe(remaining)
+  }
   await page.waitForTimeout(250)
   await page.screenshot({ path: testInfo.outputPath('agent-quota-modal-mobile.png') })
 

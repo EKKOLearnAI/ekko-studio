@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NModal } from 'naive-ui'
-import type { AgentAccountSummary, AgentQuotaSummary, AgentQuotaWindow } from './agent-manager-types'
+import type { AgentAccountSummary, AgentQuotaSummary } from './agent-manager-types'
+import { useAgentQuotaWindows } from './use-agent-quota-windows'
 
 const props = defineProps<{
   agentName: string
@@ -24,19 +25,8 @@ const { t } = useI18n()
 const showModal = ref(true)
 
 const title = computed(() => t('agentManager.quotaModalTitle', { name: props.agentName }))
-const windows = computed<AgentQuotaWindow[]>(() => props.quota?.windows || [])
-const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quota?.balanceText))
-
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, Math.round(value)))
-}
-
-function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
-  if (value >= 90) return 'danger'
-  if (value >= 75) return 'warning'
-  return 'normal'
-}
+const windows = useAgentQuotaWindows(() => props.quota?.windows)
+const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quota?.balanceText || props.quota?.extraUsageText))
 </script>
 
 <template>
@@ -97,20 +87,29 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
             <span class="agent-quota-window-label">{{ win.label }}</span>
             <span
               class="agent-quota-window-value"
-              :class="`agent-quota-window-value--${quotaTone(win.usedPercent)}`"
+              :class="`agent-quota-window-value--${win.tone}`"
             >
-              {{ win.displayText || `${clampPercent(win.usedPercent)}%` }}
+              {{ win.remainingText }}
             </span>
           </div>
-          <div class="agent-quota-track" aria-hidden="true">
+          <div
+            class="agent-quota-track"
+            role="meter"
+            :aria-label="win.label"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="win.remaining"
+            :aria-valuetext="win.remainingText"
+          >
             <span
               class="agent-quota-fill"
-              :class="`agent-quota-fill--${quotaTone(win.usedPercent)}`"
-              :style="{ width: `${clampPercent(win.usedPercent)}%` }"
+              :class="`agent-quota-fill--${win.tone}`"
+              :style="{ width: `${win.remaining}%` }"
             />
           </div>
-          <div v-if="win.resetText" class="agent-quota-window-foot">
-            <span class="agent-quota-reset">{{ win.resetText }}</span>
+          <div class="agent-quota-window-foot">
+            <span>{{ win.usedText }}<template v-if="win.displayText"> · {{ win.displayText }}</template></span>
+            <span v-if="win.resetText" class="agent-quota-reset">{{ win.resetText }}</span>
           </div>
         </div>
       </div>
@@ -118,6 +117,11 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
       <div v-if="quota?.balanceText" class="agent-quota-balance-row" data-theme-surface="input">
         <span class="agent-quota-balance-label">{{ t('agentManager.quotaBalance') }}</span>
         <strong class="agent-quota-balance-value">{{ quota.balanceText }}</strong>
+      </div>
+
+      <div v-if="quota?.extraUsageText" class="agent-quota-balance-row" data-theme-surface="input">
+        <span class="agent-quota-balance-label">{{ t('agentManager.quotaExtraUsage') }}</span>
+        <strong class="agent-quota-balance-value">{{ quota.extraUsageText }}</strong>
       </div>
 
       <div v-if="quota?.error && !hasContent" class="agent-quota-error-box" role="alert">
@@ -272,6 +276,8 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 }
 
 .agent-quota-window-head {
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -327,6 +333,11 @@ function quotaTone(value: number): 'normal' | 'warning' | 'danger' {
 }
 
 .agent-quota-window-foot {
+  font-variant-numeric: tabular-nums;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  color: $text-secondary;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
