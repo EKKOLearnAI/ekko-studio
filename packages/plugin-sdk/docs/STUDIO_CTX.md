@@ -9,6 +9,7 @@
 | PluginContext / apply | plugin、动态 identity、config、signal、paths.dataDir、host、extensions、state、events、scheduler、log、lifecycle | 插件启用到禁用/重载/卸载 |
 | RunContext | identity、signal、config、permissions、features、host、state、session.get、workspace.read/write、tools.call、messages.notify/emit、lifecycle | RPC、命令、工具、钩子或动作本次调用，最长 120 秒 |
 | ClientContext / mount | plugin、identity、locale、view/slot/location/data、signal、config、host、state、rpc.call、events.on、messages.on、ui、lifecycle | 当前 iframe 页面 |
+| TrustedPageContext / mountPage | page、sessionId、signal、own、subscribe。入口首参是原聊天的消息根 | 当前聊天或历史详情的页面脚本实例 |
 | AgentManagementContext | identity.agentId、可选 mode、signal、log、lifecycle、progress | 单次管理调用，最长 120 秒 |
 | AgentSessionContext | identity.agentId/sessionId、mode、可选 permissionMode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
 | AgentRunContext | 普通 RunContext 加 paths/permissionMode/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |

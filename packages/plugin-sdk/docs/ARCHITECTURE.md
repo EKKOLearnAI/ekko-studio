@@ -9,7 +9,7 @@
 一个插件是独立的 npm/文件目录包，根目录的 `plugin.json` 是唯一插件清单，
 `package.json` 负责包版本、依赖及构建命令。两者版本必须一致，当前 `apiVersion` 为 1。
 至少声明 `server` 或 `client`。入口必须是编译后的 JavaScript；推荐 `.mjs`。
-后端导出 `apply(ctx)`，前端导出 `mount(element, ctx)`，均可返回清理函数。
+后端导出 `apply(ctx)`，普通视图导出 `mount(element, ctx)`，原聊天的页面脚本导出 `mountPage(root, ctx)`。这些入口均可返回清理函数。
 宿主不会提供任意服务端内部模块作为依赖。
 
 ```text
@@ -101,6 +101,47 @@ Studio 插件页面可在普通 HTTP 下加载：宿主通道标识使用加密�
 `ctx.ui.selectWorkspace({ current })` 同样通过桥接打开宿主目录选择器，复用目录树、手动路径、账号收藏和最近记录。
 确认只返回 `{ profile, workspace }`，取消返回 null；不自动绑定会话或修改插件配置。收藏是用户显式操作，
 最近记录只在确认后更新。Profile/路由变化或页面销毁会关闭选择器，旧页面不能将结果交给新页面。
+
+## 原聊天中的页面脚本（协议 1）
+
+管理员通过现有插件流程安装并启用声明了页面脚本的插件后，已登录用户打开清单声明的页面时，Studio 自动加载该包的同源 ES 模块。普通聊天和独立聊天窗口使用 `chat`，选中会话的历史详情使用 `history`。加载需要消息根和对应会话、Profile 就绪。脚本资源接口只提供全局安装包的描述和源码，消息继续使用当前账号在会话接口获得的数据。插件详情、历史索引、Person、群聊、全局 Agent、工作流和分享页均不启动页面脚本。
+
+```json
+{
+  "apiVersion": 1, "id": "reasoning-preview", "name": "Reasoning Preview", "version": "1.0.0",
+  "client": "page.js", "permissions": ["page.script"],
+  "pageScript": { "protocol": 1, "pages": ["chat", "history"], "targets": ["reasoning", "activity", "tool"] }
+}
+```
+
+`client` 指向单个已编译的包内 ES 模块，最大 256 KiB。页面脚本可以单独打包，已有插件也可以在同一个 `client` 模块导出 `mountPage` 和普通视图的 `mount`。宿主按所在页面调用对应函数，服务端入口照常加载。模块顶层应只定义共享逻辑，在各自的挂载函数中注册交互。迁移预发布原型时，请移除清单的 `pageScript.mode`。已有 `mountPage` 入口可复用，旧 worker 的消息处理函数需改写为下列入口。
+
+```js
+export function mountPage(root, ctx) {
+  const doc = root.ownerDocument
+  const details = ctx.own(doc.createElement('details'))
+  const summary = doc.createElement('summary')
+  const body = doc.createElement('p')
+  summary.textContent = '查看推理'
+  details.append(summary, body)
+
+  return ctx.subscribe(({ items }) => {
+    const reasoning = items.findLast(item => item.kind === 'reasoning')
+    if (!reasoning) {
+      details.remove()
+      return
+    }
+    body.textContent = reasoning.text
+    reasoning.element.after(details)
+  })
+}
+```
+
+宿主把真实消息根传给 `mountPage(root, ctx)`，上下文提供 `page`、`sessionId` 和实例级 `signal`。订阅首次收到快照，随后在动画帧内合并变化。每个快照最多列出最近登记的 128 个匹配节点，每段 `text` 提供最多末尾 4096 个 UTF-16 代码单元。节点含 `handle`、`kind` 与真实 `element`。插件可直接在原生思考状态、可见推理详情和工具行上绑定交互、改变展示。虚拟行重用时元素可能相同而句柄已变，插件应根据最新快照清理旧控件。历史详情提供已保存并渲染的内容，推理数据取决于会话实际提供的可见片段。
+
+切换会话、Profile、页面，隐藏标签页或身份失效时，宿主中止实例信号、运行同步返回的清理函数，并移除 `ctx.own(node)` 登记的节点及执行 iframe。插件自建监听可传入 `{ signal: ctx.signal }`，自定义全局样式或原生元素时需在清理函数中还原。宿主通过插件变更通知发现启停，活动实例另每 8 秒核对包版本实例。无匹配包时，页面初始发现结束后没有页面脚本轮询、DOM 观察器或更新帧。
+
+所有页面脚本与 Studio 同源，可访问页面、浏览器存储及当前账号可调用的同源接口。`pages` 控制启动位置，`targets` 筛选快照。执行 iframe 用于管理模块生命周期。插件间的 DOM 冲突、未登记的全局改动、已经发送的数据和阻塞主线程的代码超出宿主清理能力。
 
 ## 权限与数据
 

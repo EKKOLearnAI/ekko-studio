@@ -18,7 +18,7 @@ export interface Schema {
   maxItems?: number
   secret?: boolean
 }
-export const PLUGIN_PERMISSIONS = ['api.read', 'api.write', 'tools', 'commands', 'events', 'hooks', 'automation', 'ui', 'storage.client', 'agents', 'browser.cdp', 'http', 'compression'] as const
+export const PLUGIN_PERMISSIONS = ['api.read', 'api.write', 'tools', 'commands', 'events', 'hooks', 'automation', 'ui', 'storage.client', 'agents', 'browser.cdp', 'http', 'compression', 'page.script'] as const
 export type PluginPermission = typeof PLUGIN_PERMISSIONS[number]
 /** Host-rendered line icons; bundled raster plugin logos are also supported. */
 export const PLUGIN_ICON_PATHS = {
@@ -79,8 +79,9 @@ export interface PluginManifest {
   /** Relative bundled PNG/JPEG/WebP/GIF, or an inline base64 image. */
   icon?: string
   server?: string
-  /** A bundled ES module exporting mount(element, ctx), optionally returning a disposer. */
+  /** Bundled ES module exporting mount(element, ctx) for views or mountPage(root, ctx) for a page script. */
   client?: string
+  pageScript?: import('./page-script').PageScriptDeclaration
   permissions: PluginPermission[]
   /** Omit to share ekko-studio-plugins; otherwise expose tools on this dedicated MCP server. */
   mcp?: { name: string }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vPageNode } from '@/plugins/page-nodes'
 import RunUsageCard from "./RunUsageCard.vue";
 import PersonTaskReturnCard from '../person/PersonTaskReturnCard.vue';
 import {
@@ -886,6 +887,7 @@ onBeforeUnmount(() => {
     <template v-else-if="message.role === 'tool'">
       <div
         class="tool-line"
+        v-page-node="() => ({ kind: 'tool', key: message.id, text: [message.toolName, message.toolStatus].filter(Boolean).join(' · ') })"
         :class="{ expandable: hasInlineToolDetails || isSubagentTool, 'subagent-entry': isSubagentTool }"
         :role="isSubagentTool ? 'button' : undefined"
         :tabindex="isSubagentTool ? 0 : undefined"
@@ -975,7 +977,8 @@ onBeforeUnmount(() => {
           class="tool-details-expand"
         >
           <div class="tool-details" @click="handleToolDetailClick">
-            <div v-if="!hideReasoning && message.reasoning?.trim()" class="tool-detail-section">
+            <div v-if="!hideReasoning && message.reasoning?.trim()" class="tool-detail-section"
+              v-page-node="() => ({ kind: 'reasoning', key: message.id, text: message.reasoning })">
               <div class="tool-detail-label">{{ t("chat.thinkingLabel") }}</div>
               <div class="tool-detail-reasoning">
                 <MarkdownRenderer :content="message.reasoning" />
@@ -1091,6 +1094,7 @@ onBeforeUnmount(() => {
             <div
               v-if="!hideReasoning && hasThinking"
               class="thinking-block"
+              v-page-node="() => ({ kind: 'reasoning', key: message.id, text: thinkingFullText })"
               :class="{ expanded: thinkingExpanded }"
             >
               <div class="thinking-header" @click="toggleThinking">

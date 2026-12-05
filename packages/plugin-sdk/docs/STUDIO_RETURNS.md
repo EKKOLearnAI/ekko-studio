@@ -13,6 +13,7 @@
 | 入口 | 必须回传/执行 |
 | --- | --- |
 | `apply(ctx)` | void，或清理函数，或二者的 Promise；注册需要的能力即可，无需返回 ctx。 |
+| `mountPage(root, ctx)` | 同步返回 void 或清理函数。通过真实 DOM 自定义展示，快照回调返回 void。 |
 | `mount(root, ctx)` | 渲染 root，返回 void/disposer/Promise；不返回 HTML 字符串作为协议结果。 |
 | RPC handler | 返回符合本插件 output 契约的 JSON 值；失败抛 Error，前端 Promise reject。不能返回 undefined。 |
 | 工具 execute | `{ ok: boolean, content: string, data?: Json, error?: string }`；失败返回 ok=false 与可读错误。 |

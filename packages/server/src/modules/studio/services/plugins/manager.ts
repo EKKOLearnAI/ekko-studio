@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
-import type { ApiRequest, HookResult, Json, PluginEvent, PluginHook, PluginIdentity, PluginRecord, PluginSnapshot, ToolResult } from '../../contracts/plugins'
+import type { ApiRequest, HookResult, Json, PluginEvent, PluginHook, PluginIdentity, PluginPage, PluginRecord, PluginSnapshot, ToolResult } from '../../contracts/plugins'
 import { PluginError, message } from './errors'
 import { installPackage, pluginFile } from './installer'
 import { PluginRuntime, type PluginPorts } from './runtime'
@@ -183,6 +183,19 @@ export class PluginManager {
     if (record && !packagePresent(record)) throw missingPackage()
     if (!value) throw new PluginError('Plugin is disabled or unavailable', 'PLUGIN_UNAVAILABLE', 409)
     return value
+  }
+  pageScripts(page: PluginPage) {
+    return [...this.runtimes.values()].flatMap(runtime => {
+      if (!runtime.pageScript || runtime.effects.controller.signal.aborted || !packagePresent(runtime.record)) return []
+      const item = runtime.pageScript.describe(page)
+      return item ? [item] : []
+    })
+  }
+  pageScript(identity: PluginIdentity, id: string) {
+    const runtime = this.runtime(identity, id)
+    runtime.require('page.script')
+    if (!runtime.pageScript) throw new PluginError('Page script unavailable')
+    return runtime.pageScript
   }
   async client(identity: PluginIdentity, id: string): Promise<string> {
     const runtime = this.runtime(identity, id); runtime.require('ui')

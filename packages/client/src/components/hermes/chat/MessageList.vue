@@ -10,6 +10,9 @@ const sessionScrollPositions = new Map<string, MessageViewportScrollSnapshot>();
 </script>
 
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
+import { usePageScriptRoot } from '@/plugins/page-host'
+import { vPageNode } from '@/plugins/page-nodes'
 import { NSpin, NButton, NInput, NCheckbox, NModal, NDropdown } from 'naive-ui'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
@@ -56,6 +59,7 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{openCollaboration:[flow:PersonFlow]}>()
 
+usePageScriptRoot('chat', useTemplateRef<HTMLElement>('pageRoot'))
 const chatStore = useChatStore();
 const profilesStore = useProfilesStore();
 const { t } = useI18n();
@@ -800,7 +804,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="message-list-shell" :aria-busy="isSearchLoading">
+  <div ref="pageRoot" data-studio-page-root class="message-list-shell" :aria-busy="isSearchLoading">
     <NDropdown trigger="manual" placement="bottom-start" :show="selectionMenu.show"
       :x="selectionMenu.x" :y="selectionMenu.y" :options="selectionMenuOptions"
       @select="selectFromMenu" @clickoutside="selectionMenu.show = false" @update:show="selectionMenu.show = $event" />
@@ -1001,6 +1005,7 @@ defineExpose({
             <!-- Tool calls -->
             <div
               v-for="tc in visibleToolCalls"
+              v-page-node="() => ({ kind: 'tool', key: tc.id, text: [tc.toolName, tc.toolStatus].filter(Boolean).join(' · ') })"
               :key="tc.id"
               class="tool-call-item"
               :class="{ 'subagent-entry': isSubagentToolCall(tc) }"

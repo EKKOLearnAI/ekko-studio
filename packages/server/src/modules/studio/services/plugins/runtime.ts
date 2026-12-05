@@ -28,6 +28,7 @@ type Listener = (event: PluginEvent, ctx: RunContext) => void | Promise<void>
 type Hook = { priority: number; handler(value: Json, ctx: RunContext): HookResult | Promise<HookResult> }
 
 export class PluginRuntime {
+  pageScript?: import('./page-script').PageScriptPackage
   readonly agents = new Map<string, PluginAgentRuntime>()
   readonly effects = new PluginEffects()
   readonly tools = new Map<string, PluginTool>()
@@ -57,6 +58,10 @@ export class PluginRuntime {
   async load(module?: PluginModule): Promise<void> {
     const m = this.record.manifest
     if (m.apiVersion !== 1 || !Array.isArray(m.permissions)) throw new PluginError('Plugin requires the current SDK v1 contract', 'PLUGIN_INCOMPATIBLE', 422)
+    if (m.pageScript) {
+      const { loadPageScript } = await import('./page-script')
+      this.pageScript = await loadPageScript(this.record, this.effects.controller.signal)
+    }
     if (!m.server) return
     try {
       module ||= await importPlugin(`${pathToFileURL(await pluginFile(this.record.directory, m.server)).href}?instance=${randomUUID()}`)

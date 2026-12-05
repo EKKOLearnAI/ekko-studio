@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PluginRuntime } from '../../packages/server/src/modules/studio/services/plugins/runtime'
 import { PluginStore } from '../../packages/server/src/modules/studio/services/plugins/store'
-const mocks = vi.hoisted(() => ({ developmentList: vi.fn(async () => ({ projects: [] })), developmentStart: vi.fn(), developmentUnlink: vi.fn(), agentRemove: vi.fn(async () => ({ removed: true })), policyGet: vi.fn(async () => ({ autoUpdate: false, autoUpdateSupported: true })), policySet: vi.fn(async () => ({ autoUpdate: true, autoUpdateSupported: true })), install: vi.fn(), update: vi.fn(), request: vi.fn(), runtime: vi.fn(), user: { id: 1, role: 'super_admin' }, profile: 'work' as string | undefined, bound: false, shared: false }))
+const mocks = vi.hoisted(() => ({ pageScripts: vi.fn(), pageRead: vi.fn(), developmentList: vi.fn(async () => ({ projects: [] })), developmentStart: vi.fn(), developmentUnlink: vi.fn(), agentRemove: vi.fn(async () => ({ removed: true })), policyGet: vi.fn(async () => ({ autoUpdate: false, autoUpdateSupported: true })), policySet: vi.fn(async () => ({ autoUpdate: true, autoUpdateSupported: true })), install: vi.fn(), update: vi.fn(), request: vi.fn(), runtime: vi.fn(), user: { id: 1, role: 'super_admin' }, profile: 'work' as string | undefined, bound: false, shared: false }))
 vi.mock('../../packages/server/src/modules/studio/public/logging', () => ({ logger: { warn: vi.fn() } }))
 vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credentials', () => ({ runMcpCredentials: {
   authenticate: () => mocks.bound ? { profile: 'work', sessionId: 'bound-session', contextId: 'run', agentId: 'codex' } : undefined,
@@ -15,6 +15,7 @@ vi.mock('../../packages/server/src/modules/studio/services/auth/run-mcp-credenti
 } }))
 vi.mock('../../packages/server/src/modules/studio/services/plugins/host', () => ({ getPluginDevelopment: () => ({ list: mocks.developmentList, start: mocks.developmentStart, unlink: mocks.developmentUnlink }), ensureBuiltinPlugins: async () => {}, resolvePluginIdentity: (identity: any) => identity, pluginAdministrationIdentity: (userId: number) => ({ userId, profile: 'default' }), getPluginManager: () => ({
   snapshot: () => ({ revision: 2, plugins: [{ manifest: { id: 'notes', configSchema: { type: 'object', properties: { secret: { type: 'string', secret: true } } } }, config: { public: 'visible', secret: 'hidden' } }] }),
+  pageScripts: mocks.pageScripts, pageScript: () => ({ read: mocks.pageRead }),
   install: mocks.install, update: mocks.update, request: mocks.request, runtime: mocks.runtime,
 }) }))
 vi.mock('../../packages/server/src/modules/studio/services/agents/plugin-update-policy', () => ({ getPluginAgentUpdates: () => ({ remove: mocks.agentRemove, snapshot: mocks.policyGet, set: mocks.policySet }) }))
@@ -32,6 +33,27 @@ async function server(test: (base: string) => Promise<void>) {
   try { await test(`http://127.0.0.1:${(http.address() as any).port}`) }
   finally { http.closeAllConnections(); await new Promise<void>(done => http.close(() => done())) }
 }
+it('serves installed code to interactive profile users independently of the session storage backend', async () => {
+  const info = { id: 'reader', page: 'chat', instance: 'installed-v1', version: '1.0.0', targets: ['tool'] }
+  mocks.pageScripts.mockReturnValue([info])
+  mocks.pageRead.mockReturnValue({ ...info, source: 'export function mountPage() {}' })
+  await server(async base => {
+    mocks.user.role = 'admin'
+    const list = () => fetch(base + '/api/studio/plugins/page-scripts?page=chat')
+    const bundle = () => fetch(base + '/api/studio/plugins/reader/page-bundle', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: 'chat', instance: info.instance }) })
+    expect(await list().then(res => res.json())).toEqual({ scripts: [info] })
+    expect(await bundle().then(res => res.json())).toEqual({ ...info, source: 'export function mountPage() {}' })
+    expect(mocks.pageRead).toHaveBeenCalledWith('chat', info.instance)
+    mocks.shared = true
+    expect((await list()).status).toBe(403)
+    expect((await bundle()).status).toBe(403)
+    mocks.shared = false
+    mocks.bound = true
+    expect((await list()).status).toBe(403)
+    expect((await bundle()).status).toBe(403)
+  })
+})
 it('synchronizes MCP configuration after successful package changes and keeps a committed install on sync failure', async () => {
   const sync = vi.fn(async () => {}), release = configurePluginMcpSync(sync)
   try {

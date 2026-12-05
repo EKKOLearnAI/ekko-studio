@@ -23013,6 +23013,53 @@
         }
       }
     },
+    "/api/studio/plugins/page-scripts": {
+      "get": {
+        "tags": [
+          "Studio Plugins"
+        ],
+        "operationId": "listPluginPageScripts",
+        "summary": "List enabled installed scripts for the current chat or history detail",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Execution context only; installations and enablement are global. Managed run credentials remain bound to their run Profile."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "history"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result"
+          },
+          "403": {
+            "description": "User, Profile or capability denied"
+          },
+          "409": {
+            "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        }
+      }
+    },
     "/api/studio/plugins/{id}": {
       "patch": {
         "tags": [
@@ -23526,6 +23573,75 @@
           },
           "409": {
             "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        }
+      }
+    },
+    "/api/studio/plugins/{id}/page-bundle": {
+      "post": {
+        "tags": [
+          "Studio Plugins"
+        ],
+        "operationId": "readPluginPageBundle",
+        "summary": "Read the installed page module for the current package instance",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Execution context only; installations and enablement are global. Managed run credentials remain bound to their run Profile."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result"
+          },
+          "403": {
+            "description": "User, Profile or capability denied"
+          },
+          "409": {
+            "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "history"
+                    ]
+                  }
+                },
+                "required": [
+                  "instance",
+                  "page"
+                ]
+              }
+            }
           }
         }
       }

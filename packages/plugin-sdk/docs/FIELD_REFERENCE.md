@@ -18,7 +18,9 @@
 | Dispose | `() => void / Promise<void>` | 清理函数应可安全释放资源；通过 lifecycle 登记后宿主保证只调用登记句柄一次 |
 | 错误 | 抛出 Error，异步接口 reject | 不用返回假成功；失败工具使用明确的 ToolResult。管理/普通调用最长 120 秒，Agent 单轮最长一小时并受父任务取消 |
 
-## 六种上下文的字段
+## 常规插件与 Agent 上下文的字段
+
+原聊天中 `mountPage` 使用独立的 `TrustedPageContext`，字段与示例见[页面脚本](ARCHITECTURE.md#原聊天中的页面脚本协议-1)。
 
 所有字段以当前上下文生命周期为界；不能保存句柄，在调用结束后继续使用。
 字段在下表未标 `?` 时会存在，但所关联的服务仍可能因权限或环境不可用而 reject。
@@ -100,8 +102,9 @@ ui.selectWorkspace 的 options 仅有可选 current:string，缺省或空字符�
 | 字段 | 必填与类型 | 约束与默认 |
 | --- | --- | --- |
 | id/name/version/apiVersion | 必填 string/string/string/1 | id 遵循标识符规则；name 非空且最多 160 字符；version 是精确 x.y.z，可带预发布后缀，须与 package.json 一致 |
-| server/client | 至少一项，string | 包内相对 .js/.mjs 成品路径，禁止绝对路径及 ..；server 导出 apply，client 导出 mount；安装不构建源码 |
-| permissions | 必填字符串数组，可空 | api.read、api.write、tools、commands、events、hooks、automation、ui、storage.client、agents、browser.cdp、http、compression；旧 capabilities 不接受 |
+| server/client | 至少一项，string | 包内相对 .js/.mjs 成品路径，禁止绝对路径及 ..；server 导出 apply；普通视图的 client 导出 mount。页面脚本的 client 导出 mountPage(root, ctx)；安装不构建源码 |
+| permissions | 必填字符串数组，可空 | api.read、api.write、tools、commands、events、hooks、automation、ui、storage.client、agents、browser.cdp、http、compression、page.script；声明页面脚本需要 page.script。旧 capabilities 不接受 |
+| pageScript? | {protocol:1, pages, targets} | pages 为 chat/history 的非空子集；targets 为 activity/reasoning/tool 的非空子集。启用后自动加载 client 的 mountPage 导出，可与普通视图及服务端能力共存；同源权限、入口示例和清理约定见 [原聊天中的页面脚本](ARCHITECTURE.md#原聊天中的页面脚本协议-1) |
 | description? | string | 非空，最多 4000 字符 |
 | i18n? | Record<BCP47,PluginTranslation> | 旧插件可省略；新版 SDK 项目必须 PLUGIN_LOCALES 全部语言的 name/description、所有 views 标题及显式导航标题；按完整语言、基础语言、英文、原字符串回退 |
 | author? | {name:string,url?:string} | name 非空最多 200 字符，url 规则同下 |

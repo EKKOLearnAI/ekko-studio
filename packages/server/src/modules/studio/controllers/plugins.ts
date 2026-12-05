@@ -2,6 +2,7 @@ import type { Context } from 'koa'
 import { runMcpCredentials } from '../services/auth/run-mcp-credentials'
 import type { ApiRequest, PluginIdentity } from '../contracts/plugins'
 import { resolvePluginIdentity, pluginAdministrationIdentity, getPluginManager, getPluginDevelopment, ensureBuiltinPlugins } from '../services/plugins/host'
+import { pageName } from '../services/plugins/page-script'
 import { PluginError } from '../services/plugins/errors'
 import { identifier, json } from '../services/plugins/schema'
 import { mergeSecrets, publicConfig } from '../services/plugins/policy'
@@ -64,6 +65,21 @@ export const update = (ctx: Context) => respond(ctx, async () => {
   return { ok: true }
 })
 export const client = (ctx: Context) => respond(ctx, async () => ({ source: await getPluginManager().client(identity(ctx), ctx.params.id) }))
+function pageIdentity(ctx: Context) {
+  ctx.set('Cache-Control', 'no-store')
+  const who = identity(ctx)
+  if (who.surface !== 'ui' || ctx.state.agentRunCredential || ctx.state.serverTokenAuth || ctx.state.modelGateway || runMcpCredentials.recognizes(ctx.get('authorization').replace(/^Bearer\s+/i, '')))
+    throw new PluginError('Page scripts require an interactive login', 'PLUGIN_FORBIDDEN', 403)
+  return who
+}
+export const pageScripts = (ctx: Context) => respond(ctx, () => {
+  pageIdentity(ctx)
+  return { scripts: getPluginManager().pageScripts(pageName(ctx.query.page)) }
+})
+export const pageBundle = (ctx: Context) => respond(ctx, () => {
+  const who = pageIdentity(ctx), input = body(ctx)
+  return getPluginManager().pageScript(who, identifier(ctx.params.id)).read(pageName(input.page), input.instance)
+})
 export const logs = (ctx: Context) => respond(ctx, () => ({ entries: getPluginManager().logs(management(ctx), ctx.params.id) }))
 export const events = (ctx: Context) => respond(ctx, () => getPluginManager().poll(identity(ctx), Number(ctx.query.cursor) || 0, typeof ctx.query.pluginId === 'string' ? ctx.query.pluginId : undefined))
 export const invoke = (ctx: Context) => respond(ctx, async () => {
