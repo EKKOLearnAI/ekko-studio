@@ -36,6 +36,8 @@ async function mockStudio(page: Page, authenticated: boolean, existingBot = fals
       else if (startup.wait) await startup.wait
       json = { items: startup.items }
     }
+    else if (path === '/api/agents/availability' || path === '/api/studio/agents') json = { agents: [] }
+    else if (path === '/api/coding-agents/telemetry') json = { agents: {} }
     else if (path === '/api/studio/plugins') json = { revision: 1, plugins: startup.plugins || [] }
     else if (path.endsWith('/client')) json = { source: 'export function mount(root){root.textContent="启动笔记页"}' }
     else if (path === '/api/studio/plugins/events') json = { generation: 'startup', cursor: 0, events: [] }
@@ -166,11 +168,12 @@ test('uses registered plugin entries and skips disabled or unregistered plugins 
   expect(errors).toEqual([])
 })
 
-test('skips restricted entries and uses settings when the saved list has no available entries', async ({ page }) => {
+test('opens Agents for a non-super-admin and uses settings when the saved list is empty', async ({ page }) => {
   const startup: StartupState = { items: ['agents', 'chat'], role: 'admin' }
   const errors = await mockStudio(page, true, false, startup)
   await page.goto('/')
-  await expect(page).toHaveURL(/#\/hermes\/chat$/)
+  await expect(page).toHaveURL(/#\/studio\/agents$/)
+  await expect(page.locator('.agent-manager-panel')).toBeVisible()
   startup.items = []
   await page.goto('/')
   await expect(page).toHaveURL(/#\/hermes\/settings$/)
