@@ -3605,6 +3605,9 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_38_1: "In der Agentenliste passen sich Kontodaten, Kontingente und Aktionen an die Fensterbreite an. Zeitraum und verbleibender Prozentsatz sind auch auf schmalen Bildschirmen gut lesbar. (#3970)",
+    new_0_8_38_2: "Das Eingabefeld in Einzel- und Gruppenchats wächst bei längeren Nachrichten und behält eine manuell eingestellte Höhe bei. Auf dem Smartphone lassen sich die Schaltflächen für Anhänge leichter antippen. Slash-Befehle öffnen sich in Einzelchats oberhalb des Eingabefelds. (#3971)",
+    new_0_8_38_3: "Vertrauenswürdige Plugins können Einzelchats und die Detailansicht des Verlaufs erweitern. Administratoren können das optionale Beispiel-Plugin Chat Trace installieren und aktivieren, um die sichtbaren Gedankenschritte des Modells während der Antwort im Einzelchat zu lesen. Beim Hochscrollen bleibt die Leseposition erhalten. Am unteren Rand folgt die Ansicht wieder dem neuen Text. (#3972)",
     new_0_8_37_1: "Neue Studio-Installationen speichern Daten in ~/.ekko-studio. Beim Upgrade wird ein vorhandenes Verzeichnis ~/.hermes-web-ui ohne Datenumzug weiterverwendet. Ein selbst festgelegtes Datenverzeichnis hat Vorrang. (#3962)",
     new_0_8_37_2: "Die Agent-Kontoliste zeigt den Zeitraum mit dem geringsten prozentualen Restkontingent. In den Kontingentdetails stehen für jeden Zeitraum der verbleibende und der verbrauchte Anteil. (#3965)",
     new_0_8_37_3: "Auf der Speicherseite des persönlichen Assistenten ist jeder Eintrag als gemeinsame Erinnerung aller Bots desselben Kontos gekennzeichnet. (#3966)",

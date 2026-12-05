@@ -3605,6 +3605,9 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_38_1: "La lista de agentes adapta los datos de cuenta, las cuotas y las acciones al ancho de la ventana. El período de la cuota y el porcentaje restante se leen también en pantallas estrechas. (#3970)",
+    new_0_8_38_2: "El campo de escritura de los chats individuales y de grupo crece con los mensajes largos y conserva la altura que ajustes a mano. Los botones de archivos adjuntos son más fáciles de tocar en el móvil. En los chats individuales, el menú de comandos con barra se abre encima del campo. (#3971)",
+    new_0_8_38_3: "Los complementos de confianza pueden ampliar los chats individuales y la vista de detalle del historial. Los administradores pueden instalar y activar el complemento de ejemplo Chat Trace para leer el razonamiento visible del modelo a medida que llega en un chat individual. Al desplazarte hacia arriba se conserva tu posición. Vuelve al final para seguir el texto nuevo. (#3972)",
     new_0_8_37_1: "Las instalaciones nuevas de Studio guardan los datos en ~/.ekko-studio. Al actualizar, Studio sigue usando el directorio ~/.hermes-web-ui si ya existe, sin mover los datos. Los directorios personalizados siguen teniendo prioridad. (#3962)",
     new_0_8_37_2: "La lista de cuentas de agentes muestra el período con el menor porcentaje de cuota disponible. En los detalles puedes consultar el porcentaje disponible y el consumido en cada período. (#3965)",
     new_0_8_37_3: "En la página de memoria del asistente personal, cada recuerdo indica que lo comparten todos los bots de la misma cuenta. (#3966)",
