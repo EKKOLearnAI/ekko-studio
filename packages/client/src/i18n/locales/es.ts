@@ -3607,6 +3607,8 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_39_1: "Cualquier usuario que haya iniciado sesión en Studio puede abrir Agentes para vincular una cuenta compartida o volver a iniciar sesión en ella. Esta opción está disponible para agentes integrados como Grok y Claude Code y para agentes de complementos que admitan el inicio de sesión. (#3974)",
+    new_0_8_39_2: "Si otra persona está iniciando sesión en el mismo agente, Studio te pide que lo intentes más tarde. Si una sesión web antigua necesita verificación, Studio te pide que vuelvas a iniciar sesión con tu cuenta actual. (#3974)",
     new_0_8_38_1: "La lista de agentes adapta los datos de cuenta, las cuotas y las acciones al ancho de la ventana. El período de la cuota y el porcentaje restante se leen también en pantallas estrechas. (#3970)",
     new_0_8_38_2: "El campo de escritura de los chats individuales y de grupo crece con los mensajes largos y conserva la altura que ajustes a mano. Los botones de archivos adjuntos son más fáciles de tocar en el móvil. En los chats individuales, el menú de comandos con barra se abre encima del campo. (#3971)",
     new_0_8_38_3: "Los complementos de confianza pueden ampliar los chats individuales y la vista de detalle del historial. Los administradores pueden instalar y activar el complemento de ejemplo Chat Trace para leer el razonamiento visible del modelo a medida que llega en un chat individual. Al desplazarte hacia arriba se conserva tu posición. Vuelve al final para seguir el texto nuevo. (#3972)",

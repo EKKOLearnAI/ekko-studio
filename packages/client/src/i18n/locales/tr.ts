@@ -175,6 +175,8 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_39_1: "Studio’da oturum açan kullanıcılar, Ajanlar sayfasından Grok ve Claude Code gibi yerleşik ajanlar ve oturum açmayı destekleyen eklenti ajanları için paylaşılan bir hesabı bağlayabilir veya bu hesapta yeniden oturum açabilir. (#3974)",
+    new_0_8_39_2: "Başka biri aynı ajanda oturum açıyorsa Studio daha sonra yeniden denemenizi ister. Eski bir web oturumunun doğrulanması gerekiyorsa Studio, mevcut hesabınızla yeniden oturum açmanızı ister. (#3974)",
     new_0_8_38_1: "Ajan listesinde hesap bilgileri, kotalar ve işlem düğmeleri pencere genişliğine göre yerleşir. Kota dönemi ve kalan yüzde dar ekranlarda da okunabilir. (#3970)",
     new_0_8_38_2: "Bire bir ve grup sohbetlerinde yazma alanı uzun iletilerle birlikte büyür ve elle ayarlanan yüksekliği korur. Telefonda ek düğmelerine dokunmak kolaylaştı. Bire bir sohbetlerde eğik çizgi komutlarının menüsü yazma alanının üzerinde açılır. (#3971)",
     new_0_8_38_3: "Güvenilen eklentiler bire bir sohbetleri ve geçmişin ayrıntı görünümünü genişletebilir. Yöneticiler isteğe bağlı Chat Trace örnek eklentisini kurup etkinleştirerek bire bir sohbette modelin görünür akıl yürütmesini anlık olarak okuyabilir. Yukarı kaydırdığınızda okuma konumunuz korunur. Yeni metni takip etmek için en alta dönün. (#3972)",

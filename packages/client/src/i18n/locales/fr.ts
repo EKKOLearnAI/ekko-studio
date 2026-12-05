@@ -3607,6 +3607,8 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_39_1: "Une fois connecté à Studio, vous pouvez ouvrir la page des agents pour associer un compte partagé ou vous y reconnecter. Cette option est disponible pour les agents intégrés comme Grok et Claude Code ainsi que pour les agents d’extension qui prennent en charge la connexion. (#3974)",
+    new_0_8_39_2: "Si quelqu’un se connecte déjà au même agent, Studio vous invite à réessayer plus tard. Si une ancienne session web doit être vérifiée, Studio vous invite à vous reconnecter avec votre compte actuel. (#3974)",
     new_0_8_38_1: "La liste des agents adapte les informations de compte, les quotas et les boutons à la largeur de la fenêtre. La période du quota et le pourcentage restant sont lisibles même sur un écran étroit. (#3970)",
     new_0_8_38_2: "Dans les discussions individuelles et de groupe, le champ de saisie grandit avec les longs messages et conserve la hauteur réglée à la main. Les boutons des pièces jointes sont plus faciles à toucher sur téléphone. En discussion individuelle, le menu des commandes commençant par une barre oblique s’ouvre au-dessus du champ. (#3971)",
     new_0_8_38_3: "Les extensions de confiance peuvent enrichir les discussions individuelles et la vue détaillée de l’historique. Les administrateurs peuvent installer et activer l’extension d’exemple Chat Trace pour lire le raisonnement visible transmis par le modèle au fil d’une réponse en discussion individuelle. Faites défiler vers le haut pour garder votre position de lecture, puis revenez en bas pour suivre la suite. (#3972)",
