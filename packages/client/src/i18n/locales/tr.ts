@@ -175,6 +175,9 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_38_1: "Ajan listesinde hesap bilgileri, kotalar ve işlem düğmeleri pencere genişliğine göre yerleşir. Kota dönemi ve kalan yüzde dar ekranlarda da okunabilir. (#3970)",
+    new_0_8_38_2: "Bire bir ve grup sohbetlerinde yazma alanı uzun iletilerle birlikte büyür ve elle ayarlanan yüksekliği korur. Telefonda ek düğmelerine dokunmak kolaylaştı. Bire bir sohbetlerde eğik çizgi komutlarının menüsü yazma alanının üzerinde açılır. (#3971)",
+    new_0_8_38_3: "Güvenilen eklentiler bire bir sohbetleri ve geçmişin ayrıntı görünümünü genişletebilir. Yöneticiler isteğe bağlı Chat Trace örnek eklentisini kurup etkinleştirerek bire bir sohbette modelin görünür akıl yürütmesini anlık olarak okuyabilir. Yukarı kaydırdığınızda okuma konumunuz korunur. Yeni metni takip etmek için en alta dönün. (#3972)",
     new_0_8_37_1: "Yeni Studio kurulumları verileri ~/.ekko-studio dizinine kaydeder. Güncellemede mevcut ~/.hermes-web-ui dizini veriler taşınmadan kullanılmaya devam eder. Elle belirlediğiniz veri dizini önceliklidir. (#3962)",
     new_0_8_37_2: "Ajan hesapları listesi, kalan kota yüzdesinin en düşük olduğu dönemi gösterir. Kota ayrıntılarında her dönem için kalan ve kullanılan yüzdeleri görebilirsiniz. (#3965)",
     new_0_8_37_3: "Kişisel asistanın bellek sayfasında her kaydın aynı hesaptaki tüm botlar tarafından paylaşıldığı artık belirtilir. (#3966)",

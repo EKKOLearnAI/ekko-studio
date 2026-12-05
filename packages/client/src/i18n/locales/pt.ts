@@ -3605,6 +3605,9 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_38_1: "A lista de agentes ajusta os dados da conta, as quotas e os botões à largura da janela. O período da quota e a percentagem restante continuam legíveis em ecrãs estreitos. (#3970)",
+    new_0_8_38_2: "O campo de escrita em conversas individuais e de grupo cresce com as mensagens longas e mantém a altura definida manualmente. É mais fácil tocar nos botões de anexos no telemóvel. Nas conversas individuais, o menu de comandos com barra abre acima do campo. (#3971)",
+    new_0_8_38_3: "Os plugins de confiança podem expandir as conversas individuais e a vista de detalhes do histórico. Os administradores podem instalar e ativar o plugin de exemplo Chat Trace para ler o raciocínio visível à medida que o modelo o envia numa conversa individual. Desloque o texto para cima para manter a posição de leitura e volte ao fim para acompanhar as novidades. (#3972)",
     new_0_8_37_1: "As novas instalações do Studio guardam os dados em ~/.ekko-studio. Ao atualizar, o Studio continua a usar o diretório ~/.hermes-web-ui existente sem mover os dados. Um diretório personalizado continua a ter prioridade. (#3962)",
     new_0_8_37_2: "A lista de contas de agentes mostra o período com a menor percentagem de quota disponível. Nos detalhes da quota pode consultar as percentagens disponível e utilizada de cada período. (#3965)",
     new_0_8_37_3: "Na página de memória do assistente pessoal, cada memória indica que é partilhada por todos os bots da mesma conta. (#3966)",

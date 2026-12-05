@@ -4022,6 +4022,9 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_38_1: "The Agents list adjusts account details, quota and actions to fit the window. Quota periods and remaining percentages stay readable on narrow screens. (#3970)",
+    new_0_8_38_2: "The composer in direct and group chats grows with long messages and remembers a manually set height. Attachment buttons are easier to tap on phones, and slash commands open above the composer in direct chats. (#3971)",
+    new_0_8_38_3: "Trusted plugins can now extend direct chats and history details. Admins can install and enable the optional Chat Trace example to read visible reasoning from the model as it arrives in a direct chat. Scroll up to keep your place or return to the bottom to follow new text. (#3972)",
     new_0_8_37_1: "New Studio installations store data in ~/.ekko-studio. Upgrades keep using an existing ~/.hermes-web-ui directory without moving any data. A custom data directory still takes precedence. (#3962)",
     new_0_8_37_2: "The Agent account list shows the time window with the lowest percentage of quota remaining. Open the quota details to see the remaining and used percentages for each window. (#3965)",
     new_0_8_37_3: "The personal assistant’s memory page now labels each memory as shared by all bots on the same account. (#3966)",
