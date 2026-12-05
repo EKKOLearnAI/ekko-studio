@@ -92,6 +92,18 @@ export function manifest(value: unknown): PluginManifest {
     if (typeof entry !== 'string' || !/^[\w./-]+\.(?:mjs|js)$/.test(entry) || entry.startsWith('/') || entry.split('/').some(part => part === '..')) throw new PluginError('Plugin entries must be relative, compiled JavaScript files')
   }
   if (!Array.isArray(m.permissions) || m.permissions.some(item => !(PLUGIN_PERMISSIONS as readonly string[]).includes(item))) throw new PluginError('Invalid plugin permissions')
+  if (m.pageScript !== undefined || m.permissions.includes('page.script')) {
+    const p = m.pageScript
+    if (p && typeof p === 'object' && 'mode' in p)
+      throw new PluginError('Remove pageScript.mode and export mountPage from the client module')
+    if (!p || p.protocol !== 1
+      || Object.keys(p).some(key => !['protocol', 'pages', 'targets'].includes(key))
+      || !m.client || !m.permissions.includes('page.script')) throw new PluginError('Invalid page script declaration')
+    for (const [list, allowed] of [[p.pages, ['chat', 'history']], [p.targets, ['activity', 'reasoning', 'tool']]] as const) {
+      if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length
+        || !list.every(value => (allowed as readonly string[]).includes(value))) throw new PluginError('Invalid page script scope')
+    }
+  }
   if (m.mcp !== undefined) {
     if (!m.mcp || typeof m.mcp !== 'object' || Array.isArray(m.mcp) || Object.keys(m.mcp).some(key => key !== 'name')
       || typeof m.mcp.name !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(m.mcp.name)

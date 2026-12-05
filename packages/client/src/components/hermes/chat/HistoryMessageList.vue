@@ -12,6 +12,8 @@ import MessageItem from "./MessageItem.vue";
 import { positionTaskPlansAtTurnEnd } from "@/utils/task-plan";
 import ToolRunCard from "./ToolRunCard.vue";
 import { useChatStore } from "@/stores/hermes/chat";
+import { useTemplateRef } from 'vue'
+import { usePageScriptRoot } from '@/plugins/page-host'
 import { useToolTraceVisibility } from "@/composables/useToolTraceVisibility";
 import type { Session } from "@/stores/hermes/chat";
 import { messageScrollPositionKey, rememberMessageScrollPosition } from "./message-scroll-position";
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<{
   scrollScope: "history",
 });
 
+usePageScriptRoot('history', useTemplateRef<HTMLElement>('pageRoot'))
 const chatStore = useChatStore();
 const { toolTraceVisible } = useToolTraceVisibility();
 const { t } = useI18n();
@@ -190,7 +193,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="history-message-list-shell">
+  <div ref="pageRoot" data-studio-page-root class="history-message-list-shell">
     <VirtualMessageList
       :key="listInstanceKey"
       ref="listRef"
