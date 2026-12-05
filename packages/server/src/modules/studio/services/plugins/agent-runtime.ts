@@ -9,6 +9,15 @@ import { identifier, json } from './schema'
 import { agentStatus, agentSettings, agentUpdate, agentUpgrade, agentModels, agentCheckpoint, agentResult, agentEvent, agentAccount, agentQuota, agentLoginSession } from './agent-contracts'
 import type { PluginRuntime } from './runtime'
 
+const LOGIN_SESSION_IDLE_MS = 10 * 60_000
+interface PluginLoginFlow {
+  userId: number
+  profile: string
+  sessionId?: string
+  waiting: boolean
+  expires: number
+}
+
 export function pluginAgentId(plugin: string, agent: string): `plugin:${string}/${string}` { return `plugin:${identifier(plugin)}/${identifier(agent)}` }
 export function isPluginAgentId(value: unknown): value is `plugin:${string}/${string}` {
   if (typeof value !== 'string' || !value.startsWith('plugin:')) return false
@@ -55,6 +64,7 @@ export class PluginAgentRuntime {
   private readonly installGuideUrl?: string
   private sessions = new Map<string, Entry>()
   private readonly telemetryCache = new AgentTelemetryCache<Awaited<ReturnType<PluginAgentRuntime['readTelemetry']>>>()
+  private loginFlow?: PluginLoginFlow
   private updating = false
   private activity = ++activitySequence
   isBusyForUpdate() { return this.updating || [...this.sessions.values()].some(entry => entry.busy) }
@@ -228,34 +238,58 @@ export class PluginAgentRuntime {
 
     return { id: this.id, account, quota }
   }
-  private loginResult(raw: unknown) {
+  private loginResult(raw: unknown, flow: PluginLoginFlow) {
     const session = agentLoginSession(raw)
+    flow.sessionId = session.id
+    flow.waiting = session.state === 'waiting'
     if (session.state === 'done') this.telemetryCache.invalidate()
     return session
   }
+  private requireLoginOwner(identity: PluginIdentity, sessionId: string) {
+    const flow = this.loginFlow
+    if (!flow || flow.sessionId !== sessionId || flow.userId !== identity.userId || flow.profile !== identity.profile || flow.expires <= Date.now()) {
+      throw new PluginError('Login session not found', 'AGENT_LOGIN_NOT_FOUND', 404)
+    }
+    flow.expires = Date.now() + LOGIN_SESSION_IDLE_MS
+    return flow
+  }
   async startLogin(identity: PluginIdentity) {
-    return this.manage(identity, undefined, async ctx => {
-      if (!this.definition.management.login) throw new PluginError('Agent interactive login is unsupported', 'AGENT_UNSUPPORTED', 400)
-      return this.loginResult(await this.definition.management.login.start(ctx))
-    })
+    const login = this.definition.management.login
+    if (!login) throw new PluginError('Agent interactive login is unsupported', 'AGENT_UNSUPPORTED', 400)
+    const active = this.loginFlow
+    if (active?.waiting && active.expires > Date.now() && (!active.sessionId || active.userId !== identity.userId || active.profile !== identity.profile)) {
+      throw new PluginError('Another sign-in is in progress. Try again when it finishes.', 'AGENT_LOGIN_BUSY', 409)
+    }
+    const flow: PluginLoginFlow = { userId: identity.userId, profile: identity.profile, waiting: true, expires: Date.now() + LOGIN_SESSION_IDLE_MS }
+    this.loginFlow = flow
+    try {
+      return await this.manage(identity, undefined, async ctx => this.loginResult(await login.start(ctx), flow))
+    } catch (error) {
+      if (this.loginFlow === flow) this.loginFlow = undefined
+      throw error
+    }
   }
   async pollLogin(identity: PluginIdentity, sessionId: string) {
+    const flow = this.requireLoginOwner(identity, sessionId)
     return this.manage(identity, undefined, async ctx => {
       if (!this.definition.management.login) throw new PluginError('Agent interactive login is unsupported', 'AGENT_UNSUPPORTED', 400)
-      return this.loginResult(await this.definition.management.login.poll(sessionId, ctx))
+      return this.loginResult(await this.definition.management.login.poll(sessionId, ctx), flow)
     })
   }
   async submitLoginInput(identity: PluginIdentity, sessionId: string, value: string) {
+    const flow = this.requireLoginOwner(identity, sessionId)
     return this.manage(identity, undefined, async ctx => {
       const submit = this.definition.management.login?.submitInput
       if (!submit) throw new PluginError('Agent login does not accept manual input', 'AGENT_UNSUPPORTED', 400)
-      return this.loginResult(await submit(sessionId, value, ctx))
+      return this.loginResult(await submit(sessionId, value, ctx), flow)
     })
   }
   async cancelLogin(identity: PluginIdentity, sessionId: string) {
+    const flow = this.requireLoginOwner(identity, sessionId)
     return this.manage(identity, undefined, async ctx => {
       const cancel = this.definition.management.login?.cancel
       if (cancel) await cancel(sessionId, ctx)
+      if (this.loginFlow === flow) this.loginFlow = undefined
       return { canceled: true }
     })
   }

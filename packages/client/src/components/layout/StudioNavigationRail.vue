@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { enterHistoryList } from '@/composables/useStarInvitation'
 import { useI18n } from 'vue-i18n'
 import { NTooltip } from 'naive-ui'
-import { isStoredSuperAdmin } from '@/api/client'
 import RouteLinkItem from '@/components/common/RouteLinkItem.vue'
 import PageSidebarFooter from './PageSidebarFooter.vue'
 import NavigationEntryIcon from './NavigationEntryIcon.vue'
@@ -18,7 +17,7 @@ const route = useRoute(), { t } = useI18n()
 const { snapshot } = usePluginCatalog()
 const navigation = useNavigationStore()
 onMounted(() => { void navigation.load() })
-const catalog = computed(() => navigationCatalog(snapshot.value.plugins, isStoredSuperAdmin()))
+const catalog = computed(() => navigationCatalog(snapshot.value.plugins))
 const entries = computed(() => selectedNavigationEntries(catalog.value, navigation.items))
 const title = (entry: NavigationEntry) => entry.label ? t(entry.label) : entry.title || entry.id
 const activeKey = computed(() => {

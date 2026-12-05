@@ -208,7 +208,6 @@ const router = createRouter({
       path: '/studio/agents',
       name: 'hermes.agentManager',
       component: () => import('@/views/hermes/ChatView.vue'),
-      meta: { requiresSuperAdmin: true },
     },
     {
       path: '/studio/agents/:agentId/:section(skills|mcp|settings|plugins|presets)',

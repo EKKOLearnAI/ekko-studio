@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NInput, NModal, NSpin, useMessage } from 'naive-ui'
 import { VueDraggable } from 'vue-draggable-plus'
-import { isStoredSuperAdmin } from '@/api/client'
 import { usePluginCatalog } from '@/composables/usePluginCatalog'
 import { useNavigationStore } from '@/stores/navigation'
 import { useReducedMotion } from '@/composables/useReducedMotion'
@@ -19,7 +18,7 @@ const navigation = useNavigationStore()
 const { snapshot, loading: catalogLoading, error: catalogError, refresh } = usePluginCatalog(computed(() => props.show))
 const search = ref(''), dragging = ref(false)
 const reducedMotion = useReducedMotion()
-const catalog = computed(() => navigationCatalog(snapshot.value.plugins, isStoredSuperAdmin()))
+const catalog = computed(() => navigationCatalog(snapshot.value.plugins))
 const title = (entry: NavigationEntry) => entry.label ? t(entry.label) : entry.title || entry.id
 const selected = computed(() => navigation.items.flatMap(id => {
   const entry = catalog.value.find(entry => entry.id === id)

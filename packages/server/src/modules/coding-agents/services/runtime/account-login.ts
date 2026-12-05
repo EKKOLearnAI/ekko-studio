@@ -17,6 +17,7 @@ const LOGIN_TIMEOUT_MS = 10 * 60_000
 const CLI_URL_WAIT_MS = 6_000
 
 interface ManagedLoginFlow {
+  userId: number
   session: CodingAgentLoginSession
   stop: () => void
   submitInput?: (value: string) => void
@@ -27,6 +28,7 @@ interface ManagedLoginFlow {
 const activeFlows = new Map<string, ManagedLoginFlow>()
 
 export interface LoginFlowOptions extends AccountDiscoveryOptions {
+  userId: number
   fetchImpl?: typeof fetch
   pollFloorMs?: number
 }
@@ -55,6 +57,7 @@ function finishFlow(flow: ManagedLoginFlow, patch: Partial<CodingAgentLoginSessi
 }
 
 function registerFlow(
+  userId: number,
   agentId: CodingAgentRuntime,
   mode: CodingAgentLoginSession['mode'],
   stop: () => void,
@@ -62,12 +65,17 @@ function registerFlow(
 ): ManagedLoginFlow {
   for (const [id, existing] of activeFlows) {
     if (existing.session.agentId === agentId && !existing.finished) {
+      if (existing.userId !== userId) {
+        stop()
+        throw Object.assign(new Error('Another Studio account is signing in to this agent. Try again when it finishes.'), { status: 409, code: 'AGENT_LOGIN_BUSY' })
+      }
       finishFlow(existing, { state: 'canceled' })
       activeFlows.delete(id)
     }
   }
   const id = randomBytes(9).toString('base64url')
   const flow: ManagedLoginFlow = {
+    userId,
     session: { id, agentId, mode, state: 'waiting' },
     stop,
     submitInput,
@@ -127,7 +135,7 @@ async function startCodexDeviceLogin(options: LoginFlowOptions): Promise<CodingA
     ? Number(uc.interval) * 1000
     : 5_000
   const pollIntervalMs = Math.max(options.pollFloorMs ?? 5_000, serverIntervalMs)
-  const flow = registerFlow('codex', 'device', () => controller.abort())
+  const flow = registerFlow(options.userId, 'codex', 'device', () => controller.abort())
   flow.session.url = `${CODEX_ISSUER}/codex/device`
   flow.session.code = userCode
 
@@ -265,6 +273,7 @@ async function startManagedCliLogin(
   }
 
   const flow = registerFlow(
+    options.userId,
     spec.agentId,
     spec.mode,
     cleanup,
@@ -380,7 +389,7 @@ async function startManagedCliLogin(
 
 export async function startCodingAgentLogin(
   agentId: CodingAgentRuntime,
-  options: LoginFlowOptions = {},
+  options: LoginFlowOptions,
 ): Promise<CodingAgentLoginSession> {
   switch (options.cursorCli === 'grok-build' && agentId === 'cursor' ? 'grok' : agentId) {
     case 'codex':
@@ -463,23 +472,23 @@ export async function startCodingAgentLogin(
   }
 }
 
-export function getCodingAgentLoginSession(sessionId: string): CodingAgentLoginSession | null {
+export function getCodingAgentLoginSession(sessionId: string, userId: number): CodingAgentLoginSession | null {
   const flow = activeFlows.get(sessionId)
-  return flow ? { ...flow.session } : null
+  return flow?.userId === userId ? { ...flow.session } : null
 }
 
-export function submitCodingAgentLoginInput(sessionId: string, value: string): CodingAgentLoginSession {
+export function submitCodingAgentLoginInput(sessionId: string, userId: number, value: string): CodingAgentLoginSession {
   const flow = activeFlows.get(sessionId)
-  if (!flow) throw Object.assign(new Error('Login session not found'), { status: 404 })
+  if (flow?.userId !== userId) throw Object.assign(new Error('Login session not found'), { status: 404 })
   if (flow.finished) return { ...flow.session }
   if (!flow.submitInput) throw Object.assign(new Error('This login flow does not accept manual input'), { status: 400 })
   flow.submitInput(value)
   return { ...flow.session }
 }
 
-export function cancelCodingAgentLogin(sessionId: string): { canceled: boolean } {
+export function cancelCodingAgentLogin(sessionId: string, userId: number): { canceled: boolean } {
   const flow = activeFlows.get(sessionId)
-  if (!flow) return { canceled: false }
+  if (flow?.userId !== userId) return { canceled: false }
   finishFlow(flow, { state: 'canceled' })
   activeFlows.delete(sessionId)
   return { canceled: true }

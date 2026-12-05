@@ -20,9 +20,9 @@ it('offers only active explicit main registrations and never opts them in by def
     plugin('pages-only'), plugin('settings-only', { settings: [{ viewId: 'home', icon: 'settings' }] }),
     plugin('disabled', { main: [{ viewId: 'home', icon: 'grid' }] }, 'disabled'),
     plugin('missing-target', { main: [{ viewId: 'missing', icon: 'grid' }] }),
-  ], false)
+  ])
   expect(catalog.filter(entry => entry.plugin).map(entry => entry.id)).toEqual(['plugin:registered/home'])
-  expect(catalog.some(entry => entry.id === 'agents')).toBe(false)
+  expect(catalog.some(entry => entry.id === 'agents')).toBe(true)
   expect(defaultNavigationSettings().items).toContain('studioPlugins')
   expect(catalog.find(entry => entry.id === 'studioPlugins')?.plugin).toBeUndefined()
   expect(selectedNavigationEntries(catalog, defaultNavigationSettings().items).some(entry => entry.id === 'studioPlugins')).toBe(true)

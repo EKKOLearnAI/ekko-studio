@@ -783,6 +783,8 @@ export default {
     loginModalTitle: "{name} 로그인",
     loginDeviceHint: "일회용 코드를 복사하여 브라우저 인증 페이지에 입력하세요.",
     loginBrowserHint: "브라우저에서 인증을 완료하면 로그인 상태가 자동으로 반영됩니다.",
+    loginAlreadyInProgress: '이 에이전트의 로그인이 진행 중입니다. 완료된 후 다시 시도하세요.',
+    loginLegacySession: '이전 버전의 Studio 세션입니다. 현재 계정으로 Studio에 다시 로그인한 다음 이 에이전트를 여세요.',
     loginSessionEnded: '로그인 세션이 종료되었습니다. 다시 시도해 주세요.',
     loginStarting: "로그인 세션 준비 중…",
     loginOpenPage: "인증 페이지 열기",

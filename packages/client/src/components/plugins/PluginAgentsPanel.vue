@@ -98,7 +98,7 @@ function pluginAccountSummary(agent: StudioAgent): AgentAccountSummary | undefin
   if (!agent.status.installed) return undefined
   const entry = telemetryMap.value[agent.id]
   if (!entry?.account?.supported) return undefined
-  const canSignIn = Boolean(entry.account.canLogin && isStoredSuperAdmin())
+  const canSignIn = Boolean(entry.account.canLogin && (entry.account.loginMode !== 'terminal' || agent.actions.login || isStoredSuperAdmin()))
   if (!entry.account.signedIn && !canSignIn) return undefined
   return {
     signedIn: entry.account.signedIn,
@@ -157,7 +157,7 @@ async function refreshAllTelemetry() {
 
 function openPluginLogin(agent: StudioAgent) {
   const entry = telemetryMap.value[agent.id]
-  if (entry?.account?.loginMode === 'terminal') {
+  if (entry?.account?.loginMode === 'terminal' && isStoredSuperAdmin()) {
     terminalPurpose.value = 'login'
     terminalLoginAgent.value = agent
     terminalLoginVisible.value = true

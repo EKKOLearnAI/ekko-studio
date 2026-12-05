@@ -1,13 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ navigation: { items: [] as string[], loaded: true, load: vi.fn() }, plugins: vi.fn(), admin: true }))
-vi.mock('../../packages/client/src/api/client', () => ({ isStoredSuperAdmin: () => mocks.admin }))
+const mocks = vi.hoisted(() => ({ navigation: { items: [] as string[], loaded: true, load: vi.fn() }, plugins: vi.fn() }))
 vi.mock('../../packages/client/src/api/studio/plugins', () => ({ pluginCatalog: mocks.plugins }))
 vi.mock('../../packages/client/src/stores/navigation', () => ({ useNavigationStore: () => mocks.navigation }))
 import { resolveNavigationStartup } from '../../packages/client/src/utils/navigation-startup'
 import { resolveLoginRedirect } from '../../packages/client/src/utils/login-redirect'
 
 beforeEach(() => {
-  vi.resetAllMocks(); mocks.admin = true; mocks.navigation.loaded = true; mocks.navigation.items = ['person', 'chat']
+  vi.resetAllMocks(); mocks.navigation.loaded = true; mocks.navigation.items = ['person', 'chat']
   mocks.navigation.load.mockResolvedValue(undefined)
   mocks.plugins.mockResolvedValue({ plugins: [] })
 })
@@ -29,10 +28,11 @@ it('opens a selected registered plugin first and skips disabled or unregistered 
   expect(await resolveNavigationStartup()).toEqual({ name: 'hermes.chat' })
 })
 
-it('skips inaccessible builtins and unavailable catalogs, and falls back when no entry is usable', async () => {
-  mocks.admin = false; mocks.navigation.items = ['agents', 'plugin:notes/home', 'chat']
+it('opens Agents when a preceding plugin is unavailable and falls back when no entry is usable', async () => {
+  mocks.navigation.items = ['plugin:notes/home', 'agents', 'chat']
   mocks.plugins.mockRejectedValue(new Error('offline'))
-  expect(await resolveNavigationStartup()).toEqual({ name: 'hermes.chat' })
+  expect(await resolveNavigationStartup()).toEqual({ name: 'hermes.agentManager' })
+  expect(mocks.plugins).toHaveBeenCalledOnce()
   mocks.navigation.items = []
   expect(await resolveNavigationStartup()).toEqual({ name: 'hermes.settings' })
   mocks.navigation.loaded = false; mocks.navigation.items = ['person']

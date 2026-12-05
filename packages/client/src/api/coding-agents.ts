@@ -1,3 +1,4 @@
+import { agentLoginRequest } from '@/api/agent-login'
 import { request } from './client'
 import { agentMetadata } from '../utils/agent-catalog'
 import type { ProviderApiMode } from './studio/provider-api-mode'
@@ -340,20 +341,20 @@ export function fetchCodingAgentsTelemetry(options: { refresh?: boolean; agent?:
 }
 
 export function startCodingAgentLogin(id: CodingAgentId) {
-  return request<CodingAgentLoginSession>(`/api/coding-agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
 }
 
 export function pollCodingAgentLogin(sessionId: string) {
-  return request<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`)
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`)
 }
 
 export function submitCodingAgentLoginInput(sessionId: string, value: string) {
-  return request<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}/input`, {
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}/input`, {
     method: 'POST',
     body: JSON.stringify({ value }),
   })
 }
 
 export function cancelCodingAgentLogin(sessionId: string) {
-  return request<{ canceled: boolean }>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+  return agentLoginRequest<{ canceled: boolean }>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
 }

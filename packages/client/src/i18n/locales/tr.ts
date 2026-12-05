@@ -1274,6 +1274,8 @@ export default {
     loginModalTitle: "{name} oturum aç",
     loginDeviceHint: "Tek kullanımlık kodu kopyalayıp yetkilendirme sayfasına girin.",
     loginBrowserHint: "Tarayıcıda yetkilendirmeyi tamamlayın; Studio otomatik algılar.",
+    loginAlreadyInProgress: 'Bu ajan için oturum açma işlemi sürüyor. İşlem bitince tekrar deneyin.',
+    loginLegacySession: 'Bu Studio oturumu eski bir sürümde açılmış. Mevcut hesabınızla Studio’ya tekrar giriş yapıp bu ajanı açın.',
     loginSessionEnded: 'Oturum açma süresi sona erdi. Tekrar deneyin.',
     loginStarting: "Oturum açma başlatılıyor…",
     loginOpenPage: "Yetkilendirme sayfasını aç",

@@ -42,15 +42,15 @@ export async function startLogin(ctx: Context) {
   try {
     const id = resolveValidRuntime(ctx.params.id)
     const options = await resolveCodingAgentAccountOptions(id, await codingAgentAccountEnvironment())
-    ctx.body = await startCodingAgentLogin(id, options)
+    ctx.body = await startCodingAgentLogin(id, { ...options, userId: ctx.state.user!.id })
   } catch (err: any) {
     ctx.status = err.status || 500
-    ctx.body = { error: err.message || 'Failed to start agent login' }
+    ctx.body = { error: err.message || 'Failed to start agent login', ...(err.code === 'AGENT_LOGIN_BUSY' && { code: err.code }) }
   }
 }
 
 export async function pollLogin(ctx: Context) {
-  const session = getCodingAgentLoginSession(String(ctx.params.sessionId || ''))
+  const session = getCodingAgentLoginSession(String(ctx.params.sessionId || ''), ctx.state.user!.id)
   if (!session) {
     ctx.status = 404
     ctx.body = { error: 'Login session not found' }
@@ -67,7 +67,7 @@ export async function submitLoginInput(ctx: Context) {
       ctx.body = { error: 'Input value is required' }
       return
     }
-    ctx.body = submitCodingAgentLoginInput(String(ctx.params.sessionId || ''), value)
+    ctx.body = submitCodingAgentLoginInput(String(ctx.params.sessionId || ''), ctx.state.user!.id, value)
   } catch (err: any) {
     ctx.status = err.status || 500
     ctx.body = { error: err.message || 'Failed to submit login input' }
@@ -75,5 +75,5 @@ export async function submitLoginInput(ctx: Context) {
 }
 
 export async function cancelLogin(ctx: Context) {
-  ctx.body = cancelCodingAgentLogin(String(ctx.params.sessionId || ''))
+  ctx.body = cancelCodingAgentLogin(String(ctx.params.sessionId || ''), ctx.state.user!.id)
 }

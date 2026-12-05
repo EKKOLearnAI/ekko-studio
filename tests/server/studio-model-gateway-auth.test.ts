@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({ role: 'user', active: true, access: true, internal: true, sessionId: undefined as string | undefined, handled: vi.fn(), touched: vi.fn() }))
@@ -24,7 +25,7 @@ vi.mock('../../packages/server/src/modules/studio/services/model-api/keys', () =
   touchModelApiKey: fixture.touched,
 }))
 
-import { authenticateUserToken, issueAppJwt, issueUserJwt, issueModelRunJwt, requireUserJwt, requireInteractiveSuperAdmin, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
+import { authenticateUserToken, issueAppJwt, issueUserJwt, issueModelRunJwt, requireUserJwt, requireAgentAccountLogin, resolveUserProfile } from '../../packages/server/src/modules/studio/middleware/auth'
 import { configureModelGatewayAdapters } from '../../packages/server/src/modules/studio/public/model-gateway-adapters'
 import { modelGatewayMiddleware } from '../../packages/server/src/modules/studio/middleware/model-gateway'
 import { LEGACY_PROVIDER_CREDENTIAL } from '../../packages/server/src/modules/studio/contracts/legacy-provider-credential'
@@ -44,8 +45,8 @@ beforeEach(() => {
   })
 })
 
-it('allows only an interactive super-admin login to manage agent accounts', async () => {
-  const user = { id: 1, username: 'fixture', role: 'super_admin' as const }
+it.each(['admin', 'super_admin'] as const)('lets a signed-in %s manage shared agent accounts', async role => {
+  const user = { id: 1, username: 'fixture', role }
   fixture.role = user.role
   const next = vi.fn()
   const path = '/api/coding-agents/copilot/login'
@@ -58,15 +59,47 @@ it('allows only an interactive super-admin login to manage agent accounts', asyn
     next.mockClear()
     expect(Boolean(await authenticateUserToken(token, true))).toBe(permitted)
     const request = ctx(path, token)
-    await requireUserJwt(request, () => requireInteractiveSuperAdmin(request, next))
+    await requireUserJwt(request, () => requireAgentAccountLogin(request, next))
     expect(next).toHaveBeenCalledTimes(permitted ? 1 : 0)
     if (!permitted) expect([401, 403]).toContain(request.status)
   }
   const runBound = ctx(path, '')
   runBound.state.user = user
-  await requireInteractiveSuperAdmin(runBound, next)
+  await requireAgentAccountLogin(runBound, next)
   expect(runBound.status).toBe(403)
   expect(next).not.toHaveBeenCalled()
+})
+
+it('accepts a legacy desktop session only with a current proof for that credential', async () => {
+  const user = { id: 1, username: 'fixture', role: 'admin' as const }
+  fixture.role = user.role
+  vi.stubEnv('HERMES_DESKTOP', 'true')
+  try {
+    const secret = 'fixture-jwt-secret'
+    vi.stubEnv('AUTH_JWT_SECRET', secret)
+    const [header, encoded] = (await issueUserJwt(user)).split('.')
+    const claims = JSON.parse(Buffer.from(encoded, 'base64url').toString())
+    delete claims.purpose
+    const unsigned = header + '.' + Buffer.from(JSON.stringify(claims)).toString('base64url')
+    const mac = (value: string) => createHmac('sha256', secret).update(value).digest('base64url')
+    const legacy = unsigned + '.' + mac(unsigned)
+    const now = Math.floor(Date.now() / 60_000)
+    const proof = (token: string, minute: number) => minute + '.' + mac(`studio-agent-login:${minute}:${token}`)
+    const run = await issueModelRunJwt(user)
+    for (const [token, attestation, allowed] of [
+      [legacy, proof(legacy, now), true], [legacy, '', false], [legacy, proof(run, now), false],
+      [legacy, proof(legacy, now - 2), false], [run, proof(run, now), false],
+    ] as const) {
+      const request = ctx('/api/coding-agents/grok/login', token)
+      request.req = { socket: { remoteAddress: '127.0.0.1' } }
+      request.headers['x-studio-agent-login'] = attestation
+      const next = vi.fn()
+      await requireUserJwt(request, () => requireAgentAccountLogin(request, next))
+      expect(next).toHaveBeenCalledTimes(allowed ? 1 : 0)
+    }
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 it('distinguishes an agent credential from the owning account when changing a session setting', async () => {

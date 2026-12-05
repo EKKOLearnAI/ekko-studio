@@ -783,6 +783,8 @@ export default {
     loginModalTitle: "Se connecter à {name}",
     loginDeviceHint: "Copiez le code à usage unique et saisissez-le sur la page d’autorisation.",
     loginBrowserHint: "Terminez l’autorisation dans votre navigateur ; Studio détecte automatiquement la fin.",
+    loginAlreadyInProgress: 'Une connexion est déjà en cours pour cet agent. Réessayez lorsqu’elle sera terminée.',
+    loginLegacySession: 'Cette session Studio provient d’une ancienne version. Reconnectez-vous à Studio avec votre compte actuel, puis ouvrez cet agent.',
     loginSessionEnded: 'La session de connexion est terminée. Veuillez réessayer.',
     loginStarting: "Démarrage de la connexion…",
     loginOpenPage: "Ouvrir la page de connexion",

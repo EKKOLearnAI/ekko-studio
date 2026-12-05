@@ -771,6 +771,8 @@ export default {
     loginModalTitle: "登录 {name}",
     loginDeviceHint: "复制一次性验证码并在浏览器授权页面中完成验证。",
     loginBrowserHint: "在浏览器中完成授权，返回后自动检测登录状态。",
+    loginAlreadyInProgress: '有人正在登录这个 Agent，等这次登录结束后再试。',
+    loginLegacySession: '当前是旧版 Studio 会话。请用当前账号重新登录 Studio 一次，再打开此 Agent。',
     loginSessionEnded: '登录会话已结束，请重试。',
     loginStarting: "正在准备登录会话…",
     loginOpenPage: "打开授权页",

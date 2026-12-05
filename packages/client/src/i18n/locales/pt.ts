@@ -783,6 +783,8 @@ export default {
     loginModalTitle: "Entrar no {name}",
     loginDeviceHint: "Copie o código único e insira-o na página de autorização.",
     loginBrowserHint: "Conclua a autorização no navegador; o Studio detecta automaticamente.",
+    loginAlreadyInProgress: 'Já há um login em andamento para este agente. Tente novamente quando terminar.',
+    loginLegacySession: 'Esta sessão do Studio é de uma versão anterior. Entre novamente no Studio com sua conta atual e abra este agente.',
     loginSessionEnded: 'A sessão de login terminou. Tente novamente.',
     loginStarting: "Iniciando sessão de login…",
     loginOpenPage: "Abrir página de login",

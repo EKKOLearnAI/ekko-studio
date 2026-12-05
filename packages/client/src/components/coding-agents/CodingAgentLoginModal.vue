@@ -71,6 +71,13 @@ function cancelSession(sessionId: string): Promise<{ canceled: boolean }> {
     : cancelCodingAgentLogin(sessionId)
 }
 
+function loginError(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code
+  if (code === 'AGENT_LOGIN_BUSY') return t('agentManager.loginAlreadyInProgress')
+  if (code === 'AGENT_LOGIN_LEGACY_SESSION') return t('agentManager.loginLegacySession')
+  return error instanceof Error ? error.message : String(error)
+}
+
 function stopPolling() {
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
@@ -102,7 +109,7 @@ async function beginLogin() {
   } catch (err: any) {
     if (!alive) return
     phase.value = 'failed'
-    errorMessage.value = err?.message || String(err)
+    errorMessage.value = loginError(err)
   }
 }
 
@@ -143,6 +150,11 @@ function schedulePoll(sessionId: string) {
     } catch (error) {
       if (!alive || phase.value !== 'waiting' || session.value?.id !== sessionId) return
       const status = (error as { status?: number })?.status
+      if (status === 403) {
+        phase.value = 'failed'
+        errorMessage.value = loginError(error)
+        return
+      }
       if (status === 404 || status === 410) {
         phase.value = 'failed'
         errorMessage.value = t('agentManager.loginSessionEnded')
