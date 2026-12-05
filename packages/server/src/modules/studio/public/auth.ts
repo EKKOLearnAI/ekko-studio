@@ -7,7 +7,7 @@ export {
   issueModelRunJwt,
   issueUserJwt,
   requireAdmin,
-  requireInteractiveSuperAdmin,
+  requireAgentAccountLogin,
   requireSuperAdmin,
   requireUserProfile,
   type AuthenticatedUser,

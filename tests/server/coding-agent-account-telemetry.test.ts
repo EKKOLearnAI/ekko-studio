@@ -618,18 +618,21 @@ describe('coding-agent interactive login flows', () => {
       return new Response('not found', { status: 404 })
     }) as typeof fetch
 
-    const started = await startCodingAgentLogin('codex', { home, env: {}, fetchImpl, pollFloorMs: 10 })
+    const started = await startCodingAgentLogin('codex', { userId: 1, home, env: {}, fetchImpl, pollFloorMs: 10 })
+    await expect(startCodingAgentLogin('codex', { userId: 2, home, env: {}, fetchImpl })).rejects.toMatchObject({ status: 409 })
+    expect(getCodingAgentLoginSession(started.id, 2)).toBeNull()
+    expect(cancelCodingAgentLogin(started.id, 2)).toEqual({ canceled: false })
     expect(started.mode).toBe('device')
     expect(started.code).toBe('CODE-9876')
     expect(started.url).toContain('/codex/device')
 
     for (let i = 0; i < 30; i++) {
-      const current = getCodingAgentLoginSession(started.id)
+      const current = getCodingAgentLoginSession(started.id, 1)
       if (current?.state === 'done') break
       await new Promise(resolve => setTimeout(resolve, 20))
     }
 
-    const final = getCodingAgentLoginSession(started.id)
+    const final = getCodingAgentLoginSession(started.id, 1)
     expect(final?.state).toBe('done')
     expect(final?.user).toBe('new-codex@example.com')
     expect(final?.plan).toBe('Pro')
@@ -662,12 +665,12 @@ setInterval(() => {}, 10_000)
       ? `@echo off\r\n"${process.execPath}" "${fixture}" %*\r\n`
       : `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`)
     await chmod(command, 0o700)
-    const started = await startCodingAgentLogin('copilot', { home, command, env: {} })
+    const started = await startCodingAgentLogin('copilot', { userId: 1, home, command, env: {} })
     try {
       expect(started).toMatchObject({ state: 'waiting', mode: 'device', code: 'GH12-3456', url: 'https://github.com/login/device' })
     } finally {
-      expect(cancelCodingAgentLogin(started.id)).toEqual({ canceled: true })
+      expect(cancelCodingAgentLogin(started.id, 1)).toEqual({ canceled: true })
     }
-    expect(getCodingAgentLoginSession(started.id)).toBeNull()
+    expect(getCodingAgentLoginSession(started.id, 1)).toBeNull()
   })
 })

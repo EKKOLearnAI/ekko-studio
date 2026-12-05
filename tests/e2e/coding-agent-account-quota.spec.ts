@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
+import { createHmac } from 'node:crypto'
 import { resolve } from 'node:path'
 
 async function expectReadableGeminiQuota(button: Locator) {
@@ -373,4 +374,53 @@ test('renders compact account row with quota modal and completes device login fl
   await page.screenshot({ path: testInfo.outputPath('agent-quota-modal-mobile.png') })
 
   expect(errors).toEqual([])
+})
+
+test('ordinary accounts can bind and replace a shared agent account from the manager', async ({ page }) => {
+  const token = (id: string) => `test.${Buffer.from(JSON.stringify({ sub: id, role: 'admin', type: 'access', ...(id === '1' && { purpose: 'interactive' }) })).toString('base64url')}.fixture`
+  await page.addInitScript(first => {
+    if (!localStorage.getItem('hermes_api_key')) localStorage.setItem('hermes_api_key', first)
+    if (localStorage.getItem('hermes_api_key') !== first) {
+      Object.assign(window, { hermesDesktop: { isDesktop: true, getToken: async () => 'test-desktop-secret' } })
+    }
+  }, token('1'))
+  let label = ''
+  const callers: string[] = []
+  const proofs: string[] = []
+  const restricted: string[] = []
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/agents/availability') return route.fulfill({ json: { agents: [{ id: 'grok', installed: true, available: true, source: 'user-cli' }] } })
+    if (path === '/api/studio/agents') return route.fulfill({ json: { agents: [] } })
+    if (path === '/api/coding-agents/telemetry') return route.fulfill({ json: { agents: { grok: {
+      account: { supported: true, signedIn: Boolean(label), label, canLogin: true, loginMode: 'device' },
+      quota: { supported: false, windows: [] },
+    } } } })
+    if (path === '/api/coding-agents/grok/login' && route.request().method() === 'POST') {
+      callers.push(route.request().headers().authorization)
+      proofs.push(route.request().headers()['x-studio-agent-login'] || '')
+      label = callers.length === 1 ? 'Shared One' : 'Shared Two'
+      return route.fulfill({ json: { id: 'fixture-grok', agentId: 'grok', mode: 'device', state: 'done', user: label } })
+    }
+    if (path === '/api/agents/status' || path === '/api/coding-agents/update-policies') restricted.push(path)
+    return route.fulfill({ json: {} })
+  })
+  const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugin-agents.ts').replace(/^\//, '')
+  await page.route('**/__shared_accounts__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await page.goto('/__shared_accounts__#/agents')
+  const card = page.getByTestId('agent-card-grok')
+  await card.getByTestId('agent-sign-in-btn').click()
+  await expect(card).toContainText('Shared One')
+  await page.evaluate(second => localStorage.setItem('hermes_api_key', second), token('2'))
+  await page.reload()
+  await expect(card).toContainText('Shared One')
+  await expect(card.getByTestId('agent-settings-grok')).toHaveCount(0)
+  await card.getByTestId('agent-more-grok').click()
+  await page.getByRole('menuitem', { name: '重新登录' }).click()
+  await expect(card).toContainText('Shared Two')
+  expect(callers).toEqual([`Bearer ${token('1')}`, `Bearer ${token('2')}`])
+  expect(proofs[0]).toBe('')
+  const [minute, proof] = proofs[1].split('.')
+  expect(proof).toBe(createHmac('sha256', 'test-desktop-secret').update(`studio-agent-login:${minute}:${token('2')}`).digest('base64url'))
+  expect(restricted).toEqual([])
 })

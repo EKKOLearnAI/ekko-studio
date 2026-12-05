@@ -25,7 +25,7 @@ import {
   type CodingAgentToolStatus,
   type CodingAgentUpdateResult,
 } from '@/api/coding-agents'
-import { fetchAgentStatusSnapshot, type AgentStatusSnapshot } from '@/api/agent-status'
+import { fetchAgentAvailabilitySnapshot, fetchAgentStatusSnapshot, type AgentAvailabilitySnapshot, type AgentStatusSnapshot } from '@/api/agent-status'
 import {
   decideLegacyWindowsDataMigration,
   fetchLegacyWindowsDataMigrationStatus,
@@ -111,6 +111,7 @@ const codingAgents: CodingAgentCard[] = [
   { id: 'zcode', name: 'ZCode', provider: 'Z.ai', logo: '/coding-agents/zcode-logo.png', command: 'zcode', packageName: '' },
 ]
 
+const canManageInstallation = isStoredSuperAdmin()
 const updatePolicies = ref<Record<string, AgentUpdatePolicyState>>({})
 let policyTimer: ReturnType<typeof setInterval> | undefined
 async function refreshPolicies() {
@@ -143,7 +144,11 @@ async function toggleAutoUpdate(id: CodingAgentId, enabled: boolean) {
     message.error(errorMessage(error))
   } finally { if (id === 'dsh') dshOperation.value = '' }
 }
-onMounted(() => { void refreshPolicies(); policyTimer = setInterval(() => void refreshPolicies(), 15000) })
+onMounted(() => {
+  if (!canManageInstallation) return
+  void refreshPolicies()
+  policyTimer = setInterval(() => void refreshPolicies(), 15000)
+})
 onUnmounted(() => { if(policyTimer) clearInterval(policyTimer) })
 const { t } = useI18n()
 const message = useMessage()
@@ -154,7 +159,7 @@ const route = useRoute()
 const router = useRouter()
 
 const tools = ref<CodingAgentToolStatus[]>([])
-const agentStatusSnapshot = ref<AgentStatusSnapshot | null>(null)
+const agentStatusSnapshot = ref<AgentAvailabilitySnapshot | AgentStatusSnapshot | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const runtimeManagerVisible = ref(false)
@@ -203,7 +208,7 @@ const updateInfo = ref<Record<CodingAgentId, CodingAgentUpdateResult | null>>({
 
 const hermesStatus = computed(() => agentStatusSnapshot.value?.agents.find(agent => agent.id === 'hermes'))
 const hermesDetected = computed(() => Boolean(hermesStatus.value?.installed))
-const hermesVersion = computed(() => formatHermesVersion(hermesStatus.value?.version))
+const hermesVersion = computed(() => formatHermesVersion(hermesStatus.value && 'version' in hermesStatus.value ? hermesStatus.value.version : ''))
 const hermesType = computed<'CLI' | 'Runtime' | ''>(() => {
   if (hermesStatus.value?.source === 'user-cli') return 'CLI'
   if (hermesStatus.value?.source === 'managed-runtime') return 'Runtime'
@@ -310,26 +315,27 @@ function handleMutationError(id: CodingAgentId, operation: AgentManagementOperat
   offerAiHelp(id, operation, detail)
 }
 
-function applyAgentStatusSnapshot(snapshot: AgentStatusSnapshot) {
+function applyAgentStatusSnapshot(snapshot: AgentStatusSnapshot | AgentAvailabilitySnapshot) {
   agentStatusSnapshot.value = snapshot
-  const statuses = new Map(snapshot.agents.map(status => [status.id, status]))
+  const statuses = new Map(snapshot.agents.map(status => [status.id, status] as const))
   tools.value = codingAgents.map((agent) => {
     const status = statuses.get(agent.id)
+    const details = status && 'version' in status ? status : undefined
     return {
       ...agent,
       installed: Boolean(status?.installed),
-      version: status?.version || '',
-      rawVersion: status?.version || '',
+      version: details?.version || '',
+      rawVersion: details?.version || '',
       source: status?.source === 'user-cli' ? 'user-cli' : 'not-installed',
-      path: status?.path || '',
-      error: status?.error || '',
-      compatibility: status?.compatibility,
+      path: details?.path || '',
+      error: details?.error || '',
+      compatibility: details?.compatibility,
     }
   })
 }
 
 async function syncAgentStatus() {
-  applyAgentStatusSnapshot(await fetchAgentStatusSnapshot())
+  applyAgentStatusSnapshot(canManageInstallation ? await fetchAgentStatusSnapshot() : await fetchAgentAvailabilitySnapshot())
 }
 
 async function loadCachedStatus() {
@@ -352,7 +358,7 @@ let externalInstallationRefreshPending = false
 async function checkExternalCliInstallation(event?: Event) {
   // Native CLIs are installed outside Studio. Returning from a guide or terminal
   // must probe the CLI again instead of reusing the startup inventory.
-  if (!managerMounted || document.visibilityState === 'hidden') return
+  if (!canManageInstallation || !managerMounted || document.visibilityState === 'hidden') return
   if (loading.value || installing.value.cursor || installing.value.antigravity || checkingExternalInstallation) {
     externalInstallationRefreshPending = true
     return
@@ -382,6 +388,10 @@ async function checkExternalCliInstallation(event?: Event) {
 }
 
 async function refreshAll() {
+  if (!canManageInstallation) {
+    await Promise.all([loadCachedStatus(), refreshTelemetry({ refresh: true })])
+    return
+  }
   loading.value = true
   loadError.value = ''
   const results = await Promise.allSettled([
@@ -548,7 +558,7 @@ function agentHasSettings(id: CodingAgentId): boolean {
 function agentMoreOptions(agent: CodingAgentCard): DropdownOption[] {
   const options: DropdownOption[] = []
   const meta = agentMetadata(agent.id)
-  const hasUpdates = Boolean(meta?.installation.updates)
+  const hasUpdates = Boolean(canManageInstallation && meta?.installation.updates)
   const hasAvailableUpdate = Boolean(hasUpdates && availableUpdateVersion(agent.id))
   const busy = Boolean(installing.value[agent.id] || deleting.value[agent.id] || checkingUpdate.value[agent.id] || (agent.id === 'dsh' && dshBusy.value))
 
@@ -750,7 +760,7 @@ function formatAsOfText(asOf?: string): string | undefined {
 function agentAccountSummary(id: CodingAgentId): AgentAccountSummary | undefined {
   const entry = telemetryMap.value[id]
   if (!entry?.account?.supported) return undefined
-  const canSignIn = Boolean(entry.account.canLogin && isStoredSuperAdmin())
+  const canSignIn = Boolean(entry.account.canLogin && (entry.account.loginMode !== 'terminal' || canManageInstallation))
   if (!entry.account.signedIn && !canSignIn) return undefined
   return {
     signedIn: entry.account.signedIn,
@@ -861,7 +871,7 @@ onMounted(() => {
   managerMounted = true
   window.addEventListener('focus', checkExternalCliInstallation)
   document.addEventListener('visibilitychange', checkExternalCliInstallation)
-  if (route.query.runtime === 'install') {
+  if (canManageInstallation && route.query.runtime === 'install') {
     runtimeManagerVisible.value = true
     const query = { ...route.query }
     delete query.runtime
@@ -869,7 +879,7 @@ onMounted(() => {
   }
   void loadCachedStatus()
   void refreshTelemetry()
-  void maybePromptLegacyWindowsDataMigration()
+  if (canManageInstallation) void maybePromptLegacyWindowsDataMigration()
 })
 
 onUnmounted(() => {
@@ -891,7 +901,7 @@ onUnmounted(() => {
           <NButton size="small" secondary :loading="loading" @click="refreshAll()">
             {{ t('agentManager.refresh') }}
           </NButton>
-          <NButton size="small" secondary @click="openGeneralAiHelpDrawer">
+          <NButton v-if="canManageInstallation" size="small" secondary @click="openGeneralAiHelpDrawer">
             {{ t('agentManager.aiHelpDialogPositive') }}
           </NButton>
         </div>
@@ -965,7 +975,7 @@ onUnmounted(() => {
                 <template #badges>
                   <NTag type="success" size="small" :bordered="false">{{ t('agentManager.builtIn') }}</NTag>
                 </template>
-                <template #actions>
+                <template v-if="canManageInstallation" #actions>
                   <NButton
                     secondary
                     size="small"
@@ -996,7 +1006,7 @@ onUnmounted(() => {
                   </NTag>
                 </template>
 
-                <template #actions>
+                <template v-if="canManageInstallation" #actions>
                   <NButton
                     secondary
                     size="small"
@@ -1041,7 +1051,7 @@ onUnmounted(() => {
                 @sign-in="openLoginModal(agent)"
                 @open-quota="openQuotaModal(agent)"
               >
-                <template v-if="agent.id === 'dsh'" #summary>
+                <template v-if="canManageInstallation && agent.id === 'dsh'" #summary>
                   <div class="dsh-version-summary" data-testid="dsh-version-summary">
                     <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
                     <span :title="t('dshVersions.verified', { version: toolStatus('dsh')?.compatibility?.verifiedVersion || '—' })">{{ t(dshVerified ? 'dshVersions.verifiedSummary' : 'dshVersions.unverified') }}</span>
@@ -1050,7 +1060,7 @@ onUnmounted(() => {
 
                 <template #actions>
                   <NButton
-                    v-if="(agentMetadata(agent.id)?.installation.updates) && availableUpdateVersion(agent.id)"
+                    v-if="canManageInstallation && (agentMetadata(agent.id)?.installation.updates) && availableUpdateVersion(agent.id)"
                     type="primary"
                     secondary
                     size="small"
@@ -1061,7 +1071,7 @@ onUnmounted(() => {
                     {{ t('agentManager.updateToVersion', { version: formatVersion(availableUpdateVersion(agent.id)) }) }}
                   </NButton>
                   <NButton
-                    v-else-if="agentHasSettings(agent.id)"
+                    v-else-if="canManageInstallation && agentHasSettings(agent.id)"
                     secondary
                     size="small"
                     :data-testid="`agent-settings-${agent.id}`"
@@ -1071,7 +1081,7 @@ onUnmounted(() => {
                   </NButton>
 
                   <NButton
-                    v-if="agent.id === 'dsh'"
+                    v-if="canManageInstallation && agent.id === 'dsh'"
                     secondary
                     size="small"
                     data-testid="dsh-version-manager-open"
@@ -1110,7 +1120,7 @@ onUnmounted(() => {
                 </template>
 
                 <DshManagementStatus
-                  v-if="agent.id === 'dsh'"
+                  v-if="canManageInstallation && agent.id === 'dsh'"
                   compact
                   :operation="dshOperation"
                   :error="dshError"
@@ -1178,7 +1188,7 @@ onUnmounted(() => {
                     {{ t('codingAgents.notInstalled') }}
                   </NTag>
                 </template>
-                <template #actions>
+                <template v-if="canManageInstallation" #actions>
                   <NButton
                     type="primary"
                     secondary
@@ -1205,14 +1215,14 @@ onUnmounted(() => {
                   </NTag>
                 </template>
 
-                <template v-if="agent.id === 'dsh'" #summary>
+                <template v-if="canManageInstallation && agent.id === 'dsh'" #summary>
                   <div class="dsh-version-summary" data-testid="dsh-version-summary">
                     <span :title="t('dshVersions.pinned', { version: toolStatus('dsh')?.compatibility?.pinnedVersion || t('dshVersions.notPinned') })">{{ dshPinLabel }}</span>
                     <span :title="t('dshVersions.verified', { version: toolStatus('dsh')?.compatibility?.verifiedVersion || '—' })">{{ t(dshVerified ? 'dshVersions.verifiedSummary' : 'dshVersions.unverified') }}</span>
                   </div>
                 </template>
 
-                <template #actions>
+                <template v-if="canManageInstallation" #actions>
                   <NButton
                     v-if="agentMetadata(agent.id)?.config.mcp || agentMetadata(agent.id)?.config.settings"
                     secondary
@@ -1233,7 +1243,7 @@ onUnmounted(() => {
                     {{ (agentMetadata(agent.id)?.installation.method === 'manual') ? t('codingAgents.cursorInstallGuide') : t('codingAgents.installNow') }}
                   </NButton>
                   <NButton
-                    v-if="agent.id === 'dsh'"
+                    v-if="canManageInstallation && agent.id === 'dsh'"
                     secondary
                     size="small"
                     data-testid="dsh-version-manager-open"
@@ -1244,7 +1254,7 @@ onUnmounted(() => {
                 </template>
 
                 <DshManagementStatus
-                  v-if="agent.id === 'dsh'"
+                  v-if="canManageInstallation && agent.id === 'dsh'"
                   compact
                   :operation="dshOperation"
                   :error="dshError"

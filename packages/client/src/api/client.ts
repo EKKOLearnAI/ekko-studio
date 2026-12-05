@@ -261,7 +261,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
         if (router.currentRoute.value.name !== 'login') {
           router.replace({ name: 'login' })
         }
-      } else {
+      } else if (responseErrorCode(text) !== 'AGENT_LOGIN_LEGACY_SESSION') {
         emitAuthNotice('forbidden')
       }
     }

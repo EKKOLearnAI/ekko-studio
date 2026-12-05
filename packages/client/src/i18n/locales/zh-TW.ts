@@ -771,6 +771,8 @@ export default {
     loginModalTitle: "登入 {name}",
     loginDeviceHint: "複製一次性驗證碼並在瀏覽器授權頁面中完成驗證。",
     loginBrowserHint: "在瀏覽器中完成授權，返回後自動偵測登入狀態。",
+    loginAlreadyInProgress: '有人正在登入這個 Agent，請等這次登入結束後再試。',
+    loginLegacySession: '目前使用舊版 Studio 工作階段。請用目前的帳號重新登入 Studio 一次，再開啟此 Agent。',
     loginSessionEnded: '登入工作階段已結束，請重試。',
     loginStarting: "正在準備登入工作階段…",
     loginOpenPage: "開啟授權頁",

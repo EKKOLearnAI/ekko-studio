@@ -63,6 +63,7 @@ declare module 'koa' {
     user?: AuthenticatedUser
     profile?: RequestProfile
     interactiveLogin?: boolean
+    legacyAccountLogin?: boolean
     agentRunCredential?: boolean
     serverTokenAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
@@ -517,6 +518,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   ctx.state.user = toAuthenticatedUser(user)
   // Legacy access JWTs cannot distinguish a browser login from a model run.
   ctx.state.interactiveLogin = isInteractiveLogin(payload)
+  ctx.state.legacyAccountLogin = payload.type === 'access' && payload.purpose === undefined
   ctx.state.agentRunCredential = payload.purpose === 'model_run'
   touchUserLogin(user.id)
   await next()
@@ -531,13 +533,24 @@ export async function requireSuperAdmin(ctx: Context, next: Next): Promise<void>
   await next()
 }
 
-export async function requireInteractiveSuperAdmin(ctx: Context, next: Next): Promise<void> {
-  if (!ctx.state.interactiveLogin) {
-    ctx.status = 403
-    ctx.body = { error: 'Sign in to Studio again with a super administrator account to manage agent logins.', code: 'AGENT_FORBIDDEN' }
-    return
+export async function requireAgentAccountLogin(ctx: Context, next: Next): Promise<void> {
+  if (ctx.state.user && !ctx.state.sessionShare && !ctx.state.agentRunCredential) {
+    if (ctx.state.interactiveLogin) return next()
+    // Older browser and model credentials have the same shape. The local
+    // desktop can attest to its current session without sending its secret.
+    if (ctx.state.legacyAccountLogin && process.env.HERMES_DESKTOP === 'true' && isLoopbackRequest(ctx)) {
+      const [minute, proof] = ctx.get('x-studio-agent-login').split('.')
+      const now = Math.floor(Date.now() / 60_000)
+      if ((minute === String(now) || minute === String(now - 1)) && proof) {
+        const secret = await getToken()
+        if (secret && safeEqual(proof, sign(`studio-agent-login:${minute}:${requestToken(ctx)}`, secret))) return next()
+      }
+    }
   }
-  await requireSuperAdmin(ctx, next)
+  ctx.status = 403
+  ctx.body = ctx.state.legacyAccountLogin
+    ? { error: 'Sign in to Studio once to update this older session, then open the agent again.', code: 'AGENT_LOGIN_LEGACY_SESSION' }
+    : { error: 'Sign in to Studio to manage shared agent accounts.', code: 'AGENT_FORBIDDEN' }
 }
 
 export async function requireAdmin(ctx: Context, next: Next): Promise<void> {

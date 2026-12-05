@@ -155,6 +155,10 @@ describe('studio plugin agent account, quota, and login contracts', () => {
     const started = await runtime.startLogin(identity)
     expect(started).toMatchObject({ id: 'plg-login-1', code: 'PLG-9999', state: 'waiting' })
 
+    const colleague = { ...identity, userId: identity.userId + 1 }
+    await expect(runtime.startLogin(colleague)).rejects.toMatchObject({ status: 409 })
+    await expect(runtime.pollLogin(colleague, started.id)).rejects.toMatchObject({ status: 404 })
+    await expect(runtime.cancelLogin(colleague, started.id)).rejects.toMatchObject({ status: 404 })
     await runtime.submitLoginInput(identity, 'plg-login-1', 'callback-123')
     expect(submitted).toBe('callback-123')
 
@@ -163,10 +167,12 @@ describe('studio plugin agent account, quota, and login contracts', () => {
 
     const after = await runtime.telemetry(identity, true)
     expect(after.account).toMatchObject({ signedIn: true, label: 'alice@acme.dev', plan: 'Team' })
+    expect((await runtime.telemetry(colleague)).account).toMatchObject({ signedIn: true, label: 'alice@acme.dev' })
     expect(after.quota.windows[0]).toMatchObject({ id: '5h', usedPercent: 55 })
 
     await runtime.cancelLogin(identity, 'plg-login-1')
     expect(canceled).toBe(true)
+    expect(await runtime.startLogin(colleague)).toMatchObject({ state: 'waiting' })
   })
 })
 

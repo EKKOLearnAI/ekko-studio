@@ -771,6 +771,8 @@ export default {
     loginModalTitle: "تسجيل الدخول إلى {name}",
     loginDeviceHint: "انسخ الرمز لمرة واحدة وأدخله في صفحة التفويض.",
     loginBrowserHint: "أكمل التفويض في المتصفح وسيكتشف Studio إتمام الدخول تلقائياً.",
+    loginAlreadyInProgress: 'يجري تسجيل الدخول إلى هذا الوكيل حاليًا. حاول مجددًا بعد اكتمال العملية.',
+    loginLegacySession: 'بدأت جلسة Studio هذه في إصدار سابق. سجّل الدخول مجددًا إلى Studio بحسابك الحالي، ثم افتح هذا الوكيل.',
     loginSessionEnded: 'انتهت جلسة تسجيل الدخول. حاول مجددًا.',
     loginStarting: "جارٍ بدء جلسة تسجيل الدخول…",
     loginOpenPage: "فتح صفحة تسجيل الدخول",

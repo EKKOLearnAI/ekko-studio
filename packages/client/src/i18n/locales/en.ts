@@ -771,6 +771,8 @@ export default {
     loginModalTitle: "Sign in to {name}",
     loginDeviceHint: "Copy the one-time code and enter it on the authorization page.",
     loginBrowserHint: "Complete authorization in your browser; Studio detects completion automatically.",
+    loginAlreadyInProgress: 'A sign-in is already in progress for this agent. Try again when it finishes.',
+    loginLegacySession: 'This Studio session is from an older version. Sign in to Studio again with your current account, then open this agent.',
     loginSessionEnded: 'This login session has ended. Start a new one to continue.',
     loginStarting: "Starting sign-in session…",
     loginOpenPage: "Open sign-in page",

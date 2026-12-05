@@ -1,3 +1,4 @@
+import { agentLoginRequest } from '@/api/agent-login'
 import { request } from '@/api/client'
 import type { CodingAgentLoginMode, CodingAgentQuotaStatus } from '@/api/coding-agents'
 
@@ -71,15 +72,15 @@ export const getStudioAgentTelemetry = (id: string, options: { refresh?: boolean
   return request<StudioAgentTelemetryEntry>(`/api/studio/agents/${encodeURIComponent(id)}/telemetry${query}`)
 }
 export const startStudioAgentLogin = (id: string) =>
-  request<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
+  agentLoginRequest<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
 export const pollStudioAgentLogin = (id: string, sessionId: string) =>
-  request<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}`)
+  agentLoginRequest<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}`)
 export const submitStudioAgentLoginInput = (id: string, sessionId: string, value: string) =>
-  request<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}/input`, {
+  agentLoginRequest<StudioAgentLoginSession>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}/input`, {
     method: 'POST',
     body: JSON.stringify({ value }),
   })
 export const cancelStudioAgentLogin = (id: string, sessionId: string) =>
-  request<{ canceled: boolean }>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}`, {
+  agentLoginRequest<{ canceled: boolean }>(`/api/studio/agents/${encodeURIComponent(id)}/login/${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
   })

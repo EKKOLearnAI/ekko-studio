@@ -783,6 +783,8 @@ export default {
     loginModalTitle: "Bei {name} anmelden",
     loginDeviceHint: "Kopieren Sie den Einmalcode und geben Sie ihn auf der Autorisierungsseite ein.",
     loginBrowserHint: "Schließen Sie die Anmeldung im Browser ab; Studio erkennt den Abschluss automatisch.",
+    loginAlreadyInProgress: 'Für diesen Agenten läuft bereits eine Anmeldung. Versuche es erneut, sobald sie abgeschlossen ist.',
+    loginLegacySession: 'Diese Studio-Sitzung stammt aus einer älteren Version. Melde dich mit deinem aktuellen Konto erneut bei Studio an und öffne dann diesen Agenten.',
     loginSessionEnded: 'Die Anmeldesitzung ist beendet. Bitte erneut versuchen.',
     loginStarting: "Anmeldesitzung wird gestartet…",
     loginOpenPage: "Anmeldeseite öffnen",

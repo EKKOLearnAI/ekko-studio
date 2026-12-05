@@ -12,7 +12,7 @@ import { getThemeOverrides } from '../../../packages/client/src/styles/theme'
 import zh from '../../../packages/client/src/i18n/locales/zh'
 import '../../../packages/client/src/styles/global.scss'
 
-localStorage.setItem('hermes_api_key', `test.${btoa(JSON.stringify({ sub: '1', role: 'super_admin' }))}.fixture`)
+if (!localStorage.getItem('hermes_api_key')) localStorage.setItem('hermes_api_key', `test.${btoa(JSON.stringify({ sub: '1', role: 'super_admin' }))}.fixture`)
 const theme = useTheme()
 await theme.setBrightness('light')
 ;(window as any).agentFixture = {
