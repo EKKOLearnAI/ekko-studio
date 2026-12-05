@@ -3607,6 +3607,8 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_39_1: "Após entrar no Studio, qualquer usuário pode abrir a página de agentes para vincular uma conta compartilhada ou entrar nela novamente. A opção está disponível para agentes integrados como Grok e Claude Code e para agentes de plugins que oferecem login. (#3974)",
+    new_0_8_39_2: "Se outra pessoa estiver entrando no mesmo agente, o Studio pede que você tente de novo mais tarde. Se uma sessão antiga da web precisar de verificação, o Studio pede que você entre novamente com sua conta atual. (#3974)",
     new_0_8_38_1: "A lista de agentes ajusta os dados da conta, as quotas e os botões à largura da janela. O período da quota e a percentagem restante continuam legíveis em ecrãs estreitos. (#3970)",
     new_0_8_38_2: "O campo de escrita em conversas individuais e de grupo cresce com as mensagens longas e mantém a altura definida manualmente. É mais fácil tocar nos botões de anexos no telemóvel. Nas conversas individuais, o menu de comandos com barra abre acima do campo. (#3971)",
     new_0_8_38_3: "Os plugins de confiança podem expandir as conversas individuais e a vista de detalhes do histórico. Os administradores podem instalar e ativar o plugin de exemplo Chat Trace para ler o raciocínio visível à medida que o modelo o envia numa conversa individual. Desloque o texto para cima para manter a posição de leitura e volte ao fim para acompanhar as novidades. (#3972)",

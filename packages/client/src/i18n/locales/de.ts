@@ -3607,6 +3607,8 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_39_1: "Angemeldete Studio-Nutzer können unter „Agenten“ ein gemeinsames Konto für integrierte Agenten wie Grok und Claude Code sowie für Plugin-Agenten mit Anmeldefunktion verknüpfen oder sich erneut anmelden. (#3974)",
+    new_0_8_39_2: "Wenn sich jemand gerade beim selben Agenten anmeldet, bittet Studio dich, es später erneut zu versuchen. Muss eine ältere Websitzung bestätigt werden, fordert Studio dich auf, dich mit deinem aktuellen Konto erneut anzumelden. (#3974)",
     new_0_8_38_1: "In der Agentenliste passen sich Kontodaten, Kontingente und Aktionen an die Fensterbreite an. Zeitraum und verbleibender Prozentsatz sind auch auf schmalen Bildschirmen gut lesbar. (#3970)",
     new_0_8_38_2: "Das Eingabefeld in Einzel- und Gruppenchats wächst bei längeren Nachrichten und behält eine manuell eingestellte Höhe bei. Auf dem Smartphone lassen sich die Schaltflächen für Anhänge leichter antippen. Slash-Befehle öffnen sich in Einzelchats oberhalb des Eingabefelds. (#3971)",
     new_0_8_38_3: "Vertrauenswürdige Plugins können Einzelchats und die Detailansicht des Verlaufs erweitern. Administratoren können das optionale Beispiel-Plugin Chat Trace installieren und aktivieren, um die sichtbaren Gedankenschritte des Modells während der Antwort im Einzelchat zu lesen. Beim Hochscrollen bleibt die Leseposition erhalten. Am unteren Rand folgt die Ansicht wieder dem neuen Text. (#3972)",

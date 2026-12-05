@@ -4024,6 +4024,8 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_39_1: "Signed-in Studio users can open Agents to connect or sign in again to a shared account for built-in agents such as Grok and Claude Code, as well as plugin agents that support sign-in. (#3974)",
+    new_0_8_39_2: "If someone else is signing in to the same agent, Studio asks you to try again later. If an older web session needs verification, Studio prompts you to sign in again with your current account. (#3974)",
     new_0_8_38_1: "The Agents list adjusts account details, quota and actions to fit the window. Quota periods and remaining percentages stay readable on narrow screens. (#3970)",
     new_0_8_38_2: "The composer in direct and group chats grows with long messages and remembers a manually set height. Attachment buttons are easier to tap on phones, and slash commands open above the composer in direct chats. (#3971)",
     new_0_8_38_3: "Trusted plugins can now extend direct chats and history details. Admins can install and enable the optional Chat Trace example to read visible reasoning from the model as it arrives in a direct chat. Scroll up to keep your place or return to the bottom to follow new text. (#3972)",
