@@ -10,8 +10,6 @@ export default {
     title: "Envie de donner une étoile à Ekko Studio ?",
     body: "Si Studio vous a été utile, une étoile sur GitHub aidera d’autres personnes à découvrir le projet.",
     open: "Donner une étoile sur GitHub",
-    later: "Me le rappeler plus tard",
-    never: "Ne plus me le demander",
   },
   navigation: navigationMessages['fr'],
   studioPluginSubmission: {"title": "Proposer un plugin", "hint": "Indiquez le dépôt et la description du plugin pour examen par un administrateur.", "repository": "URL du dépôt", "name": "Nom du plugin", "description": "Description du plugin", "submit": "Envoyer pour examen", "submitted": "Proposition reçue", "pending": "Les informations du plugin attendent un examen par un administrateur.", "invalid_repository": "Saisissez une URL HTTP(S) de dépôt sans identifiants, paramètres ni fragment.", "invalid_name": "Saisissez un nom de plugin de 160 caractères maximum.", "invalid_description": "Saisissez une description de 4000 caractères maximum.", "rateLimited": "Trop de propositions. Réessayez plus tard.", "failed": "Échec de l’envoi. Réessayez plus tard.", "invalidInput": "Les informations ont été refusées. Vérifiez le formulaire.", "uncertain": "Aucune confirmation reçue ; votre proposition a peut-être été transmise. Vérifiez avant de renvoyer pour éviter un doublon."},

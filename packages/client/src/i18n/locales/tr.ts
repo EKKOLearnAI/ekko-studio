@@ -36,8 +36,6 @@ export default {
     title: "Ekko Studio’ya yıldız vermek ister misiniz?",
     body: "Studio işinize yaradıysa GitHub’da bir yıldız vererek başkalarının da projeyi keşfetmesine yardımcı olabilirsiniz.",
     open: "GitHub’da yıldız ver",
-    later: "Daha sonra hatırlat",
-    never: "Bir daha sorma",
   },
   navigation: navigationMessages['tr'],
   studioPluginSubmission: {"title": "Eklenti gönder", "hint": "Yönetici incelemesi için eklentinin deposunu ve açıklamasını paylaşın.", "repository": "Depo URL’si", "name": "Eklenti adı", "description": "Eklenti açıklaması", "submit": "İncelemeye gönder", "submitted": "Gönderim alındı", "pending": "Eklenti bilgileri yönetici incelemesini bekliyor.", "invalid_repository": "Kimlik bilgisi, sorgu parametresi veya parça içermeyen bir HTTP(S) depo URL’si girin.", "invalid_name": "En fazla 160 karakterlik bir eklenti adı girin.", "invalid_description": "En fazla 4000 karakterlik bir açıklama girin.", "rateLimited": "Çok fazla gönderim yapıldı. Daha sonra tekrar deneyin.", "failed": "Gönderim başarısız. Daha sonra tekrar deneyin.", "invalidInput": "Bilgiler reddedildi. Formu kontrol edin.", "uncertain": "Onay alınamadı; gönderiminiz ulaşmış olabilir. Yinelenen gönderimleri önlemek için tekrar göndermeden önce kontrol edin."},

@@ -10,8 +10,6 @@ export default {
     title: "Ekko Studio에 스타를 주시겠어요?",
     body: "Studio가 도움이 되었다면 GitHub에서 스타를 눌러 주세요. 더 많은 사람이 프로젝트를 발견할 수 있어요.",
     open: "GitHub에서 스타 주기",
-    later: "나중에 알림",
-    never: "다시 묻지 않기",
   },
   navigation: navigationMessages['ko'],
   studioPluginSubmission: {"title": "플러그인 제출", "hint": "저장소와 설명을 입력하여 관리자 검토를 요청하세요.", "repository": "저장소 URL", "name": "플러그인 이름", "description": "플러그인 설명", "submit": "검토 요청", "submitted": "제출 완료", "pending": "플러그인 정보가 관리자 검토를 기다리고 있습니다.", "invalid_repository": "인증 정보, 쿼리 또는 프래그먼트가 없는 HTTP(S) 저장소 URL을 입력하세요.", "invalid_name": "플러그인 이름을 160자 이내로 입력하세요.", "invalid_description": "설명을 4000자 이내로 입력하세요.", "rateLimited": "제출이 너무 많습니다. 나중에 다시 시도하세요.", "failed": "제출하지 못했습니다. 나중에 다시 시도하세요.", "invalidInput": "정보가 거부되었습니다. 입력 내용을 확인하세요.", "uncertain": "확인 응답을 받지 못했지만 제출이 전달되었을 수 있습니다. 중복 제출을 피하려면 먼저 확인하세요."},

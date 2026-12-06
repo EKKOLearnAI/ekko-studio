@@ -10,8 +10,6 @@ export default {
     title: "願意給 Ekko Studio 一個 Star 嗎？",
     body: "如果 Studio 幫上了忙，歡迎在 GitHub 上給專案點個 Star，讓更多人發現它。",
     open: "前往 GitHub 給 Star",
-    later: "稍後提醒",
-    never: "不再提示",
   },
   navigation: navigationMessages['zh-TW'],
   studioPluginSubmission: {"title": "提交外掛", "hint": "填寫外掛儲存庫及介紹，交由管理員審核。", "repository": "儲存庫網址", "name": "外掛名稱", "description": "外掛描述", "submit": "提交審核", "submitted": "提交成功", "pending": "已收到外掛資訊，等待管理員審核。", "invalid_repository": "請輸入有效的 HTTP(S) 儲存庫網址，不含帳號密碼、查詢參數或片段。", "invalid_name": "請填寫外掛名稱，最多 160 個字元。", "invalid_description": "請填寫外掛描述，最多 4000 個字元。", "rateLimited": "提交過於頻繁，請稍後再試。", "failed": "提交失敗，請稍後重試。", "invalidInput": "資訊驗證未通過，請檢查填寫內容。", "uncertain": "未收到明確的提交結果，可能已送達。請稍後確認，避免重複提交。"},

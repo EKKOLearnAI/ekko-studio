@@ -10,8 +10,6 @@ export default {
     title: "Would you give Ekko Studio a star?",
     body: "If Studio has helped you, a star on GitHub helps others discover the project.",
     open: "Star on GitHub",
-    later: "Remind me later",
-    never: "Don’t ask again",
   },
   navigation: navigationMessages['en'],
   studioPluginSubmission: {"title": "Submit plugin", "hint": "Share your plugin repository and description for administrator review.", "repository": "Repository URL", "name": "Plugin name", "description": "Plugin description", "submit": "Submit for review", "submitted": "Submission received", "pending": "Your plugin information is awaiting administrator review.", "invalid_repository": "Enter an HTTP(S) repository URL without credentials, query parameters or a fragment.", "invalid_name": "Enter a plugin name, up to 160 characters.", "invalid_description": "Enter a description, up to 4000 characters.", "rateLimited": "Too many submissions. Please try again later.", "failed": "Submission failed. Please try again later.", "invalidInput": "The information was rejected. Please check the form.", "uncertain": "No confirmation was received; your submission may have arrived. Check before submitting again to avoid duplicates."},

@@ -10,8 +10,6 @@ export default {
     title: "愿意给 Ekko Studio 一个 Star 吗？",
     body: "如果 Studio 帮上了忙，欢迎在 GitHub 上给项目点个 Star，让更多人发现它。",
     open: "去 GitHub 给 Star",
-    later: "稍后提醒",
-    never: "不再提示",
   },
   navigation: navigationMessages['zh'],
   studioPluginSubmission: {"title": "提交插件", "hint": "填写插件仓库和介绍，提交给管理员审核。", "repository": "仓库地址", "name": "插件名称", "description": "插件描述", "submit": "提交审核", "submitted": "提交成功", "pending": "已收到插件信息，等待管理员审核。", "invalid_repository": "请输入有效的 HTTP(S) 仓库地址，不含账号密码、查询参数或锚点。", "invalid_name": "请填写插件名称，最多 160 个字符。", "invalid_description": "请填写插件描述，最多 4000 个字符。", "rateLimited": "提交过于频繁，请稍后再试。", "failed": "提交失败，请稍后重试。", "invalidInput": "信息校验未通过，请检查填写内容。", "uncertain": "未收到明确的提交结果，可能已送达。请稍后确认，避免重复提交。"},
