@@ -1,4 +1,3 @@
-import { trackStarSubmission } from '@/utils/star-interactions'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { chatSessionAgentAvatar, PERSON_AVATAR } from '@/utils/chat-agent-avatar'
 import { deleteSessionMessages, type MessageDeletionResult } from '@/api/studio/sessions'
@@ -4288,9 +4287,6 @@ function createChatState(scopedSessionId?: string) {
       }
 
       // Send run via Socket.IO and listen to streamed events — all closures capture `sid`
-      if (!trimmedContent.startsWith('/') && !['workflow', 'group_chat'].includes(sessionSource)) {
-        trackStarSubmission(sid, userMsg.id)
-      }
       const ctrl = startRunViaSocket(
         runPayload,
         // onEvent

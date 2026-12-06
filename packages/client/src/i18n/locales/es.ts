@@ -10,8 +10,6 @@ export default {
     title: "¿Le darías una estrella a Ekko Studio?",
     body: "Si Studio te ha ayudado, una estrella en GitHub ayudará a que más personas descubran el proyecto.",
     open: "Dar una estrella en GitHub",
-    later: "Recordármelo más tarde",
-    never: "No volver a preguntar",
   },
   navigation: navigationMessages['es'],
   studioPluginSubmission: {"title": "Enviar plugin", "hint": "Comparte el repositorio y la descripción para que los revise un administrador.", "repository": "URL del repositorio", "name": "Nombre del plugin", "description": "Descripción del plugin", "submit": "Enviar para revisión", "submitted": "Envío recibido", "pending": "La información del plugin está pendiente de revisión por un administrador.", "invalid_repository": "Introduce una URL HTTP(S) de repositorio sin credenciales, parámetros ni fragmento.", "invalid_name": "Introduce un nombre de hasta 160 caracteres.", "invalid_description": "Introduce una descripción de hasta 4000 caracteres.", "rateLimited": "Demasiados envíos. Inténtalo más tarde.", "failed": "No se pudo enviar. Inténtalo más tarde.", "invalidInput": "La información fue rechazada. Revisa el formulario.", "uncertain": "No se recibió confirmación; el envío podría haber llegado. Compruébalo antes de volver a enviarlo para evitar duplicados."},

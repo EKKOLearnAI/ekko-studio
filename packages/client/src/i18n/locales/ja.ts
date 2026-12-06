@@ -10,8 +10,6 @@ export default {
     title: "Ekko Studio にスターを付けませんか？",
     body: "Studio が役に立ったら、GitHub でスターを付けていただけると、より多くの方にプロジェクトを知ってもらえます。",
     open: "GitHub でスターを付ける",
-    later: "後で通知",
-    never: "今後は表示しない",
   },
   navigation: navigationMessages['ja'],
   studioPluginSubmission: {"title": "プラグインを提出", "hint": "リポジトリと説明を入力し、管理者の審査に提出します。", "repository": "リポジトリ URL", "name": "プラグイン名", "description": "プラグインの説明", "submit": "審査に提出", "submitted": "提出を受け付けました", "pending": "プラグイン情報は管理者の審査待ちです。", "invalid_repository": "認証情報、クエリ、フラグメントを含まない HTTP(S) リポジトリ URL を入力してください。", "invalid_name": "160 文字以内でプラグイン名を入力してください。", "invalid_description": "4000 文字以内で説明を入力してください。", "rateLimited": "提出回数が多すぎます。しばらくしてからお試しください。", "failed": "提出に失敗しました。しばらくしてからお試しください。", "invalidInput": "入力内容が受理されませんでした。フォームを確認してください。", "uncertain": "確認を受信できませんでしたが、提出は届いている可能性があります。重複を避けるため、再提出前に確認してください。"},

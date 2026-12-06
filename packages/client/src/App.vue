@@ -2,6 +2,7 @@
 import PluginWorkspaceSidebar from "@/components/layout/PluginWorkspaceSidebar.vue";
 import { usePluginCatalog, pluginPages } from "@/composables/usePluginCatalog";
 import PluginNotifications from '@/components/plugins/PluginNotifications.vue'
+import StarInvitation from '@/components/layout/StarInvitation.vue'
 import NavigationSettingsModal from '@/components/layout/NavigationSettingsModal.vue'
 import { useNavigationStore } from '@/stores/navigation'
 import { ensureRemoteBrowserRelay, stopRemoteBrowserRelay } from '@/composables/useRemoteBrowserRelay'
@@ -469,6 +470,9 @@ useKeyboard();
           />
           <ComputerUsePermissionPrompt
             v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && desktopBridge()?.computerUsePermissions?.claimReminder"
+          />
+          <StarInvitation
+            v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute"
           />
           <StudioAnnouncementPrompt
             v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && !isStandaloneChatPage"

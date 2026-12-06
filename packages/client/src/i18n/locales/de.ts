@@ -10,8 +10,6 @@ export default {
     title: "Möchtest du Ekko Studio einen Stern geben?",
     body: "Wenn Studio dir geholfen hat, kannst du dem Projekt auf GitHub einen Stern geben. So können es mehr Menschen entdecken.",
     open: "Auf GitHub einen Stern geben",
-    later: "Später erinnern",
-    never: "Nicht mehr fragen",
   },
   navigation: navigationMessages['de'],
   studioPluginSubmission: {"title": "Plugin einreichen", "hint": "Gib Repository und Beschreibung zur Prüfung durch einen Administrator an.", "repository": "Repository-URL", "name": "Plugin-Name", "description": "Plugin-Beschreibung", "submit": "Zur Prüfung einreichen", "submitted": "Einreichung erhalten", "pending": "Die Plugin-Informationen warten auf die Prüfung durch einen Administrator.", "invalid_repository": "Gib eine HTTP(S)-Repository-URL ohne Zugangsdaten, Abfrageparameter oder Fragment ein.", "invalid_name": "Gib einen Plugin-Namen mit maximal 160 Zeichen ein.", "invalid_description": "Gib eine Beschreibung mit maximal 4000 Zeichen ein.", "rateLimited": "Zu viele Einreichungen. Bitte später erneut versuchen.", "failed": "Einreichung fehlgeschlagen. Bitte später erneut versuchen.", "invalidInput": "Die Angaben wurden abgelehnt. Bitte prüfe das Formular.", "uncertain": "Keine Bestätigung erhalten; die Einreichung könnte angekommen sein. Prüfe dies vor einem erneuten Versuch, um Duplikate zu vermeiden."},

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { enterHistoryList } from '@/composables/useStarInvitation'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { NTooltip } from 'naive-ui'
 import RouteLinkItem from '@/components/common/RouteLinkItem.vue'
@@ -12,7 +11,6 @@ import { pluginPages, pluginNavigation, usePluginCatalog } from '@/composables/u
 import { navigationCatalog, selectedNavigationEntries, type NavigationEntry } from '@/utils/navigation-entries'
 import { useNavigationStore } from '@/stores/navigation'
 
-const router = useRouter()
 const route = useRoute(), { t } = useI18n()
 const { snapshot } = usePluginCatalog()
 const navigation = useNavigationStore()
@@ -48,7 +46,7 @@ function handleNavigate(entry: NavigationEntry) {
     <nav class="studio-navigation-rail__nav">
       <NTooltip v-for="entry in entries" :key="entry.id" placement="right" trigger="hover">
         <template #trigger>
-          <RouteLinkItem class="studio-navigation-rail__item" :class="{ 'studio-navigation-rail__plugin': entry.plugin }" :data-navigation-id="entry.id" :to="entry.to" :follow="entry.id === 'history' ? () => enterHistoryList(router) : undefined" :active="active(entry)" :aria-label="title(entry)" @click="handleNavigate(entry)">
+          <RouteLinkItem class="studio-navigation-rail__item" :class="{ 'studio-navigation-rail__plugin': entry.plugin }" :data-navigation-id="entry.id" :to="entry.to" :active="active(entry)" :aria-label="title(entry)" @click="handleNavigate(entry)">
             <NavigationEntryIcon :entry="entry" />
           </RouteLinkItem>
         </template>

@@ -3,8 +3,6 @@ import { fetchAgentAvailabilitySnapshot } from '@/api/agent-status'
 import PageSidebar from "@/components/layout/PageSidebar.vue"
 import SidebarResizeHandle from "@/components/layout/SidebarResizeHandle.vue"
 import { usePageSidebarState } from "@/composables/usePageSidebar"
-import StarInvitation from '@/components/layout/StarInvitation.vue'
-import { historyListVisit, isCurrentListVisit } from '@/composables/useStarInvitation'
 import { providePageScripts, supportsPageSession } from '@/plugins/page-host'
 import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -347,7 +345,6 @@ async function loadOlderHistoryMessages(sessionId: string): Promise<boolean> {
 }
 
 function openHistorySession(sessionId: string, profile?: string | null) {
-  historyListVisit.value = 0
   // Ordinary list navigation follows the active profile; only explicit links stay scoped.
   return router.push({
     name: 'hermes.historySession',
@@ -378,7 +375,6 @@ async function openDefaultHistorySession(replace = false) {
   const location = {
     name: 'hermes.historySession',
     params: { sessionId: firstSession.id },
-    state: !replace && isCurrentListVisit(router) ? { starListVisit: historyListVisit.value } : undefined,
     query: routeProfile.value && firstSession.profile ? { profile: firstSession.profile } : undefined,
   }
   if (replace) await router.replace(location)
@@ -891,8 +887,6 @@ function handleBatchDeleteConfirm() {
 </script>
 
 <template>
-  <StarInvitation v-if="historyListVisit" :key="historyListVisit"
-    :blocked="pageLoading || !showSessions || isBatchMode || showContextMenu || showBatchDeleteConfirm" />
   <PageLoading :show="pageLoading" initial-only class="history-panel">
     <PageSidebar>
     <aside class="session-list" :class="{ collapsed: !showSessions }">

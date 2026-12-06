@@ -1,4 +1,3 @@
-import { observeStarTerminal } from '@/utils/star-interactions'
 import { socketEndpoint } from '@/utils/deployment-url'
 import type { TaskPlanSnapshot } from '@/utils/task-plan'
 import { io, type Socket } from 'socket.io-client'
@@ -945,7 +944,6 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
     // Run lifecycle events
     on('run.started', globalRunStartedHandler)
     on('run.failed', globalRunFailedHandler)
-    for (const event of ['run.completed', 'run.failed', 'abort.completed']) on(event, data => { void observeStarTerminal(data) })
     on('run.completed', globalRunCompletedHandler)
     on('run.queued', globalRunQueuedHandler)
     on('run.queue_insertion.updated', globalQueueInsertionUpdatedHandler)
