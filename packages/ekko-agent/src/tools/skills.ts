@@ -136,12 +136,13 @@ export class SkillListTool implements AgentTool<SkillListInput> {
     },
   }
 
-  async execute(input: SkillListInput): Promise<AgentToolResult> {
+  async execute(input: SkillListInput, context: AgentToolContext = {}): Promise<AgentToolResult> {
     const query = String(input.query || '').trim().toLowerCase()
     const discovered = await discoverSkills(
       this.skillDirectory,
       this.externalSkillDirectories,
       this.disabledSkillNames,
+      context.skillDiscovery,
     )
     const matches = discovered
       .filter(skill => !query || `${skill.name}\n${skill.description}\n${skill.keywords.join('\n')}`.toLowerCase().includes(query))
@@ -214,6 +215,7 @@ export class SkillViewTool implements AgentTool<SkillViewInput> {
       this.skillDirectory,
       this.externalSkillDirectories,
       this.disabledSkillNames,
+      context.skillDiscovery,
     ))
       .find(candidate => candidate.name.toLowerCase() === requestedName.toLowerCase())
     if (!skill) {
@@ -582,9 +584,14 @@ async function discoverSkills(
   skillDirectory?: string,
   externalSkillDirectories: EkkoExternalSkillDirectory[] = [],
   disabledSkillNames: string[] = [],
+  settings?: AgentToolContext['skillDiscovery'],
 ): Promise<DiscoveredSkill[]> {
   const directory = String(skillDirectory || '').trim()
   if (!directory) return []
+  if (settings?.skillDirectory === directory) {
+    externalSkillDirectories = settings.externalSkillDirectories
+    disabledSkillNames = settings.disabledSkillNames
+  }
   const skills = new Map<string, DiscoveredSkill>()
   const visited = new Set<string>()
   const root = resolve(directory)
