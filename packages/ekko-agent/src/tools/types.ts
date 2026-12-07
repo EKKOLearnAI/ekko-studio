@@ -1,4 +1,5 @@
 import type { AgentToolDefinition, ModelCapabilities } from '../model/types'
+import type { EkkoSkillDiscoverySettings } from '../skills/external-directories'
 
 export type AgentToolApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
@@ -84,6 +85,8 @@ export interface AgentToolContext {
   modelProvider?: string
   modelName?: string
   skillMutationSource?: 'foreground' | 'background-review'
+  /** Profile settings captured for this run's skill reads. */
+  skillDiscovery?: EkkoSkillDiscoverySettings
   delegationDepth?: number
   delegateTask?: AgentTaskDelegate
 }

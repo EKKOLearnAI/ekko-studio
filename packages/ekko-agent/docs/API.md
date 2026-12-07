@@ -2941,6 +2941,7 @@ export interface AgentRuntimeOptions {
   skillDirectory?: string
   externalSkillDirectories?: EkkoExternalSkillDirectory[]
   disabledSkillNames?: string[]
+  resolveSkillDiscovery?: () => EkkoSkillDiscoverySettings
   skillReviewEveryToolCalls?: number
   systemPrompt?: string
   runtimeInstructions?: string[]
@@ -3121,6 +3122,12 @@ export interface EkkoExternalSkillDirectoryStatus extends EkkoExternalSkillDirec
   isDirectory: boolean
 }
 
+export interface EkkoSkillDiscoverySettings {
+  skillDirectory: string
+  externalSkillDirectories: EkkoExternalSkillDirectory[]
+  disabledSkillNames: string[]
+}
+
 export interface ResolveEkkoExternalSkillDirectoriesOptions {
   env?: NodeJS.ProcessEnv
   homeDirectory?: string
@@ -3208,6 +3215,7 @@ export interface SkillReviewUsageEvent {
 
 export interface SkillReviewScheduleInput {
   modelClient: ModelClient
+  skillDiscovery?: EkkoSkillDiscoverySettings
   model?: string
   messages: AgentMessage[]
   requestLogger?: EkkoRuntimeLogger
@@ -3665,7 +3673,7 @@ export class SkillListTool implements AgentTool<SkillListInput> {
   readonly concurrency = 'parallel' as const
   constructor(private readonly skillDirectory?: string, private readonly externalSkillDirectories: EkkoExternalSkillDirectory[] = [], private readonly disabledSkillNames: string[] = [])
   readonly definition = { name: 'skill_list', description: 'Fallback discovery for skills in this Ekko Agent instance\'s configured skill directory. Available skill names are already present in the system prompt; use skill_view directly when one clearly matches.', parameters: { type: 'object', properties: { query: { type: 'string', description: 'Optional case-insensitive search across skill names, descriptions, and maintained keywords.', }, }, additionalProperties: false, }, }
-  async execute(input: SkillListInput): Promise<AgentToolResult>
+  async execute(input: SkillListInput, context: AgentToolContext = {}): Promise<AgentToolResult>
 }
 
 export class SkillViewTool implements AgentTool<SkillViewInput> {
@@ -3826,6 +3834,7 @@ export interface AgentToolContext {
   modelProvider?: string
   modelName?: string
   skillMutationSource?: 'foreground' | 'background-review'
+  skillDiscovery?: EkkoSkillDiscoverySettings
   delegationDepth?: number
   delegateTask?: AgentTaskDelegate
 }

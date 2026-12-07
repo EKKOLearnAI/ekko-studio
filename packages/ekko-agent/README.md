@@ -273,6 +273,9 @@ Each Profile may additionally reference read-only Skill roots through
 `skills.profiles.<profile>.externalDirectories`; those directories stay in
 place and are never copied into Ekko storage. `disabled` in the same Profile
 entry contains Skill names hidden from prompt injection and automatic routing.
+Each chat turn reads the current Profile settings when it starts. Changes to
+external directories and disabled Skills take effect on the next turn, including
+in an existing conversation.
 Local Skills take precedence over same-name external Skills. For example:
 
 ```json

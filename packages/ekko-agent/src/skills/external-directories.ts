@@ -14,6 +14,13 @@ export interface EkkoExternalSkillDirectoryStatus extends EkkoExternalSkillDirec
   isDirectory: boolean
 }
 
+/** File-backed discovery settings shared by routing and tools for one turn. */
+export interface EkkoSkillDiscoverySettings {
+  skillDirectory: string
+  externalSkillDirectories: EkkoExternalSkillDirectory[]
+  disabledSkillNames: string[]
+}
+
 export interface ResolveEkkoExternalSkillDirectoriesOptions {
   env?: NodeJS.ProcessEnv
   homeDirectory?: string

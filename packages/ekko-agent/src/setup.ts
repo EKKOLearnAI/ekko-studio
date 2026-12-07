@@ -48,6 +48,7 @@ import type {
   EkkoConfigPatch,
   EkkoModelAuthorizationSettings,
   EkkoModelProviderSettings,
+  EkkoSkillsProfileConfig,
 } from './config'
 import { EkkoAgentManager } from './agent/manager'
 import { EkkoProfileAgent } from './agent/profile-agent'
@@ -432,19 +433,17 @@ export class EkkoAgentSetup {
     const toolsEnabled = runtimeOverrides.toolsEnabled ?? config.tools.enabled
     const skillsEnabled = runtimeOverrides.skillsEnabled ?? config.skills.enabled
     const skillDirectory = runtimeOverrides.skillDirectory ?? profileLayout.skillDirectory
-    const profileSkillConfig = config.skills.profiles[profileLayout.profile] ?? {
-      disabled: [],
-      externalDirectories: [],
-    }
     const usesProfileSkillDirectory = skillDirectory === profileLayout.skillDirectory
-    const externalSkillDirectories = runtimeOverrides.externalSkillDirectories
-      ?? (usesProfileSkillDirectory
-        ? resolveEkkoExternalSkillDirectories(profileSkillConfig.externalDirectories, {
-            localSkillDirectory: profileLayout.skillDirectory,
-          })
-        : [])
-    const disabledSkillNames = runtimeOverrides.disabledSkillNames
-      ?? (usesProfileSkillDirectory ? profileSkillConfig.disabled : [])
+    const resolveSkills = (settings?: EkkoSkillsProfileConfig) => ({
+      skillDirectory,
+      externalSkillDirectories: runtimeOverrides.externalSkillDirectories
+        ?? resolveEkkoExternalSkillDirectories(settings?.externalDirectories, { localSkillDirectory: skillDirectory }),
+      disabledSkillNames: runtimeOverrides.disabledSkillNames ?? settings?.disabled ?? [],
+    })
+    const initialSkills = resolveSkills(
+      usesProfileSkillDirectory ? config.skills.profiles[profileLayout.profile] : undefined,
+    )
+    const usesProfileSkillTools = usesProfileSkillDirectory && !runtimeOverrides.tools && skillsEnabled && toolsEnabled
     const toolAuthorizer = runtimeOverrides.toolAuthorizer ?? this.toolApprovals.authorize
     const selectedProvider = String(provider || config.model.defaultProvider || '').trim()
     const modelClient = runtimeOverrides.modelClient ?? (selectedProvider
@@ -458,8 +457,8 @@ export class EkkoAgentSetup {
             : this.createProfileToolRegistry(
                 profile,
                 skillDirectory,
-                externalSkillDirectories,
-                disabledSkillNames,
+                initialSkills.externalSkillDirectories,
+                initialSkills.disabledSkillNames,
               ),
         )
       : undefined)
@@ -490,9 +489,10 @@ export class EkkoAgentSetup {
         !this.diagnostics.get('skills', profileScope(profileLayout.profile))
       )),
       skills: runtimeOverrides.skills ?? this.skill.runtimeSkills(profile),
-      skillDirectory,
-      externalSkillDirectories,
-      disabledSkillNames,
+      ...initialSkills,
+      resolveSkillDiscovery: runtimeOverrides.resolveSkillDiscovery ?? (usesProfileSkillTools
+        ? () => resolveSkills(this.config.getSkillProfile(profileLayout.profile))
+        : undefined),
       skillReviewEveryToolCalls: runtimeOverrides.skillReviewEveryToolCalls
         ?? config.skills.reviewEveryToolCalls,
       runtimeInstructions: runtimeOverrides.runtimeInstructions ?? config.prompt.instructions,
