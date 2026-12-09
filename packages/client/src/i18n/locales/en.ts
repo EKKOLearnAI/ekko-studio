@@ -4022,6 +4022,10 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_40_1: "With Hermes 1.0, MCP settings now show server status and tool counts correctly. You can inspect tool parameters and reload a single server. (#3983)",
+    new_0_8_40_2: "On first startup, the managed Hermes runtime in the desktop app uses its bundled dependencies, saving an extra download. (#3983)",
+    new_0_8_40_3: "Changes to external skill directories and enabled skills in your profile take effect on the next message in an existing Ekko chat. If you move a skill, the chat finds its supporting files in the new directory. (#3981)",
+    new_0_8_40_4: "Studio shows the GitHub Star invitation only once, after 30 minutes. Reloading the page keeps the timer, and a background window waits until you return. (#3976)",
     new_0_8_39_1: "Signed-in Studio users can open Agents to connect or sign in again to a shared account for built-in agents such as Grok and Claude Code, as well as plugin agents that support sign-in. (#3974)",
     new_0_8_39_2: "If someone else is signing in to the same agent, Studio asks you to try again later. If an older web session needs verification, Studio prompts you to sign in again with your current account. (#3974)",
     new_0_8_38_1: "The Agents list adjusts account details, quota and actions to fit the window. Quota periods and remaining percentages stay readable on narrow screens. (#3970)",

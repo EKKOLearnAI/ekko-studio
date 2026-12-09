@@ -3605,6 +3605,10 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_40_1: "Avec Hermes 1.0, les paramètres MCP affichent correctement l’état des serveurs et le nombre d’outils. Vous pouvez consulter les paramètres des outils et recharger un seul serveur. (#3983)",
+    new_0_8_40_2: "Au premier démarrage, l’environnement Hermes géré par l’application de bureau utilise les dépendances fournies, ce qui évite un téléchargement supplémentaire. (#3983)",
+    new_0_8_40_3: "Si vous modifiez les répertoires externes de compétences ou activez ou désactivez des compétences dans votre profil, les conversations Ekko en cours en tiennent compte dès le message suivant. Si vous déplacez une compétence, la conversation retrouve ses fichiers associés dans le nouveau répertoire. (#3981)",
+    new_0_8_40_4: "Studio affiche une seule fois l’invitation à donner une étoile sur GitHub, après 30 minutes. Recharger la page conserve le temps écoulé. Si la fenêtre est en arrière-plan, l’invitation attend votre retour. (#3976)",
     new_0_8_39_1: "Une fois connecté à Studio, vous pouvez ouvrir la page des agents pour associer un compte partagé ou vous y reconnecter. Cette option est disponible pour les agents intégrés comme Grok et Claude Code ainsi que pour les agents d’extension qui prennent en charge la connexion. (#3974)",
     new_0_8_39_2: "Si quelqu’un se connecte déjà au même agent, Studio vous invite à réessayer plus tard. Si une ancienne session web doit être vérifiée, Studio vous invite à vous reconnecter avec votre compte actuel. (#3974)",
     new_0_8_38_1: "La liste des agents adapte les informations de compte, les quotas et les boutons à la largeur de la fenêtre. La période du quota et le pourcentage restant sont lisibles même sur un écran étroit. (#3970)",

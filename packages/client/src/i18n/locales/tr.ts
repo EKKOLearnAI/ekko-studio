@@ -173,6 +173,10 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_40_1: "Hermes 1.0 kullanırken MCP ayarları artık sunucu durumunu ve araç sayısını doğru gösterir. Araç parametrelerini inceleyebilir ve tek bir sunucuyu yeniden yükleyebilirsiniz. (#3983)",
+    new_0_8_40_2: "Masaüstü uygulamasının yönettiği Hermes çalışma ortamı ilk açılışta paketle gelen bağımlılıkları kullanarak ek indirmeyi önler. (#3983)",
+    new_0_8_40_3: "Profilinizde harici beceri dizinlerini değiştirdiğinizde veya becerileri açıp kapattığınızda mevcut Ekko sohbetleri yeni ayarları bir sonraki mesajdan itibaren kullanır. Bir beceriyi taşırsanız sohbet ilgili dosyaları yeni dizinde bulur. (#3981)",
+    new_0_8_40_4: "Studio, GitHub’da yıldız verme davetini açılıştan 30 dakika sonra yalnızca bir kez gösterir. Sayfayı yenilemek sayacı sıfırlamaz. Pencere arka plandaysa davet geri döndüğünüzde görünür. (#3976)",
     new_0_8_39_1: "Studio’da oturum açan kullanıcılar, Ajanlar sayfasından Grok ve Claude Code gibi yerleşik ajanlar ve oturum açmayı destekleyen eklenti ajanları için paylaşılan bir hesabı bağlayabilir veya bu hesapta yeniden oturum açabilir. (#3974)",
     new_0_8_39_2: "Başka biri aynı ajanda oturum açıyorsa Studio daha sonra yeniden denemenizi ister. Eski bir web oturumunun doğrulanması gerekiyorsa Studio, mevcut hesabınızla yeniden oturum açmanızı ister. (#3974)",
     new_0_8_38_1: "Ajan listesinde hesap bilgileri, kotalar ve işlem düğmeleri pencere genişliğine göre yerleşir. Kota dönemi ve kalan yüzde dar ekranlarda da okunabilir. (#3970)",
