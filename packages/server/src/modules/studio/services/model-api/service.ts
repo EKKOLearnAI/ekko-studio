@@ -4,6 +4,7 @@ import { getSessionAvailableModelGroups } from '../../public/session-agent-runti
 import { resolveProviderCatalogApiMode } from '../../contracts/providers'
 import { resolveProviderUpstream } from '../../public/provider-upstream'
 import { findModelApiKey } from './keys'
+import { readModelContextRecord } from '../../public/provider-context'
 
 interface ModelGroup {
   provider: string
@@ -63,13 +64,37 @@ export async function unifiedCatalog(profiles: string[]): Promise<Map<string, Ca
   return catalog
 }
 
+/**
+ * Context window stored for this provider+model, if the user set one.
+ *
+ * A client can only know the window its own catalog lists, and a brand-new
+ * model is absent from most of them. Advertising the stored value here gives
+ * OpenAI-compatible clients the number the Studio UI already shows. Omitted
+ * when nothing is stored: an invented value is worse than none, because it
+ * would override a client's own, more specific catalog entry.
+ */
+function storedContextLength(entry: CatalogEntry): number | undefined {
+  try {
+    const result = readModelContextRecord(entry.profile, entry.group.provider, entry.model)
+    const limit = result.available ? result.row?.context_limit : undefined
+    return typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function listApiModels(profiles: string[], allowedModels?: readonly string[]) {
   const catalog = await unifiedCatalog(profiles)
   const allowed = allowedModels === undefined ? undefined : new Set(await Promise.all(allowedModels.map(canonicalModelRoute)))
-  const data = [...catalog].filter(([id]) => !allowed || allowed.has(id)).map(([id, entry]) => ({
-    id, object: 'model', created: 0, owned_by: entry.group.provider,
-    api_mode: apiMode(entry.group, entry.model) || null,
-    responses_supported: callable(entry), type: 'model', display_name: entry.model, created_at: '1970-01-01T00:00:00Z',
-  }))
+  const data = [...catalog].filter(([id]) => !allowed || allowed.has(id)).map(([id, entry]) => {
+    const contextLength = storedContextLength(entry)
+    return {
+      id, object: 'model', created: 0, owned_by: entry.group.provider,
+      api_mode: apiMode(entry.group, entry.model) || null,
+      responses_supported: callable(entry), type: 'model', display_name: entry.model,
+      ...(contextLength === undefined ? {} : { context_length: contextLength }),
+      created_at: '1970-01-01T00:00:00Z',
+    }
+  })
   return { object: 'list', data, has_more: false, first_id: data[0]?.id || null, last_id: data.at(-1)?.id || null }
 }
