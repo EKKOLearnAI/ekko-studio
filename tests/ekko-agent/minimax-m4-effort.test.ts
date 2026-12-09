@@ -25,6 +25,19 @@ describe('MiniMax M4 reasoning effort', () => {
     expect(() => toOpenAIChatPayload(config, { ...request, reasoningEffort: 'none' })).toThrow(/MiniMax-M4/)
   })
 
+  it('replays the assistant reasoning alongside a mainland tool result', () => {
+    const payload = toOpenAIChatPayload({ ...config, baseUrl: 'https://api.minimax.cn/v1' }, {
+      messages: [
+        { role: 'user', content: 'Get the weather' },
+        { role: 'assistant', content: '', reasoning: { text: 'Look up the weather.' },
+          toolCalls: [{ id: 'call1', name: 'weather', arguments: {} }] },
+        { role: 'tool', toolCallId: 'call1', content: 'Clear' },
+      ],
+    })
+    expect(payload.messages[1]).toMatchObject({ reasoning_content: 'Look up the weather.', tool_calls: [{ id: 'call1' }] })
+    expect(payload.messages[2]).toMatchObject({ tool_call_id: 'call1', content: 'Clear' })
+  })
+
   it('leaves the thinking policy to third-party gateways', () => {
     const gateway = { ...config, baseUrl: 'https://gateway.example.com/v1' }
     expect(toOpenAIChatPayload(gateway, { ...request, reasoningEffort: 'low' })).not.toHaveProperty('reasoning_effort')
