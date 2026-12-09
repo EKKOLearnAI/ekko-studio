@@ -7,6 +7,6 @@ it('installs Hermes platform TLS trust before the bridge imports agent modules',
   const { stderr } = await promisify(execFile)(process.platform === 'win32' ? 'python' : 'python3', ['-B', resolve('tests/server/fixtures/hermes-bridge-tls-trust.py')], {
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, timeout: 20_000,
   })
-  expect(stderr).toContain('Ran 4 tests')
+  expect(stderr).toContain('Ran 5 tests')
   expect(stderr).toContain('OK')
 })

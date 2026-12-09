@@ -48,6 +48,24 @@ class TlsTrustOrderTests(unittest.TestCase):
         bridge_runtime._ensure_agent_imports()
         self.assertEqual(self.events.read_text().split(), ['install_truststore', 'auxiliary_client'])
 
+    def test_managed_bootstrap_uses_the_bundled_dependencies_only_during_import(self):
+        (self.root / 'hermes_bootstrap.py').write_text(
+            'import os\ninstall_flag = os.environ.get("HERMES_DISABLE_LAZY_INSTALLS")\n'
+        )
+        for source, previous, expected in [
+            ('managed-runtime', None, '1'), ('user-cli', None, None), ('managed-runtime', '0', '0'),
+        ]:
+            with self.subTest(source=source, previous=previous), patch.dict(sys.modules):
+                sys.modules.pop('hermes_bootstrap', None)
+                os.environ['HERMES_RUNTIME_SOURCE'] = source
+                if previous is None:
+                    os.environ.pop('HERMES_DISABLE_LAZY_INSTALLS', None)
+                else:
+                    os.environ['HERMES_DISABLE_LAZY_INSTALLS'] = previous
+                bridge_runtime._ensure_agent_imports()
+                self.assertEqual(sys.modules['hermes_bootstrap'].install_flag, expected)
+                self.assertEqual(os.environ.get('HERMES_DISABLE_LAZY_INSTALLS'), previous)
+
     def test_runtime_without_ssl_verify_still_loads(self):
         bridge_runtime._ensure_agent_imports()
         self.assertEqual(self.events.read_text().split(), ['auxiliary_client'])

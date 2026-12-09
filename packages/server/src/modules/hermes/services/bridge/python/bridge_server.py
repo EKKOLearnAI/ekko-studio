@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from bridge_mcp import import_hermes_mcp_module
+from bridge_mcp import get_mcp_runtime
 from bridge_pool import AgentPool
 from bridge_runtime import (
     _agent_root,
@@ -380,32 +380,22 @@ class BridgeServer:
 
     def _shutdown_all_mcp_servers(self) -> int:
         try:
-            client = import_hermes_mcp_module("client")
-            _servers, _lock = client._servers, client._lock
-            _run_on_mcp_loop = import_hermes_mcp_module("loop")._run_on_mcp_loop
+            runtime = get_mcp_runtime()
         except (ImportError, AttributeError):
             return 0
-        with _lock:
-            names = list(_servers.keys())
-        return self._shutdown_mcp_servers(names, _servers, _lock, _run_on_mcp_loop)
+        return runtime.shutdown()
 
     def _handle_mcp_action(self, action: str, req: dict[str, Any], profile: str | None = None) -> dict[str, Any]:
-        """Handle MCP management actions in worker process."""
+        """Handle MCP management actions in the profile's worker process."""
+        profile = profile or _worker_profile() or "default"
         try:
-            client = import_hermes_mcp_module("client")
-            _servers, _lock = client._servers, client._lock
-            _run_on_mcp_loop = import_hermes_mcp_module("loop")._run_on_mcp_loop
-            discovery = import_hermes_mcp_module("discovery")
-            discover_mcp_tools = discovery.discover_mcp_tools
-            register_mcp_servers = discovery.register_mcp_servers
+            runtime = get_mcp_runtime()
         except (ImportError, AttributeError):
             # Older/minimal Hermes runtimes may not ship the live MCP module.
             # Keep config listing usable so Studio clients can render the MCP
             # page instead of failing during initial load.
-            if profile is None:
-                profile = _worker_profile() or "default"
             if action == "mcp_list":
-                result = self._mcp_list(profile, {}, threading.RLock())
+                result = self._mcp_list(profile)
                 for server in result["servers"]:
                     server["error"] = "Hermes Runtime MCP module is unavailable; update Hermes Runtime"
                 result["runtime_available"] = False
@@ -414,9 +404,6 @@ class BridgeServer:
                 "error": "Hermes Runtime MCP module is unavailable; update Hermes Runtime",
                 "ok": False,
             }
-
-        if profile is None:
-            profile = _worker_profile() or "default"
 
         if action == "mcp_plugins_changed":
             names, removed = req.get("servers", []), req.get("removed", [])
@@ -427,55 +414,59 @@ class BridgeServer:
                 self._removed_plugin_mcps.update(removed)
                 self._removed_plugin_mcps.difference_update(set(names) - set(removed))
                 self._removed_plugin_mcps.discard("ekko-studio-plugins")
-                refreshed = self.pool.schedule_mcp_refresh(lambda: self._refresh_plugin_mcps(
-                    profile, _servers, _lock, _run_on_mcp_loop, register_mcp_servers,
-                ))
+                refreshed = self.pool.schedule_mcp_refresh(lambda: self._refresh_plugin_mcps(profile, runtime))
             return {"ok": True, "deferred": not refreshed}
 
         dispatch = {
-            "mcp_list":            lambda: self._mcp_list(profile, _servers, _lock),
-            "mcp_server_add":      lambda: self._mcp_server_add(req, profile, discover_mcp_tools),
-            "mcp_server_update":   lambda: self._mcp_server_update(req, profile, _servers, _lock, _run_on_mcp_loop, discover_mcp_tools),
-            "mcp_server_remove":   lambda: self._mcp_server_remove(req, profile, _servers, _lock, _run_on_mcp_loop),
-            "mcp_server_test":     lambda: self._mcp_server_test(req, _servers, _lock),
-            "mcp_tools_list":      lambda: self._mcp_tools_list(req, profile, _servers, _lock),
-            "mcp_reload":          lambda: self._mcp_reload(req, profile, _servers, _lock, _run_on_mcp_loop, discover_mcp_tools, register_mcp_servers),
+            "mcp_list":            lambda: self._mcp_list(profile, runtime),
+            "mcp_server_add":      lambda: self._mcp_server_add(req, profile, runtime),
+            "mcp_server_update":   lambda: self._mcp_server_update(req, profile, runtime),
+            "mcp_server_remove":   lambda: self._mcp_server_remove(req, profile, runtime),
+            "mcp_server_test":     lambda: self._mcp_server_test(req, runtime),
+            "mcp_tools_list":      lambda: self._mcp_tools_list(req, profile, runtime),
+            "mcp_reload":          lambda: self._mcp_reload(req, profile, runtime),
         }
         handler = dispatch.get(action)
         if handler:
             return handler()
         return {"error": f"unknown MCP action: {action}", "ok": False}
 
-    def _refresh_plugin_mcps(self, profile, servers, lock, run_on_mcp_loop, register_mcp_servers) -> None:
+    def _refresh_plugin_mcps(self, profile, runtime) -> None:
         """Reuse per-server removal, and refresh only Studio-owned plugin transports."""
         cfg = self._read_mcp_config(profile).get("mcp_servers", {}) or {}
         register = {}
         def tool_names(task):
             return set(getattr(task, "_registered_tool_names", None) or []) | set(_tool_names_from_definitions(getattr(task, "_tools", [])))
+        tasks = runtime.tasks()
+        # A removed plugin may have cached callable tools without a process.
+        unloaded = {name: {} for name in self._pending_plugin_mcps if name not in tasks}
+        cached = runtime.statuses(unloaded) if unloaded else {}
+        reconcile_lazy = False
         for name in sorted(self._pending_plugin_mcps):
             config = cfg.get(name)
-            with lock:
-                task_config = getattr(servers.get(name), "_config", None)
+            task = tasks.get(name)
+            task_config = getattr(task, "_config", None)
             ownership = config if config is not None else task_config
             if ownership is not None:
                 env = ownership.get("env", {}) if isinstance(ownership, dict) else {}
                 if env.get("HERMES_WEB_UI_MANAGED_MCP") != "1" or env.get("HERMES_MCP_TOOLSET") != "plugins":
                     continue
-            with lock:
-                self.pool._retired_mcp_tools.update(tool_names(servers.get(name)))
+            self.pool._retired_mcp_tools.update(tool_names(task))
             if name in self._removed_plugin_mcps or config is None:
-                self._mcp_server_remove({"name": name}, profile, servers, lock, run_on_mcp_loop)
-            else:
-                self._shutdown_mcp_server(name, servers, lock, run_on_mcp_loop)
-                if str(config.get("enabled", True)).lower() not in {"false", "0", "no", "off"}:
-                    register[name] = config
+                self._remove_mcp_config(name, profile)
+            elif str(config.get("enabled", True)).lower() not in {"false", "0", "no", "off"}:
+                register[name] = config
+            if cached.get(name, {}).get("status") == "lazy" and name not in register:
+                reconcile_lazy = True
+            runtime.shutdown([name])
+        if reconcile_lazy:
+            runtime.reconcile()
         if register:
             # Finish discovery before a new AIAgent takes its tool snapshot.
             with _profile_env(profile):
-                register_mcp_servers(register)
-        with lock:
-            for task in servers.values():
-                self.pool._retired_mcp_tools.difference_update(tool_names(task))
+                runtime.register(register)
+        for task in runtime.tasks().values():
+            self.pool._retired_mcp_tools.difference_update(tool_names(task))
         self._pending_plugin_mcps.clear()
         self._removed_plugin_mcps.clear()
 
@@ -513,7 +504,7 @@ class BridgeServer:
             "raw_config": cfg if isinstance(cfg, dict) else {},
         }
 
-    def _mcp_list(self, profile: str, _servers, _lock) -> dict[str, Any]:
+    def _mcp_list(self, profile: str, runtime=None) -> dict[str, Any]:
         servers = []
         total_tools = 0
 
@@ -521,9 +512,9 @@ class BridgeServer:
         mcp_configs = config.get("mcp_servers", {}) or {} if config else {}
         profile_server_names = set(mcp_configs.keys())
 
-        with _lock:
-            server_snapshot = list(_servers.items())
-        for name, task in server_snapshot:
+        tasks = runtime.tasks() if runtime else {}
+        statuses = runtime.statuses(mcp_configs) if runtime else {}
+        for name, task in tasks.items():
             if name not in profile_server_names:
                 continue
             raw_tool_names = []
@@ -534,12 +525,12 @@ class BridgeServer:
             except Exception:
                 pass
             registered = list(getattr(task, "_registered_tool_names", None) or [])
-            if not registered:
+            if not registered and name not in statuses:
                 registered = list(raw_tool_names)
             t = getattr(task, "_task", None)
-            connected = bool(t and not t.done())
-            err = getattr(task, "_error", None)
-            cfg = getattr(task, "_config", {})
+            status = statuses.get(name, {})
+            connected = status.get("connected", bool(t and not t.done()))
+            err = status.get("error") or getattr(task, "_error", None)
             # Build filtered tool_details (name + description) for card display
             srv_cfg = mcp_configs.get(name, {}) if isinstance(mcp_configs.get(name), dict) else {}
             tools_filter = srv_cfg.get("tools") if isinstance(srv_cfg.get("tools"), dict) else {}
@@ -562,7 +553,7 @@ class BridgeServer:
             except Exception:
                 pass
             entry = self._build_server_entry(
-                name, cfg, connected=connected,
+                name, srv_cfg, connected=connected,
                 tools_count=len(raw_tool_names), registered_count=len(registered),
                 raw_names=raw_tool_names, registered_names=registered,
                 tool_details=tool_details,
@@ -576,11 +567,17 @@ class BridgeServer:
             existing = {s["name"] for s in servers}
             for name, cfg in mcp_configs.items():
                 if name not in existing and isinstance(cfg, dict):
-                    servers.append(self._build_server_entry(name, cfg))
+                    status = statuses.get(name, {})
+                    registered_count = status.get("tools", 0)
+                    servers.append(self._build_server_entry(
+                        name, cfg, connected=status.get("connected", False),
+                        registered_count=registered_count, error=status.get("error"),
+                    ))
+                    total_tools += registered_count
 
         return {"servers": servers, "total_tools": total_tools, "ok": True}
 
-    def _mcp_server_add(self, req: dict, profile: str, discover_mcp_tools) -> dict[str, Any]:
+    def _mcp_server_add(self, req: dict, profile: str, runtime) -> dict[str, Any]:
         name = str(req.get("name") or "").strip()
         config = req.get("config", {})
         if not name or not isinstance(config, dict):
@@ -599,35 +596,11 @@ class BridgeServer:
         mcp_servers[name] = config
 
         self._save_mcp_config(cfg, profile)
-        self._run_mcp_discovery_bg(discover_mcp_tools, profile)
+        self._run_mcp_discovery_bg(runtime.discover, profile)
 
         return {"ok": True, "name": name}
 
-    @staticmethod
-    def _shutdown_mcp_server(name: str, _servers, _lock, run_on_mcp_loop) -> bool:
-        with _lock:
-            task = _servers.get(name)
-        if task is None:
-            return False
-
-        try:
-            run_on_mcp_loop(lambda: task.shutdown(), timeout=15)
-        except Exception as e:
-            print(f"[mcp-server-shutdown] failed for {name}: {e}", file=sys.stderr, flush=True)
-        finally:
-            with _lock:
-                if _servers.get(name) is task:
-                    _servers.pop(name, None)
-        return True
-
-    def _shutdown_mcp_servers(self, names: list[str], _servers, _lock, run_on_mcp_loop) -> int:
-        stopped = 0
-        for name in names:
-            if self._shutdown_mcp_server(name, _servers, _lock, run_on_mcp_loop):
-                stopped += 1
-        return stopped
-
-    def _mcp_server_update(self, req: dict, profile: str, _servers, _lock, run_on_mcp_loop, discover_mcp_tools) -> dict[str, Any]:
+    def _mcp_server_update(self, req: dict, profile: str, runtime) -> dict[str, Any]:
         name = str(req.get("name") or "").strip()
         config = req.get("config", {})
         if not name or not isinstance(config, dict):
@@ -648,18 +621,12 @@ class BridgeServer:
 
         self._save_mcp_config(cfg, profile)
 
-        self._shutdown_mcp_server(name, _servers, _lock, run_on_mcp_loop)
-
-        self._run_mcp_discovery_bg(discover_mcp_tools, profile)
+        runtime.shutdown([name])
+        self._run_mcp_discovery_bg(runtime.reconcile, profile)
 
         return {"ok": True}
 
-    def _mcp_server_remove(self, req: dict, profile: str, _servers, _lock, run_on_mcp_loop) -> dict[str, Any]:
-        name = str(req.get("name") or "").strip()
-        if not name:
-            return {"error": "name is required", "ok": False}
-
-        # Write config first, then remove from memory
+    def _remove_mcp_config(self, name, profile):
         cfg = self._read_mcp_config(profile)
         if cfg:
             mcp_servers = cfg.get("mcp_servers", {})
@@ -667,18 +634,21 @@ class BridgeServer:
                 del mcp_servers[name]
                 self._save_mcp_config(cfg, profile)
 
-        self._shutdown_mcp_server(name, _servers, _lock, run_on_mcp_loop)
-
+    def _mcp_server_remove(self, req: dict, profile: str, runtime) -> dict[str, Any]:
+        name = str(req.get("name") or "").strip()
+        if not name:
+            return {"error": "name is required", "ok": False}
+        self._remove_mcp_config(name, profile)
+        runtime.remove(name)
         return {"ok": True}
 
-    def _mcp_server_test(self, req: dict, _servers, _lock) -> dict[str, Any]:
+    def _mcp_server_test(self, req: dict, runtime) -> dict[str, Any]:
         name = str(req.get("name") or "").strip()
         if not name:
             return {"error": "name is required", "ok": False}
 
-        with _lock:
-            task = _servers.get(name)
-        if not task:
+        task = runtime.tasks().get(name)
+        if not task or getattr(task, "session", True) is None:
             return {"error": f"server \'{name}\' is not connected", "ok": False}
 
         tool_names = []
@@ -691,7 +661,7 @@ class BridgeServer:
 
         return {"ok": True, "tools": tool_names}
 
-    def _mcp_tools_list(self, req: dict, profile: str, _servers, _lock) -> dict[str, Any]:
+    def _mcp_tools_list(self, req: dict, profile: str, runtime) -> dict[str, Any]:
         server_filter = str(req.get("server") or "").strip() or None
         raw_mode = bool(req.get("raw"))  # Return unfiltered tools for visibility management
         results = []
@@ -700,14 +670,11 @@ class BridgeServer:
         mcp_configs = config.get("mcp_servers", {}) or {} if config else {}
         profile_server_names = set(mcp_configs.keys())
 
-        with _lock:
-            server_snapshot = list(_servers.items())
-        for sname, task in server_snapshot:
+        for sname, task in runtime.tasks().items():
             if sname not in profile_server_names:
                 continue
             if server_filter and sname != server_filter:
                 continue
-            registered = set(getattr(task, "_registered_tool_names", None) or [])
             tools = []
             srv_cfg = mcp_configs.get(sname, {}) if isinstance(mcp_configs.get(sname), dict) else {}
             tools_filter = srv_cfg.get("tools") if isinstance(srv_cfg.get("tools"), dict) else {}
@@ -731,7 +698,7 @@ class BridgeServer:
                     tools.append({
                         "name": tname,
                         "description": getattr(mcp_tool, "description", ""),
-                        "input_schema": getattr(mcp_tool, "inputSchema", {}),
+                        "input_schema": getattr(mcp_tool, "input_schema", None) or getattr(mcp_tool, "inputSchema", {}),
                     })
             except Exception as e:
                 results.append({"server": sname, "tools": [], "error": str(e)})
@@ -740,34 +707,19 @@ class BridgeServer:
 
         return {"ok": True, "results": results}
 
-    def _mcp_reload(self, req: dict, profile: str, _servers, _lock, run_on_mcp_loop,
-                    discover_mcp_tools, register_mcp_servers) -> dict[str, Any]:
+    def _mcp_reload(self, req: dict, profile: str, runtime) -> dict[str, Any]:
         target = str(req.get("server") or "").strip() or None
 
         config = self._read_mcp_config(profile)
         mcp_configs = config.get("mcp_servers", {}) or {} if config else {}
-        profile_server_names = set(mcp_configs.keys())
 
         if target and target not in mcp_configs:
             return {"error": "server \'%s\' not found in config" % target, "ok": False}
 
-        if target:
-            self._shutdown_mcp_server(target, _servers, _lock, run_on_mcp_loop)
-        else:
-            self._shutdown_mcp_servers(list(profile_server_names), _servers, _lock, run_on_mcp_loop)
-
-        # Run discovery in background to avoid blocking the request
-        if target:
-            def _reload_single():
-                original = _apply_profile_env(profile)
-                try:
-                    server_config = {target: mcp_configs.get(target, {})}
-                    register_mcp_servers(server_config)
-                finally:
-                    _restore_profile_env(original)
-            self._run_mcp_discovery_bg(_reload_single, profile)
-        else:
-            self._run_mcp_discovery_bg(discover_mcp_tools, profile)
+        selected = {target: mcp_configs[target]} if target else mcp_configs
+        runtime.shutdown(selected)
+        discover = (lambda: runtime.register(selected)) if target else runtime.discover
+        self._run_mcp_discovery_bg(discover, profile)
 
         return {"ok": True, "message": "MCP servers reloaded"}
 

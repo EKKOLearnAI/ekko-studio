@@ -501,12 +501,24 @@ def _ensure_agent_imports() -> None:
     # Updated Hermes installs may re-exec into a new Python interpreter here.
     # Finish that bootstrap before either bridge binds its socket/reports ready;
     # deferring it to the first run_agent import drops the in-flight chat socket.
+    # The managed payload already carries its locked dependencies. Prevent Hermes
+    # from finishing a source update while its bootstrap module is first imported.
+    skip_bootstrap_install = (
+        os.environ.get("HERMES_RUNTIME_SOURCE") == "managed-runtime"
+        and "hermes_bootstrap" not in sys.modules
+        and "HERMES_DISABLE_LAZY_INSTALLS" not in os.environ
+    )
+    if skip_bootstrap_install:
+        os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     try:
         importlib.import_module("hermes_bootstrap")
     except ModuleNotFoundError as exc:
         if exc.name != "hermes_bootstrap":
             raise
         # Older Hermes runtimes do not have a bootstrap module.
+    finally:
+        if skip_bootstrap_install:
+            os.environ.pop("HERMES_DISABLE_LAZY_INSTALLS", None)
     _install_platform_tls_trust()
     _apply_openrouter_attribution_override()
     from bridge_mcp import install_studio_mcp_env

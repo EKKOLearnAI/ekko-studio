@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from bridge_mcp import import_hermes_mcp_module
+from bridge_mcp import get_mcp_runtime
 from bridge_runtime import (
     APPROVAL_TIMEOUT_MS,
     APPROVAL_TIMEOUT_SECONDS,
@@ -244,15 +244,12 @@ class AgentPool:
         # Native discovery may finish registering a transport after register_mcp_servers returns.
         # Recheck live registrations after discovery before filtering the new Agent snapshot.
         try:
-            client = import_hermes_mcp_module("client")
-            servers, lock = client._servers, client._lock
+            tasks = get_mcp_runtime().tasks()
         except (ImportError, AttributeError):
-            pass
-        else:
-            with lock:
-                for task in servers.values():
-                    self._retired_mcp_tools.difference_update(getattr(task, "_registered_tool_names", None) or [])
-                    self._retired_mcp_tools.difference_update(_tool_names_from_definitions(getattr(task, "_tools", [])))
+            tasks = {}
+        for task in tasks.values():
+            self._retired_mcp_tools.difference_update(getattr(task, "_registered_tool_names", None) or [])
+            self._retired_mcp_tools.difference_update(_tool_names_from_definitions(getattr(task, "_tools", [])))
         agent.tools = [tool for tool in agent.tools if not self._retired_mcp_tools.intersection(_tool_names_from_definitions([tool]))]
 
     def _install_usage_hook(self) -> None:

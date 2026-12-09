@@ -36,6 +36,7 @@ class Task:
 
 class PluginMcpTests(unittest.TestCase):
     reorganized = False
+    managed = False
 
     def setUp(self):
         self.stack = ExitStack()
@@ -58,7 +59,29 @@ class PluginMcpTests(unittest.TestCase):
         config._build_safe_env = lambda env: dict(env or {})
         self.mcp_config_module = config
         package = ModuleType('tools'); package.__path__ = []
-        if self.reorganized:
+        if self.managed:
+            mcp = ModuleType('tools.mcp'); mcp.__path__ = []
+            def shutdown(*, names=None):
+                for name in list(self.servers) if names is None else names:
+                    task = self.servers.pop(name, None)
+                    if task:
+                        task.closed = True
+
+            def discover(allowed_names=None):
+                configs = self.config['mcp_servers']
+                selected = configs if allowed_names is None else {name: configs[name] for name in allowed_names}
+                return self.register(selected)
+
+            self.manager = SimpleNamespace(
+                connected_names=lambda: set(self.servers),
+                status=Mock(return_value=[]),
+                shutdown=shutdown, discover=discover,
+                reconcile=Mock(),
+            )
+            mcp.get_mcp_manager = lambda: self.manager
+            mcp.get_live_mcp_server_if_idle = lambda name: (False, self.servers.get(name))
+            modules = {'tools.mcp': mcp, 'tools.mcp.manager': discovery, 'tools.mcp.transport': config}
+        elif self.reorganized:
             mcp = ModuleType('tools.mcp'); mcp.__path__ = []
             modules = {'tools.mcp': mcp, 'tools.mcp.client': module, 'tools.mcp.config': config,
                        'tools.mcp.discovery': discovery, 'tools.mcp.loop': module}
@@ -237,6 +260,48 @@ class PluginMcpTests(unittest.TestCase):
 
 class ReorganizedPluginMcpTests(PluginMcpTests):
     reorganized = True
+
+
+class ManagedPluginMcpTests(PluginMcpTests):
+    managed = True
+
+    def test_management_lists_scoped_status_cached_counts_and_tool_schemas(self):
+        self.config['mcp_servers']['lazy'] = {}
+        self.config['mcp_servers']['offline'] = {}
+        self.manager.status.return_value = [
+            {'name': SHARED, 'connected': True, 'tools': 2},
+            {'name': 'lazy', 'connected': False, 'tools': 3},
+            {'name': 'offline', 'connected': False, 'tools': 0, 'error': 'connection refused'},
+        ]
+        tools = self.servers[SHARED]._tools
+        tools[0].input_schema = {'type': 'object', 'properties': {'query': {'type': 'string'}}}
+        tools[1].inputSchema = {'type': 'object', 'required': ['id']}
+        result = self.bridge.handle({'action': 'mcp_list'})
+        self.assertTrue(result['ok'])
+        by_name = {row['name']: row for row in result['servers']}
+        self.assertTrue(by_name[SHARED]['connected'])
+        self.assertFalse(by_name['lazy']['connected'])
+        self.assertEqual(by_name['lazy']['tools_registered'], 3)
+        self.assertEqual(by_name['offline']['error'], 'connection refused')
+        self.assertEqual(result['total_tools'], 5)
+        result = self.bridge.handle({'action': 'mcp_tools_list', 'server': SHARED})
+        self.assertEqual([t['input_schema'] for t in result['results'][0]['tools']],
+                         [tools[0].input_schema, tools[1].inputSchema])
+
+    def test_removing_a_plugin_with_cached_tools_reconciles_after_config_deletion(self):
+        self.config['mcp_servers']['cached-plugin'] = {**MANAGED, 'lazy': True}
+        self.manager.status.return_value = [{'name': 'cached-plugin', 'status': 'lazy'}]
+        self.manager.reconcile.side_effect = lambda: self.assertNotIn('cached-plugin', self.config['mcp_servers'])
+        self.assertFalse(self.change(['cached-plugin'], ['cached-plugin'])['deferred'])
+        self.manager.reconcile.assert_called_once_with()
+        self.assertFalse(self.servers['external'].closed)
+
+    def test_removing_a_lazy_server_reconciles_its_registered_tools_without_a_task(self):
+        self.config['mcp_servers']['lazy'] = {'lazy': True}
+        self.manager.reconcile.side_effect = lambda: self.assertNotIn('lazy', self.config['mcp_servers'])
+        result = self.bridge.handle({'action': 'mcp_server_remove', 'name': 'lazy'})
+        self.assertTrue(result['ok'])
+        self.manager.reconcile.assert_called_once_with()
 
 
 if __name__ == '__main__':
