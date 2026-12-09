@@ -163,7 +163,7 @@ export const BUILTIN_MODEL_PROVIDER_PRESETS: Record<string, EkkoModelProviderPre
     requestStyle: 'anthropic-messages',
     baseUrl: 'https://api.minimax.io/anthropic/v1',
     defaultModel: 'MiniMax-M3.1-Flash',
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
     authType: 'api-key',
     builtin: true,
   },

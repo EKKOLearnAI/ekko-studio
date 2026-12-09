@@ -259,7 +259,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     base_url: 'https://api.minimax.io/anthropic/v1',
     api_mode: 'anthropic_messages',
     catalog_api_mode: 'anthropic_messages',
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
   },
   {
     label: 'MiniMax Coding Plan (OAuth)',
@@ -277,7 +277,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     base_url: 'https://api.minimaxi.com/anthropic/v1',
     api_mode: 'anthropic_messages',
     catalog_api_mode: 'anthropic_messages',
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
   },
   {
     label: 'Alibaba Cloud',
