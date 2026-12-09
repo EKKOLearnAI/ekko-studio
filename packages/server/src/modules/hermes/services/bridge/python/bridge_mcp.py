@@ -1,9 +1,10 @@
-"""Keep Studio-managed MCP subprocesses attached to their owning bridge."""
+"""Integrate the worker with the MCP runtime exposed by its Hermes version."""
 from __future__ import annotations
 
 import importlib
 import json
 import os
+import sys
 from types import ModuleType
 from typing import Any
 
@@ -11,6 +12,9 @@ from typing import Any
 def import_hermes_mcp_module(component: str) -> ModuleType:
     """Load a reorganized or legacy Hermes MCP module."""
     names = [f"tools.mcp.{component}"]
+    modern = {"config": "transport", "discovery": "manager"}.get(component)
+    if modern:
+        names.append(f"tools.mcp.{modern}")
     if component != "client":
         names.append(f"tools.mcp_tool_{component}")
     for name in names:
@@ -22,6 +26,96 @@ def import_hermes_mcp_module(component: str) -> ModuleType:
             if not missing or (missing != name and not name.startswith(f"{missing}.")):
                 raise
     return importlib.import_module("tools.mcp_tool")
+
+
+class _ManagedMcpRuntime:
+    """Hermes 1.0 keeps MCP connections and tool registrations in the worker's profile."""
+
+    def __init__(self, mcp):
+        self.manager = mcp.get_mcp_manager()
+        self.lookup = mcp.get_live_mcp_server_if_idle
+        self.discover = self.manager.discover
+        self.reconcile = self.manager.reconcile
+
+    def tasks(self):
+        tasks = {}
+        for name in self.manager.connected_names():
+            _, task = self.lookup(name)
+            if task is not None:
+                tasks[name] = task
+        return tasks
+
+    def statuses(self, configs):
+        valid = {name: cfg for name, cfg in configs.items() if isinstance(cfg, dict)}
+        return {row["name"]: row for row in self.manager.status(valid)}
+
+    def register(self, configs):
+        return self.manager.discover(allowed_names=list(configs))
+
+    def shutdown(self, names=None):
+        owned = self.manager.connected_names()
+        targets = None if names is None else set(names)
+        self.manager.shutdown(names=targets)
+        return len(owned if targets is None else owned & targets)
+
+    def remove(self, name):
+        # Reconcile evicts lazy registrations that have no live transport.
+        self.manager.reconcile()
+
+
+class _LegacyMcpRuntime:
+    """Hermes 0.x exposes the connection table and MCP event loop directly."""
+
+    def __init__(self):
+        client = import_hermes_mcp_module("client")
+        self.servers, self.lock = client._servers, client._lock
+        self.run_on_loop = import_hermes_mcp_module("loop")._run_on_mcp_loop
+        discovery = import_hermes_mcp_module("discovery")
+        self.discover = discovery.discover_mcp_tools
+        self.reconcile = self.discover
+        self.register = discovery.register_mcp_servers
+
+    def tasks(self):
+        with self.lock:
+            return dict(self.servers)
+
+    def statuses(self, configs):
+        return {}
+
+    def shutdown(self, names=None):
+        if names is None:
+            names = self.tasks()
+        stopped = 0
+        for name in names:
+            with self.lock:
+                task = self.servers.get(name)
+            if task is None:
+                continue
+            try:
+                self.run_on_loop(lambda: task.shutdown(), timeout=15)
+            except Exception as exc:
+                print(f"[mcp-server-shutdown] failed for {name}: {exc}", file=sys.stderr, flush=True)
+            finally:
+                with self.lock:
+                    if self.servers.get(name) is task:
+                        self.servers.pop(name, None)
+            stopped += 1
+        return stopped
+
+    def remove(self, name):
+        self.shutdown([name])
+
+
+def get_mcp_runtime():
+    try:
+        mcp = importlib.import_module("tools.mcp")
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"tools", "tools.mcp"}:
+            raise
+    else:
+        if hasattr(mcp, "get_mcp_manager"):
+            return _ManagedMcpRuntime(mcp)
+    return _LegacyMcpRuntime()
 
 
 def install_studio_mcp_env() -> None:
