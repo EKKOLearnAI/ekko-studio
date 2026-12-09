@@ -3605,6 +3605,10 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_40_1: "Mit Hermes 1.0 zeigen die MCP-Einstellungen den Serverstatus und die Anzahl der Werkzeuge korrekt an. Sie können Werkzeugparameter einsehen und einzelne Server neu laden. (#3983)",
+    new_0_8_40_2: "Beim ersten Start nutzt die verwaltete Hermes-Laufzeit in der Desktop-App die mitgelieferten Abhängigkeiten. Das erspart einen zusätzlichen Download. (#3983)",
+    new_0_8_40_3: "Änderungen an externen Skill-Verzeichnissen und aktivierten Skills im Profil gelten in bestehenden Ekko-Chats ab der nächsten Nachricht. Nach dem Verschieben eines Skills findet der Chat dessen zugehörige Dateien im neuen Verzeichnis. (#3981)",
+    new_0_8_40_4: "Studio zeigt die Einladung, dem Projekt auf GitHub einen Stern zu geben, nach 30 Minuten einmalig an. Beim Neuladen läuft der Timer weiter. Ist das Fenster im Hintergrund, erscheint die Einladung erst bei der Rückkehr. (#3976)",
     new_0_8_39_1: "Angemeldete Studio-Nutzer können unter „Agenten“ ein gemeinsames Konto für integrierte Agenten wie Grok und Claude Code sowie für Plugin-Agenten mit Anmeldefunktion verknüpfen oder sich erneut anmelden. (#3974)",
     new_0_8_39_2: "Wenn sich jemand gerade beim selben Agenten anmeldet, bittet Studio dich, es später erneut zu versuchen. Muss eine ältere Websitzung bestätigt werden, fordert Studio dich auf, dich mit deinem aktuellen Konto erneut anzumelden. (#3974)",
     new_0_8_38_1: "In der Agentenliste passen sich Kontodaten, Kontingente und Aktionen an die Fensterbreite an. Zeitraum und verbleibender Prozentsatz sind auch auf schmalen Bildschirmen gut lesbar. (#3970)",
