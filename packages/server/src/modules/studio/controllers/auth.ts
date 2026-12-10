@@ -23,8 +23,13 @@ import {
   type UserStatus,
 } from '../public/users'
 import { getUserTheme, removeAllUserThemeAssets, toUserThemePayload } from '../services/theme/user-theme'
-import { getUserJwtExpiresSeconds, issueAppJwt, issueUserJwt } from '../public/auth'
-import { consumeAppAuthorizationCode, upsertAppConnection, type AppConnectionType } from '../services/app-relay/app-connections'
+import { getUserJwtExpiresSeconds, inspectAppUserToken, issueAppJwt, issueUserJwt } from '../public/auth'
+import {
+  consumeAppAuthorizationCode,
+  refreshAppConnectionToken,
+  upsertAppConnection,
+  type AppConnectionType,
+} from '../services/app-relay/app-connections'
 import { listProfileNamesFromDisk } from '../public/profile-config'
 import { startOutboundRelayClient, stopOutboundRelayClient } from '../public/global-agent'
 import { getLanEndpointKind } from '../services/network/lan-discovery'
@@ -356,6 +361,121 @@ export async function appLogin(ctx: Context) {
       cloud_user_id: connection.cloud_user_id,
       token_expires_at: connection.token_expires_at,
     },
+  }
+}
+
+/**
+ * POST /api/auth/app-token/refresh
+ * Rotate a device-bound App JWT as long as the device connection has not been
+ * revoked, even when the previously issued JWT has already expired.
+ */
+export async function appTokenRefresh(ctx: Context) {
+  const body = ctx.request.body as Record<string, unknown> | undefined
+  const authHeader = ctx.get('authorization').trim()
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : ''
+  const rawToken = typeof body?.token === 'string' && body.token.trim()
+    ? body.token.trim()
+    : bearerToken
+  if (!rawToken || rawToken.length > 4096) {
+    ctx.status = 400
+    ctx.body = { error: 'App token is required', code: 'app_token_required' }
+    return
+  }
+
+  const inspection = await inspectAppUserToken(rawToken)
+  if (!inspection) {
+    ctx.status = 401
+    ctx.body = { error: 'Invalid App token', code: 'app_token_invalid' }
+    return
+  }
+  if (inspection.status === 'revoked') {
+    ctx.status = 403
+    ctx.body = { error: 'App connection has been deleted', code: 'app_connection_deleted' }
+    return
+  }
+  if (inspection.status === 'invalid') {
+    ctx.status = 401
+    ctx.body = { error: 'Invalid App token', code: 'app_token_invalid' }
+    return
+  }
+  if (!inspection.user) {
+    ctx.status = 403
+    ctx.body = { error: 'The authorizing user is disabled or does not exist', code: 'app_user_disabled' }
+    return
+  }
+
+  const declaredDeviceCode = normalizeAppLoginField(body?.device_code ?? body?.deviceCode, 255)
+  if (declaredDeviceCode && declaredDeviceCode !== inspection.deviceCode) {
+    ctx.status = 403
+    ctx.body = { error: 'App device mismatch', code: 'app_device_mismatch' }
+    return
+  }
+
+  const requestConnectionType = appConnectionType(ctx)
+  if (requestConnectionType !== inspection.connectionType) {
+    ctx.status = 403
+    ctx.body = { error: 'App connection type mismatch', code: 'app_connection_type_mismatch' }
+    return
+  }
+
+  const requestedCloudUserId = Number(body?.cloud_user_id ?? body?.cloudUserId)
+  const cloudUserId = inspection.connectionType === 'cloud'
+    && Number.isSafeInteger(requestedCloudUserId)
+    && requestedCloudUserId > 0
+    ? requestedCloudUserId
+    : 0
+  if (inspection.connectionType === 'cloud' && !cloudUserId) {
+    ctx.status = 400
+    ctx.body = { error: 'cloud_user_id is required for cloud App connections', code: 'cloud_user_id_required' }
+    return
+  }
+
+  const user = findUserById(inspection.user.id)
+  if (!user || user.status !== 'active') {
+    ctx.status = 403
+    ctx.body = { error: 'The authorizing user is disabled or does not exist', code: 'app_user_disabled' }
+    return
+  }
+
+  const nextToken = await issueAppJwt(user, inspection.deviceCode, inspection.connectionType)
+  const now = Math.floor(Date.now() / 1000)
+  const tokenExpiresAt = now + getUserJwtExpiresSeconds()
+  try {
+    const connection = refreshAppConnectionToken({
+      deviceCode: inspection.deviceCode,
+      connectionType: inspection.connectionType,
+      userId: user.id,
+      cloudUserId,
+      currentToken: rawToken,
+      newToken: nextToken,
+      newTokenExpiresAt: tokenExpiresAt,
+      now,
+    })
+    ctx.body = {
+      token: nextToken,
+      userId: user.id,
+      profiles: accessibleProfileNames(user),
+      appConnection: {
+        id: connection.id,
+        device_code: connection.device_code,
+        device_name: connection.device_name,
+        device_brand: connection.device_brand,
+        device_model: connection.device_model,
+        connection_type: connection.connection_type,
+        cloud_user_id: connection.cloud_user_id,
+        token_expires_at: connection.token_expires_at,
+      },
+    }
+  } catch (error: any) {
+    if (error?.message === 'app_connection_deleted') {
+      ctx.status = 403
+      ctx.body = { error: 'App connection has been deleted', code: 'app_connection_deleted' }
+      return
+    }
+    ctx.status = 401
+    ctx.body = { error: 'Invalid App token', code: 'app_token_invalid' }
   }
 }
 

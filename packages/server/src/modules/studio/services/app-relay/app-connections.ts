@@ -3,6 +3,7 @@ export {
   createAppAuthorizationCode,
   listAppConnections,
   markCloudAppConnectionRevocationSynced,
+  refreshAppConnectionToken,
   revokeAppConnection,
   upsertAppConnection,
   updateAppConnectionPushEnabled,

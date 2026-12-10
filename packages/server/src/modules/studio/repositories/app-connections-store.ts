@@ -3,6 +3,7 @@ import { getDb, jsonGetAll, jsonSet } from '../infrastructure/database'
 import { APP_AUTHORIZATION_CODES_TABLE, APP_CONNECTIONS_TABLE } from '../infrastructure/database/schemas'
 
 export const APP_AUTHORIZATION_CODE_TTL_SECONDS = 5 * 60
+export const APP_TOKEN_ROTATION_GRACE_SECONDS = 5 * 60
 
 export type AppConnectionType = 'lan' | 'cloud'
 export type AppConnectionTokenStatus = 'active' | 'revoked' | 'expired' | 'invalid'
@@ -19,6 +20,8 @@ export interface AppConnectionRecord {
   cloud_user_id: number
   token_hash: string
   token_expires_at: number
+  previous_token_hash: string
+  previous_token_expires_at: number
   last_connected_at: number
   revoked_at: number | null
   cloud_revocation_pending: number
@@ -84,6 +87,8 @@ function connectionRowToRecord(row: StoredAppConnectionRow | Record<string, any>
     cloud_user_id: Number(row.cloud_user_id || 0),
     token_hash: String(row.token_hash || ''),
     token_expires_at: Number(row.token_expires_at || 0),
+    previous_token_hash: String(row.previous_token_hash || ''),
+    previous_token_expires_at: Number(row.previous_token_expires_at || 0),
     last_connected_at: Number(row.last_connected_at || 0),
     revoked_at: row.revoked_at == null ? null : Number(row.revoked_at),
     cloud_revocation_pending: Number(row.cloud_revocation_pending || 0),
@@ -212,6 +217,8 @@ export function upsertAppConnection(input: {
       cloud_user_id: cloudUserId,
       token_hash: tokenHash,
       token_expires_at: input.tokenExpiresAt,
+      previous_token_hash: '',
+      previous_token_expires_at: 0,
       last_connected_at: now,
       revoked_at: null,
       cloud_revocation_pending: 0,
@@ -225,8 +232,8 @@ export function upsertAppConnection(input: {
   db.prepare(`
     INSERT INTO ${APP_CONNECTIONS_TABLE} (
       device_code, device_name, device_brand, device_model, connection_type, user_id, cloud_user_id, token_hash,
-      token_expires_at, last_connected_at, revoked_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+      token_expires_at, previous_token_hash, previous_token_expires_at, last_connected_at, revoked_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, NULL, ?, ?)
     ON CONFLICT(device_code, connection_type, cloud_user_id) DO UPDATE SET
       device_name = excluded.device_name,
       device_brand = excluded.device_brand,
@@ -235,6 +242,8 @@ export function upsertAppConnection(input: {
       user_id = excluded.user_id,
       token_hash = excluded.token_hash,
       token_expires_at = excluded.token_expires_at,
+      previous_token_hash = '',
+      previous_token_expires_at = 0,
       last_connected_at = excluded.last_connected_at,
       revoked_at = NULL,
       cloud_revocation_pending = 0,
@@ -285,11 +294,18 @@ export function updateAppConnectionPushEnabled(id: number, enabled: boolean, now
 }
 
 /** Called after authentication; browser JWTs have no App device preference. */
-export function isAppConnectionPushEnabled(token: string): boolean {
+export function isAppConnectionPushEnabled(token: string, now = epochSeconds()): boolean {
   if (!token) return true
   const hash = hashAppCredential(token), db = getDb()
-  const row = db ? db.prepare(`SELECT push_enabled FROM ${APP_CONNECTIONS_TABLE} WHERE token_hash=?`).get(hash)
-    : Object.values(jsonGetAll(APP_CONNECTIONS_TABLE)).find(connection => connection.token_hash === hash)
+  const row = db
+    ? db.prepare(`
+        SELECT push_enabled FROM ${APP_CONNECTIONS_TABLE}
+        WHERE token_hash = ? OR (previous_token_hash = ? AND previous_token_expires_at > ?)
+      `).get(hash, hash, now)
+    : Object.values(jsonGetAll(APP_CONNECTIONS_TABLE)).find(connection => (
+        connection.token_hash === hash
+        || (connection.previous_token_hash === hash && Number(connection.previous_token_expires_at || 0) > now)
+      ))
   return row?.push_enabled !== 0 && row?.push_enabled !== false
 }
 
@@ -353,13 +369,138 @@ export function getAppConnectionTokenStatus(
         && normalizeConnectionType(value.connection_type) === connectionType
       ))
   const tokenHash = hashAppCredential(token)
-  const record = (rows as Record<string, any>[])
+  const candidates = (rows as Record<string, any>[])
     .map(connectionRowToRecord)
-    .find(candidate => candidate.user_id === userId && hashesEqual(candidate.token_hash, tokenHash))
-  if (!record) return 'invalid'
-  if (record.revoked_at != null) return 'revoked'
-  if (record.token_expires_at <= now) return 'expired'
-  return 'active'
+    .filter(candidate => candidate.user_id === userId)
+  const currentRecord = candidates.find(candidate => hashesEqual(candidate.token_hash, tokenHash))
+  if (currentRecord) {
+    if (currentRecord.revoked_at != null) return 'revoked'
+    if (currentRecord.token_expires_at <= now) return 'expired'
+    return 'active'
+  }
+  const previousRecord = candidates.find(candidate => (
+    candidate.previous_token_hash
+    && hashesEqual(candidate.previous_token_hash, tokenHash)
+  ))
+  if (!previousRecord) return 'invalid'
+  if (previousRecord.revoked_at != null) return 'revoked'
+  if (previousRecord.previous_token_expires_at > now && previousRecord.token_expires_at > now) return 'active'
+  return 'invalid'
+}
+
+function syncConnectionNotificationTokenHash(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  connectionId: number,
+  tokenHash: string,
+): void {
+  const existingTables = new Set(
+    (db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('user_push_devices', 'user_live_activity_destinations')",
+    ).all() as Array<{ name: string }>).map(row => row.name),
+  )
+  if (existingTables.has('user_push_devices')) {
+    db.prepare('UPDATE user_push_devices SET connection_token_hash = ? WHERE connection_id = ?')
+      .run(tokenHash, connectionId)
+  }
+  if (existingTables.has('user_live_activity_destinations')) {
+    db.prepare('UPDATE user_live_activity_destinations SET connection_token_hash = ? WHERE connection_id = ?')
+      .run(tokenHash, connectionId)
+  }
+}
+
+export function refreshAppConnectionToken(input: {
+  deviceCode: string
+  connectionType: AppConnectionType
+  userId: number
+  cloudUserId?: number
+  currentToken: string
+  newToken: string
+  newTokenExpiresAt: number
+  now?: number
+}): AppConnectionRecord {
+  const now = input.now ?? epochSeconds()
+  const currentHash = hashAppCredential(input.currentToken)
+  const newHash = hashAppCredential(input.newToken)
+  const requestedCloudUserId = normalizeCloudUserId(input.connectionType, input.cloudUserId)
+  const matchesCloudUser = (record: AppConnectionRecord): boolean => {
+    if (input.connectionType !== 'cloud' || !requestedCloudUserId) return true
+    return record.cloud_user_id === requestedCloudUserId || record.cloud_user_id === 0
+  }
+  const matchCandidate = (candidates: AppConnectionRecord[]): AppConnectionRecord | null => {
+    const eligible = candidates.filter(record => record.user_id === input.userId && matchesCloudUser(record))
+    const exact = eligible.find(record => hashesEqual(record.token_hash, currentHash))
+    if (exact) return exact
+    return eligible.find(record => (
+      record.previous_token_hash
+      && hashesEqual(record.previous_token_hash, currentHash)
+      && record.previous_token_expires_at > now
+    )) || null
+  }
+
+  const db = getDb()
+  if (!db) {
+    const rows = Object.values(jsonGetAll(APP_CONNECTIONS_TABLE))
+      .map(connectionRowToRecord)
+      .filter(record => record.device_code === input.deviceCode && record.connection_type === input.connectionType)
+    const record = matchCandidate(rows)
+    if (!record) throw new Error('app_connection_invalid')
+    if (record.revoked_at != null) throw new Error('app_connection_deleted')
+    const next: AppConnectionRecord = {
+      ...record,
+      previous_token_hash: record.token_hash,
+      previous_token_expires_at: now + APP_TOKEN_ROTATION_GRACE_SECONDS,
+      token_hash: newHash,
+      token_expires_at: input.newTokenExpiresAt,
+      last_connected_at: now,
+      updated_at: now,
+    }
+    jsonSet(APP_CONNECTIONS_TABLE, String(next.id), next as any)
+    return next
+  }
+
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const rows = db.prepare(
+      `SELECT * FROM ${APP_CONNECTIONS_TABLE} WHERE device_code = ? AND connection_type = ?`,
+    ).all(input.deviceCode, input.connectionType) as unknown as StoredAppConnectionRow[]
+    const record = matchCandidate(rows.map(connectionRowToRecord))
+    if (!record) throw new Error('app_connection_invalid')
+    if (record.revoked_at != null) throw new Error('app_connection_deleted')
+
+    const previousExpiresAt = now + APP_TOKEN_ROTATION_GRACE_SECONDS
+    db.prepare(`
+      UPDATE ${APP_CONNECTIONS_TABLE}
+      SET previous_token_hash = ?,
+          previous_token_expires_at = ?,
+          token_hash = ?,
+          token_expires_at = ?,
+          last_connected_at = ?,
+          updated_at = ?
+      WHERE id = ? AND revoked_at IS NULL
+    `).run(
+      record.token_hash,
+      previousExpiresAt,
+      newHash,
+      input.newTokenExpiresAt,
+      now,
+      now,
+      record.id,
+    )
+    syncConnectionNotificationTokenHash(db, record.id, newHash)
+    db.exec('COMMIT')
+    return {
+      ...record,
+      previous_token_hash: record.token_hash,
+      previous_token_expires_at: previousExpiresAt,
+      token_hash: newHash,
+      token_expires_at: input.newTokenExpiresAt,
+      last_connected_at: now,
+      updated_at: now,
+    }
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 export function isAppConnectionTokenActive(
@@ -382,6 +523,8 @@ export function revokeAppConnection(id: number, now = epochSeconds()): AppConnec
     if (!row) return null
     const revoked = {
       ...row,
+      previous_token_hash: '',
+      previous_token_expires_at: 0,
       revoked_at: now,
       cloud_revocation_pending: row.connection_type === 'cloud' && row.cloud_user_id > 0 ? 1 : 0,
       updated_at: now,
@@ -396,12 +539,15 @@ export function revokeAppConnection(id: number, now = epochSeconds()): AppConnec
   if (!row) return null
   db.prepare(`
     UPDATE ${APP_CONNECTIONS_TABLE}
-    SET revoked_at = ?, cloud_revocation_pending = CASE
+    SET previous_token_hash = '', previous_token_expires_at = 0,
+        revoked_at = ?, cloud_revocation_pending = CASE
       WHEN connection_type = 'cloud' AND cloud_user_id > 0 THEN 1 ELSE 0 END, updated_at = ?
     WHERE id = ? AND revoked_at IS NULL
   `).run(now, now, id)
   return {
     ...connectionRowToRecord(row),
+    previous_token_hash: '',
+    previous_token_expires_at: 0,
     revoked_at: now,
     cloud_revocation_pending: connectionRowToRecord(row).connection_type === 'cloud'
       && connectionRowToRecord(row).cloud_user_id > 0 ? 1 : 0,
