@@ -289,6 +289,7 @@ export class AppRelayClient {
           signature,
           replaceExistingHost: this.options.replaceExistingHost,
           chatResumeOnOpen: true,
+          connectionRefresh: true,
           machine: this.options.machineInfo,
         })
       },
@@ -331,6 +332,12 @@ export class AppRelayClient {
       ack?: (response: Record<string, unknown>) => void,
     ) => {
       void this.authorizeCloudConnection(request).then(response => ack?.(response))
+    })
+    this.socket.on('connection.refresh', (
+      request: Record<string, unknown> = {},
+      ack?: (response: Record<string, unknown>) => void,
+    ) => {
+      void this.refreshCloudConnection(request).then(response => ack?.(response))
     })
     this.socket.on('connection.activated', (payload: Record<string, unknown> = {}) => {
       const preconnectId = String(payload.preconnectId || payload.preconnect_id || '').trim()
@@ -584,7 +591,7 @@ export class AppRelayClient {
     if (!path) return httpError(request.id, 'path_not_allowed', 'Relay request path is not allowed', 403)
 
     const headers = normalizeHeaders(request.headers)
-    if (method === 'POST' && path === '/api/auth/app-login') {
+    if (method === 'POST' && (path === '/api/auth/app-login' || path === '/api/auth/app-token/refresh')) {
       headers.delete('authorization')
       headers.set('x-hermes-app-connection', 'cloud')
     }
@@ -881,6 +888,61 @@ export class AppRelayClient {
       }
     } catch {
       return { ok: false, error: 'studio_authorization_invalid' }
+    }
+  }
+
+  private async refreshCloudConnection(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const studioToken = String(request.studioToken || request.studio_token || request.token || '').trim()
+    const deviceCode = String(request.deviceCode || request.device_code || '').trim()
+    const cloudUserId = normalizeCloudUserId(
+      request.appUserId || request.app_user_id || request.userId || request.user_id,
+    )
+    if (!studioToken || !deviceCode || !cloudUserId) {
+      return { ok: false, error: 'studio_refresh_invalid_request' }
+    }
+
+    const response = await this.handleHttpRequest({
+      id: `cloud-refresh-${randomUUID()}`,
+      method: 'POST',
+      path: '/api/auth/app-token/refresh',
+      headers: { 'content-type': 'application/json' },
+      body: {
+        token: studioToken,
+        device_code: deviceCode,
+        cloud_user_id: cloudUserId,
+      },
+    })
+    if (Number(response.status) < 200 || Number(response.status) >= 300 || typeof response.body !== 'string') {
+      let errorCode = response.error?.code || `studio_refresh_http_${Number(response.status || 0)}`
+      if (typeof response.body === 'string') {
+        try {
+          const parsed = JSON.parse(response.body) as Record<string, unknown>
+          if (typeof parsed.code === 'string' && parsed.code.trim()) errorCode = parsed.code.trim()
+        } catch {
+          // Keep default error code.
+        }
+      }
+      return { ok: false, error: errorCode }
+    }
+    try {
+      const body = JSON.parse(response.body) as Record<string, any>
+      const appConnection = body.appConnection && typeof body.appConnection === 'object'
+        ? body.appConnection as Record<string, unknown>
+        : {}
+      const token = String(body.token || '').trim()
+      const studioUserId = Number(body.userId)
+      if (!token || !Number.isSafeInteger(studioUserId) || studioUserId <= 0) {
+        return { ok: false, error: 'studio_refresh_invalid' }
+      }
+      return {
+        ok: true,
+        studioUserId,
+        studioToken: token,
+        studioTokenExpiresAt: Number(appConnection.token_expires_at) || 0,
+        profiles: Array.isArray(body.profiles) ? body.profiles : [],
+      }
+    } catch {
+      return { ok: false, error: 'studio_refresh_invalid' }
     }
   }
 

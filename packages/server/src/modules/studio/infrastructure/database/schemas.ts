@@ -732,6 +732,8 @@ export const APP_CONNECTIONS_SCHEMA: Record<string, string> = {
   cloud_user_id: 'INTEGER NOT NULL DEFAULT 0',
   token_hash: "TEXT NOT NULL DEFAULT ''",
   token_expires_at: 'INTEGER NOT NULL DEFAULT 0',
+  previous_token_hash: "TEXT NOT NULL DEFAULT ''",
+  previous_token_expires_at: 'INTEGER NOT NULL DEFAULT 0',
   last_connected_at: 'INTEGER NOT NULL DEFAULT 0',
   revoked_at: 'INTEGER',
   cloud_revocation_pending: 'INTEGER NOT NULL DEFAULT 0',
