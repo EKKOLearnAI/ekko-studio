@@ -4,6 +4,8 @@ import type { AgentPermissionMode } from './agents'
 import { fetchAuthenticatedBlob, saveBlob } from './binary-content'
 
 export interface SessionSummary {
+  project_id?: string | null
+  project_name?: string | null
   history_cleared_at?: number
   id: string
   profile?: string | null

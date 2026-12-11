@@ -114,11 +114,14 @@ export function getPersonTask(userId: number, id: string): PersonTask {
   if (!task) throw personError('Task not found', 404)
   return task
 }
-export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; activeOnly?: boolean } = {}): PersonTask[] {
+export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; projectId?: string | null; activeOnly?: boolean } = {}): PersonTask[] {
   const filters = ['t.owner_user_id=?', 't.bot_id=?']
-  const params: (string | number)[] = [userId, `person:${userId}`]
+  const params: (string | number | null)[] = [userId, `person:${userId}`]
   if (search) { filters.push('(instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0)'); params.push(search, search) }
   if (options.sessionId) { filters.push('t.session_id=?'); params.push(options.sessionId) }
+  if (options.projectId !== undefined) {
+    filters.push('t.session_id IN (SELECT id FROM sessions WHERE project_id IS ?)'); params.push(options.projectId)
+  }
   if (options.status) { filters.push('t.status=?'); params.push(options.status) }
   if (options.activeOnly) filters.push(`(${PERSON_TASK_ACTIVITY_SQL})`)
   return personDb().prepare(`SELECT t.*, ${taskExecutionColumns}
@@ -238,8 +241,9 @@ export function addPersonInteraction(userId: number, run: PersonExecution, nativ
   personUpdated(userId)
   return db.prepare('SELECT * FROM person_interactions WHERE execution_id=? AND native_id=?').get(run.id, nativeId) as unknown as PersonInteraction
 }
-export function personInteractions(userId: number): PersonInteraction[] {
-  return personDb().prepare("SELECT * FROM person_interactions WHERE owner_user_id=? AND state='pending' ORDER BY created_at LIMIT 30").all(userId) as unknown as PersonInteraction[]
+export function personInteractions(userId: number, projectId?: string | null): PersonInteraction[] {
+  const scope = projectId === undefined ? '' : ' AND task_id IN (SELECT t.id FROM session_tasks t JOIN sessions s ON s.id=t.session_id WHERE s.project_id IS ?)'
+  return personDb().prepare(`SELECT * FROM person_interactions WHERE owner_user_id=? AND state='pending' ${scope} ORDER BY created_at LIMIT 30`).all(userId, ...(projectId === undefined ? [] : [projectId])) as unknown as PersonInteraction[]
 }
 export function answerPersonInteraction(userId: number, id: string, revision: number, answer: string, actor: 'user' | 'person'): PersonInteraction {
   const db = personDb()
@@ -251,13 +255,13 @@ export function answerPersonInteraction(userId: number, id: string, revision: nu
   personUpdated(userId)
   return { ...question, answer, answered_by: actor, revision: revision + 1, state: 'answered' }
 }
-export function listPersonSchedules(userId: number, sessionId = ''): PersonSchedule[] {
+export function listPersonSchedules(userId: number, sessionId = '', projectId?: string | null): PersonSchedule[] {
   return personDb().prepare(`SELECT p.*, s.title AS session_title, s.bot_type,
     t.title AS task_title, COALESCE(CASE WHEN json_valid(t.requirements_json) THEN json_extract(t.requirements_json, '$.goal') END, t.summary) AS task_goal
     FROM person_schedules p
     LEFT JOIN sessions s ON s.id=p.session_id AND CAST(s.studio_user_id AS TEXT)=CAST(p.owner_user_id AS TEXT)
     LEFT JOIN session_tasks t ON t.id=p.task_id AND t.owner_user_id=p.owner_user_id AND t.session_id=p.session_id
-    WHERE p.owner_user_id=? AND (?='' OR p.session_id=?) ORDER BY p.created_at DESC, p.id DESC`).all(userId, sessionId, sessionId) as unknown as PersonSchedule[]
+    WHERE p.owner_user_id=? AND (?='' OR p.session_id=?) ${projectId === undefined ? '' : 'AND s.project_id IS ?'} ORDER BY p.created_at DESC, p.id DESC`).all(userId, sessionId, sessionId, ...(projectId === undefined ? [] : [projectId])) as unknown as PersonSchedule[]
 }
 
 /** Existing goals with recorded account ownership can be assigned to Person without making a duplicate. */

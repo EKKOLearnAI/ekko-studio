@@ -71,7 +71,8 @@ async function coordinate(run: PersonExecution, nativeId: string, questionText: 
   if (question.state !== 'pending') return
   setPersonExecution(current(run), 'waiting_person')
   let decision: { answer?: string; escalation?: string } | undefined
-  const tools = personTools(run.owner_user_id, 'coordinator', run.task_id)
+  const task = getPersonTask(run.owner_user_id, run.task_id)
+  const tools = personTools(run.owner_user_id, 'coordinator', run.task_id, task.session_id)
   tools.push(personTool('bot_interaction_reply', 'Answer this worker question from existing requirements or retrieved facts; escalate only missing user intent or expanded scope.', {
     answer: { type: 'string' }, escalation: { type: 'string' }, basis: { type: 'string' },
   }, ['basis'], async args => {
@@ -82,7 +83,6 @@ async function coordinate(run: PersonExecution, nativeId: string, questionText: 
     decision = { answer, escalation }; personEvent(run, 'person.decision', { ...decision, basis: String(args.basis || '').slice(0,2000) })
     return { recorded: true }
   }))
-  const task = getPersonTask(run.owner_user_id, run.task_id)
   const decisions = personDb().prepare("SELECT substr(question,1,300) AS question,substr(answer,1,600) AS answer,answered_by FROM person_interactions WHERE execution_id IN (SELECT id FROM person_executions WHERE task_id=? AND session_id=? AND requirements_revision=?) AND state='answered' ORDER BY created_at DESC LIMIT 6").all(task.id,run.session_id,run.requirements_revision)
   await runPersonModel(run.owner_user_id, 'coordinator', [{ role: 'user', content: JSON.stringify({ task: { title: task.title, requirements: JSON.parse(task.requirements_json) }, question: question.question, current_input: run.input_json ? JSON.parse(run.input_json) : undefined, choices, decisions }) }], tools, signal,
     'You answer a delegated agent on behalf of Person within the existing task scope. Use bot_interaction_reply once. Read relevant evidence when needed. Do not ask the human about routine implementation choices.',

@@ -5,7 +5,7 @@ import type { PersonStageContext, PersonStageDelivery } from '../../contracts/pe
 import { canControlPersonFlow } from '../../contracts/person-stage'
 import { personDb, personOperation, personTransaction, getPersonTask } from '../../repositories/person-store'
 import { assertPersonStage, enqueuePersonStage, getPersonFlow, getPersonStageDelivery, personFlowHasPendingWork, personStageSources, recordPersonStageFailure, stageDeliveryContext } from '../../repositories/person-stage-store'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requireProjectPeer, requirePersonSession } from '../../repositories/person-session-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { personRuntime } from '../../public/person-runtime'
 import { personUser } from './catalog'
@@ -35,7 +35,7 @@ export function createPersonFlow(userId: number, input: Record<string, unknown>,
   const steps = input.stages.map((raw, position) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(k => !['session_id','goal','return_expectation','group'].includes(k))) throw personError('Invalid stage')
     if (grouped && (!Number.isSafeInteger(raw.group) || raw.group < 0 || raw.group > 12)) throw personError('Set group on every stage, starting at 0; equal groups run in parallel')
-    return { session_id: requirePersonSession(userId, personText(raw.session_id,'session_id',100)).id,
+    return { session_id: requireProjectPeer(userId, creator, personText(raw.session_id,'session_id',100)).id,
       goal: personText(raw.goal,'goal',8000), return_expectation: personText(raw.return_expectation,'return_expectation',4000), group: grouped ? Number(raw.group) : position }
   })
   const groups: typeof steps[] = []

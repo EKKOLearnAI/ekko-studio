@@ -5,17 +5,21 @@ import { SqliteMemoryStore } from '../../../../../../ekko-agent/src/memory/store
 import { createMemoryTools } from '../../../../../../ekko-agent/src/memory/tools'
 import type { MemoryRuntimeIdentity } from '../../../../../../ekko-agent/src/memory/types'
 import { getWebUiHome } from '../../public/config'
+import { requirePersonSession } from '../../repositories/person-session-store'
 import { personError } from '../../contracts/person'
 import { personUser } from './catalog'
 import { personUpdated } from '../../repositories/person-updates'
 
 const stores = new Map<string, { service: MemoryService; store: SqliteMemoryStore }>()
 
-/** One physical store per account; model Profiles never select the memory owner. */
-export function personMemory(userId: number, sessionId = `person-memory-${userId}`) {
+/** Unclassified Bots retain the existing account store. Project stores have independent recall and write scopes. */
+export function personMemory(userId: number, sessionId?: string) {
   if (!Number.isSafeInteger(userId) || userId < 1) throw personError('Invalid account', 403)
   personUser(userId)
-  const path = join(getWebUiHome(), 'person', String(userId), 'memory.db')
+  const projectId = sessionId ? requirePersonSession(userId, sessionId).project_id : null
+  const root = join(getWebUiHome(), 'person', String(userId))
+  const path = projectId ? join(root, 'projects', projectId, 'memory.db') : join(root, 'memory.db')
+  const contextId = projectId ? `${userId}:project:${projectId}` : String(userId)
   let memory = stores.get(path)
   if (!memory) {
     const store = new SqliteMemoryStore(new EkkoDatabaseManager({ databasePath: path }))
@@ -23,29 +27,29 @@ export function personMemory(userId: number, sessionId = `person-memory-${userId
     stores.set(path, memory)
   }
   const identity: MemoryRuntimeIdentity = {
-    sessionId, profileId: `person:${userId}`,
-    origin: { host: 'ekko-studio', namespace: 'person', contextId: String(userId) },
+    sessionId: sessionId || `person-memory-${userId}`, profileId: `person:${contextId}`,
+    origin: { host: 'ekko-studio', namespace: 'person', contextId },
     recallScopes: [{ type: 'profile' }], writeScopes: [{ type: 'profile' }], defaultWriteScope: { type: 'profile' },
   }
   return { service: memory.service, identity }
 }
 
-export async function personMemories(userId: number) {
-  const { service, identity } = personMemory(userId)
+export async function personMemories(userId: number, sessionId?: string) {
+  const { service, identity } = personMemory(userId, sessionId)
   return service.list({ profileId: identity.profileId, scopes: identity.recallScopes, limit: 500 })
 }
 
-export async function forgetPersonMemory(userId: number, id: string, revision: number) {
-  const { service, identity } = personMemory(userId)
+export async function forgetPersonMemory(userId: number, id: string, revision: number, sessionId?: string) {
+  const { service, identity } = personMemory(userId, sessionId)
   const result = await service.forget({ id, expectedRevision: revision, identity, mode: 'hard', actor: 'user', reason: 'User deleted this Person memory.' })
   if (!result.deletedIds.length) throw personError(result.reason || 'Memory not found or changed', 409)
   personUpdated(userId)
   return result
 }
 
-/** Background coordinators can read the account memory, but cannot write it. */
-export function personMemoryReadTools(userId: number) {
-  const { service, identity } = personMemory(userId)
+/** Background coordinators receive read-only access to their Bot’s memory scope. */
+export function personMemoryReadTools(userId: number, sessionId?: string) {
+  const { service, identity } = personMemory(userId, sessionId)
   return createMemoryTools(service, { writable: false }).map(tool => ({ ...tool.definition,
     async execute(args: Record<string, unknown>) {
       personUser(userId)

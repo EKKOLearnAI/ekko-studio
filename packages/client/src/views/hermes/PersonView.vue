@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { fetchAgentAvailabilitySnapshot } from '@/api/agent-status'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { getBaseUrl, getStoredUserId } from '@/api/client'
+import { usePersistentRecord } from '@/composables/usePersistentRecord'
 import { useAppStore } from '@/stores/hermes/app'
 import SessionListSidebar from '@/components/hermes/chat/SessionListSidebar.vue'
 import SessionSelectionToolbar from '@/components/hermes/chat/SessionSelectionToolbar.vue'
@@ -17,6 +19,7 @@ import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ChatInput from '@/components/hermes/chat/ChatInput.vue'
 import NewChatPage from '@/components/hermes/chat/NewChatPage.vue'
+import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.vue'
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
 import MessageList from '@/components/hermes/chat/MessageList.vue'
 import SessionTasksPanel from '@/components/hermes/tasks/SessionTasksPanel.vue'
@@ -85,6 +88,9 @@ const newConversationDefaults = ref<PersonSnapshot | null>(null)
 const newConversationModel = ref<PersonModel | null>(null)
 const newConversationEffort = ref('')
 const newConversationAgentId = ref<string | null>(null)
+const draftProjectId = ref<string | null>(null)
+const editingProject = ref(false)
+const draftGeneration = ref(0)
 const newConversationWorkspace = ref<string | null>(null)
 const duplicateBotName = ref(false)
 const createdConversation = ref<SessionSummary | null>(null)
@@ -127,11 +133,36 @@ const conversationMenuOptions = computed(() => [
 const sidebarSessions = computed(() => [...conversations.value]
   .sort((left, right) => Number(Boolean(right.is_pinned)) - Number(Boolean(left.is_pinned))
     || (Number(right.last_active || 0) - Number(left.last_active || 0)))
-  .map(mapHermesSession))
+)
+const { record: collapsedProjects, persist: saveCollapsedProjects } = usePersistentRecord(
+  `hermes.person.collapsedProjects:${getBaseUrl()}:${getStoredUserId() ?? ''}`,
+)
+function toggleProject(id: string) {
+  if (collapsedProjects[id]) delete collapsedProjects[id]
+  else collapsedProjects[id] = true
+  saveCollapsedProjects()
+}
+const projectGroups = computed(() => {
+  const groups = new Map<string, { label: string; sessions: ReturnType<typeof mapHermesSession>[] }>()
+  for (const session of sidebarSessions.value) {
+    const key = session.project_id || ''
+    let group = groups.get(key)
+    if (!group) {
+      group = { label: session.project_name || t('person.projectUnassigned'), sessions: [] }
+      groups.set(key, group)
+    }
+    group.sessions.push(mapHermesSession(session))
+  }
+  return Array.from(groups, ([id, group]) => ({ id, ...group }))
+})
+
 function resetConversationDraft() {
   newConversationBot.value = DEFAULT_PERSON_BOT_TYPE; newConversationName.value = selectedBotName.value
   newConversationModel.value = null; newConversationEffort.value = ''
   newConversationAgentId.value = null
+  draftProjectId.value = null
+  editingProject.value = false
+  draftGeneration.value++
   newConversationWorkspace.value = null; duplicateBotName.value = false
   newConversationDefaults.value = null; createdConversation.value = null
 }
@@ -261,7 +292,7 @@ async function saveConversationName() {
   finally { creating.value = false }
 }
 async function createDraftConversation(text?: string, attachments?: Attachment[]) {
-  if (!newConversationName.value.trim() || creating.value || (!text?.trim() && !attachments?.length)) return false
+  if (editingProject.value || !newConversationName.value.trim() || creating.value || (!text?.trim() && !attachments?.length)) return false
   if (!checkExecutionAgent()) return false
   personDeployment?.cancel()
   const deployment = prepareAgentDeployment(personLayout.value?.querySelector('.person-bot-option.selected img'), {
@@ -272,6 +303,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
   try {
     const created = createdConversation.value ?? await personRequest<SessionSummary>('/conversations', {
       title: newConversationName.value.trim(), bot_type: newConversationBot.value,
+      ...(draftProjectId.value ? { project_id: draftProjectId.value } : {}),
       ...(newConversationModel.value ? { model: newConversationModel.value } : {}), reasoning_effort: newConversationEffort.value,
       ...(newConversationAgentId.value ? { default_agent_id: newConversationAgentId.value } : {}),
       ...(newConversationWorkspace.value?.trim() ? { workspace: newConversationWorkspace.value.trim() } : {}), expected_revision: draftDefaults.value?.revision,
@@ -668,7 +700,7 @@ function selectDefaultAgent(agentId: string | null) {
   if (isNewConversation.value) newConversationAgentId.value = agentId
   else { optimisticAgentId.value = agentId; void saveSettings({ default_agent_id: agentId }) }
 }
-function memoryForget(memory: PersonMemory) { return act(() => personRequest('/memory', { id: memory.id, expected_revision: memory.revision, forget: true })) }
+function memoryForget(memory: PersonMemory) { return act(() => personRequest('/memory', { session_id: selectedSessionId.value, id: memory.id, expected_revision: memory.revision, forget: true })) }
 function scheduleAction(schedule: PersonSchedule, action: string) { return act(() => personRequest('/schedules/apply', { schedule_id: schedule.id, action, expected_revision: schedule.revision, idempotency_key: clientUuid() })) }
 function saveSchedule(input: Record<string, unknown>) { return act(() => personRequest('/schedules/apply', input)) }
 
@@ -731,12 +763,19 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           @select-all="selectAllConversations" @delete="deleteSelectedConversations" @cancel="toggleBatchMode" />
       </template>
       <template #default>
-            <SessionListItem v-for="session in sidebarSessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
-              :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
-              single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
-              :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
-              :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
-            <NButton v-if="nextOffset !== null" quaternary block @click="loadConversations(nextOffset!)">{{ t('person.older') }}</NButton>
+        <template v-for="group in projectGroups" :key="group.id">
+          <button type="button" class="person-project-heading" :aria-expanded="!collapsedProjects[group.id]" @click="toggleProject(group.id)">
+            <span class="project-chevron" aria-hidden="true"></span><span>{{ group.label }}</span>
+          </button>
+          <template v-if="!collapsedProjects[group.id]">
+            <SessionListItem v-for="session in group.sessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
+                :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
+                single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
+                :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
+                :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
+          </template>
+        </template>
+        <NButton v-if="nextOffset !== null" quaternary block @click="loadConversations(nextOffset!)">{{ t('person.older') }}</NButton>
       </template>
     </SessionListSidebar>
   <PageLoading :show="initializing || (!isNewConversation && chatStore.isLoadingMessages)" :inert="switchingConversation || undefined" initial-only class="person-view"
@@ -789,10 +828,11 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               {{ t('chat.workspace') }}
             </NTooltip>
           </div>
+          <PersonProjectPicker :key="draftGeneration" v-model:value="draftProjectId" :projects="draftDefaults?.projects" :disabled="draftLocked" @editing="editingProject = $event" />
           <span v-if="duplicateBotName" id="person-bot-name-error" class="person-name-error" role="alert">{{ t('person.botNameExists') }}</span>
         </div>
         <ChatInput draft hide-settings managed-reasoning-effort :persist-draft="false" :draft-config="draftConfig"
-          :send-disabled="!newConversationName.trim() || !currentModel || creating || settingsWrites > 0" :submit="createDraftConversation"
+          :send-disabled="editingProject || !newConversationName.trim() || !currentModel || creating || settingsWrites > 0" :submit="createDraftConversation"
           :model-label="modelLabel" :model-disabled="draftLocked" :model-expanded="showModelPicker"
           :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="draftLocked || !currentModel"
           :scoped-reasoning-efforts="draftReasoningEfforts" :default-effort-label="t('person.defaultEffort')"
@@ -907,6 +947,21 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .person-layout { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
+.person-project-heading {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 12px;
+  border: 0; border-radius: 6px; background: transparent; color: $text-secondary;
+  font: inherit; font-size: 12px; text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.person-project-heading:hover { background: var(--bg-hover); }
+.person-project-heading:focus-visible { outline: 2px solid $accent-primary; outline-offset: -2px; }
+.project-chevron {
+  width: 7px; height: 7px; flex: none; box-sizing: border-box;
+  border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.person-project-heading[aria-expanded="false"] .project-chevron { transform: rotate(-45deg); }
+.project-chevron:dir(rtl) { transform: rotate(-45deg); }
+.person-project-heading[aria-expanded="false"] .project-chevron:dir(rtl) { transform: rotate(45deg); }
 .person-new-name { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; font-size: 12px; color: $text-secondary; }
 .person-name-error { color: $error; }
 .person-new-name-input { display: flex; align-items: center; gap: 8px; }

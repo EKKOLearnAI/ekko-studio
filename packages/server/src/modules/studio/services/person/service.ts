@@ -1,3 +1,4 @@
+import { createPersonProject, listPersonProjects } from '../../repositories/person-projects'
 import { personMemories } from './memory'
 import { readPersonSession, personChatBusy } from './chat-agent'
 import { personError, personRevision, personText } from '../../contracts/person'
@@ -11,15 +12,20 @@ import { personHasPendingWork } from '../../repositories/person-history-store'
 import { personConversationFlows } from './flow-conversation'
 import { personBackgroundTaskCount } from '../../repositories/person-presence-store'
 
+export function addPersonProject(userId: number, name: unknown) {
+  personUser(userId)
+  return createPersonProject(userId, name)
+}
+
 export async function personSnapshot(userId: number, sessionId = '', options: { includeFlows?: boolean } = {}) {
   personUser(userId)
   const session = sessionId ? await readPersonSession(userId, sessionId) : { ...await effectivePersonSettings(userId), session: null }
   const busy = personChatBusy(userId, sessionId || undefined)
-  return { ...session, tasks: sessionId ? listPersonTasks(userId, '', 0, { sessionId, limit: 100 }) : [],
+  return { ...session, projects: listPersonProjects(userId), tasks: sessionId ? listPersonTasks(userId, '', 0, { sessionId, limit: 100 }) : [],
     active_tasks: sessionId ? listPersonTasks(userId, '', 0, { sessionId, limit: 100, activeOnly: true }) : [],
-    active_agent_task_count: sessionId ? personBackgroundTaskCount(userId, sessionId) : 0, memories: await personMemories(userId),
+    active_agent_task_count: sessionId ? personBackgroundTaskCount(userId, sessionId) : 0, memories: await personMemories(userId, sessionId || undefined),
     ...(options.includeFlows === false ? {} : sessionId ? personConversationFlows(userId,sessionId) : { flows:[],active_flow_count:0,active_flows:[] }),
-    schedules: listPersonSchedules(userId), interactions: personInteractions(userId), busy,
+    schedules: listPersonSchedules(userId, '', session.session?.project_id ?? null), interactions: personInteractions(userId, session.session?.project_id ?? null), busy,
     history_revision: session.session?.history_revision ?? 0, can_clear: !!session.session && !busy && !personHasPendingWork(userId, sessionId) }
 }
 export async function configurePerson(userId: number, input: Record<string, unknown>) {

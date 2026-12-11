@@ -203,6 +203,7 @@ export const SESSIONS_SCHEMA: Record<string, string> = {
   agent_mode: 'TEXT NOT NULL DEFAULT \'\'',
   agent_preset: 'TEXT NOT NULL DEFAULT \'\'',
   permission_mode: 'TEXT NOT NULL DEFAULT \'\'',
+  project_id: 'TEXT',
   bot_type: 'TEXT NOT NULL DEFAULT \'\'',
   agent_session_id: 'TEXT NOT NULL DEFAULT \'\'',
   agent_native_session_id: 'TEXT NOT NULL DEFAULT \'\'',

@@ -9,11 +9,12 @@ beforeEach(async () => {
   vi.doMock('../../packages/server/src/modules/studio/infrastructure/database/index', () => ({ getDb: () => db }))
   vi.doMock('../../packages/server/src/modules/studio/public/config', () => ({ config: { appHome: '/tmp' }, getWebUiHome: () => '/tmp' }))
   db.exec(`
-    CREATE TABLE sessions (id TEXT PRIMARY KEY, studio_user_id TEXT, title TEXT, bot_type TEXT);
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, studio_user_id TEXT, title TEXT, bot_type TEXT, project_id TEXT);
+    CREATE TABLE person_projects (id TEXT PRIMARY KEY, name TEXT, owner_user_id INTEGER);
     CREATE TABLE session_tasks (id TEXT PRIMARY KEY, owner_user_id INTEGER, session_id TEXT, title TEXT, summary TEXT, requirements_json TEXT);
     CREATE TABLE person_schedules (id TEXT PRIMARY KEY, owner_user_id INTEGER, session_id TEXT, task_id TEXT,
       mode TEXT, title TEXT, goal TEXT, expression TEXT, timezone TEXT, next_at INTEGER, state TEXT, created_at INTEGER);
-    INSERT INTO sessions VALUES ('person-main-a','1','开发 BOT','shuishui'),('person-main-b','1','备份 BOT','xingxing'),('person-main-other','2','Other account','xiaohe');
+    INSERT INTO sessions(id,studio_user_id,title,bot_type) VALUES ('person-main-a','1','开发 BOT','shuishui'),('person-main-b','1','备份 BOT','xingxing'),('person-main-other','2','Other account','xiaohe');
   `)
   store = await import('../../packages/server/src/modules/studio/repositories/person-store')
 })
@@ -49,7 +50,7 @@ it('does not expose another account’s task or BOT metadata through an inconsis
   schedule('bad-reference', 'person-main-other', 1, 'private-task')
   expect(store.listPersonSchedules(1)[0]).toMatchObject({ session_title: null, bot_type: null, task_title: null, task_goal: null })
 })
-it('includes account-wide schedules in snapshots regardless of the selected BOT', async () => {
+it('includes schedules from other unclassified Bots in unclassified snapshots', async () => {
   schedule('a'); schedule('b', 'person-main-b'); schedule('private', 'person-main-other', 2)
   vi.doMock('../../packages/server/src/modules/studio/services/person/memory', () => ({ personMemories: async () => [] }))
   vi.doMock('../../packages/server/src/modules/studio/services/person/chat-agent', () => ({ readPersonSession: async (_user: number, id: string) => ({ session: { id } }), personChatBusy: () => false }))

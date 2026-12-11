@@ -15,6 +15,10 @@ export function initPersonTables(db: DatabaseSync): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_person_goals ON session_tasks(owner_user_id, bot_id, updated_at);
     CREATE INDEX IF NOT EXISTS idx_person_session_goals ON session_tasks(owner_user_id, bot_id, session_id, updated_at, id);
+    CREATE TABLE IF NOT EXISTS person_projects (
+      id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+      UNIQUE(owner_user_id, name)
+    );
     CREATE TABLE IF NOT EXISTS person_accounts (
       user_id INTEGER PRIMARY KEY, settings_json TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0
     );

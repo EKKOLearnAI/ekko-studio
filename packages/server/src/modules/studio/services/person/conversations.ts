@@ -1,6 +1,7 @@
 import { personSessionId } from '../../contracts/person-session'
 import { personError, personRevision, personText } from '../../contracts/person'
 import { requireExistingWorkspaceDirectory } from '../workspace/directory'
+import { selectedPersonProject } from '../../repositories/person-projects'
 import { personCreationWorkspace } from './workspace'
 import { createSession, getSessionContextMessage } from '../../repositories/session-store'
 import { personDisplayMessages } from '../chat-run/person-display'
@@ -61,6 +62,7 @@ export async function createPersonConversation(userId: number, title: unknown, i
   personUser(userId)
   checkRevision()
   assertPersonBotNameAvailable(userId, name)
+  const project = selectedPersonProject(userId, input.project_id)
   const id = personSessionId()
   const workspace = personCreationWorkspace(input.workspace, settings.model?.profile || 'default', id)
   personTransaction(() => {
@@ -69,14 +71,14 @@ export async function createPersonConversation(userId: number, title: unknown, i
     checkRevision()
     if (defaultAgentId && !personSettings(userId).settings.agents.some(agent => agent.id === defaultAgentId)) throw personError('Execution agent not found', 404)
     requireExistingWorkspaceDirectory(workspace)
-    createSession({ id, user_id: userId, studio_user_id: userId, title: name, bot_type: bot.type,
+    createSession({ id, user_id: userId, studio_user_id: userId, title: name, bot_type: bot.type, project_id: project?.id ?? null,
       source: 'builtin_agent', agent: 'ekko-agent', agent_preset: 'person', agent_mode: 'scoped',
       profile: settings.model?.profile || 'default', workspace, push_enabled: false })
     personDb().prepare('INSERT INTO person_conversation_settings VALUES (?,?,?)')
       .run(id, userId, JSON.stringify({ model: initial.model, reasoningEffort: settings.reasoningEffort, workspace, defaultAgentId }))
   })
   personUpdated(userId)
-  return (await ensurePersonSession(userId, id)).session
+  return { ...(await ensurePersonSession(userId, id)).session, project_name: project?.name ?? null }
 }
 
 export async function deletePersonConversation(userId: number, sessionId: string, expectedRevision: unknown) {

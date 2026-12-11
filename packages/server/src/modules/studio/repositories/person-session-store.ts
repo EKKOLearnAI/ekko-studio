@@ -22,16 +22,25 @@ export function requirePersonSession(userId: number, sessionId: string) {
   return session!
 }
 
-export function listPersonSessions(userId: number, search = '', offset = 0, limit = 50) {
-  return personDb().prepare(`SELECT s.*, hit.id AS matched_message_id,
+export function requireProjectPeer(userId: number, sourceId: string, targetId: string) {
+  const source = requirePersonSession(userId, sourceId)
+  const target = sourceId === targetId ? source : requirePersonSession(userId, targetId)
+  if (source.project_id !== target.project_id) throw personError('Conversation not found in this project', 404)
+  return target
+}
+
+export function listPersonSessions(userId: number, search = '', offset = 0, limit = 50, projectId?: string | null) {
+  return personDb().prepare(`SELECT s.*, project.name AS project_name, hit.id AS matched_message_id,
     substr(hit.content,max(1,instr(lower(hit.content),lower(?))-80),240) AS snippet
-    FROM sessions s LEFT JOIN messages hit ON hit.id=(SELECT m.id FROM messages m
+    FROM sessions s LEFT JOIN person_projects project ON project.id=s.project_id AND project.owner_user_id=CAST(s.studio_user_id AS INTEGER)
+    LEFT JOIN messages hit ON hit.id=(SELECT m.id FROM messages m
       WHERE m.session_id=s.id AND ?!='' AND instr(lower(m.content),lower(?))>0 ORDER BY m.id DESC LIMIT 1)
     WHERE CAST(s.studio_user_id AS TEXT)=? AND s.id LIKE 'person-main-%'
+      AND (? OR s.project_id IS ?)
       AND (?='' OR instr(lower(s.title),lower(?))>0 OR hit.id IS NOT NULL)
     ORDER BY COALESCE(s.is_pinned, 0) DESC,s.last_active DESC,s.id LIMIT ? OFFSET ?`)
-    .all(search, search, search, String(userId), search, search, Math.min(100, Math.max(1, limit)), Math.max(0, offset))
-    .filter(session => !deleting.has(String(session.id))) as unknown as Array<NonNullable<ReturnType<typeof getSession>> & { matched_message_id: number | null; snippet: string | null }>
+    .all(search, search, search, String(userId), Number(projectId === undefined), projectId ?? null, search, search, Math.min(100, Math.max(1, limit)), Math.max(0, offset))
+    .filter(session => !deleting.has(String(session.id))) as unknown as Array<NonNullable<ReturnType<typeof getSession>> & { project_name: string | null; matched_message_id: number | null; snippet: string | null }>
 
 }
 
@@ -46,7 +55,7 @@ export function personSessionIds(userId: number): string[] {
 }
 
 /** Full prompt directory, independent of search pagination and message history. */
-export function personSessionDirectory(userId: number) {
-  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' ORDER BY id")
-    .all(String(userId)).filter(row => !deleting.has(String(row.id))) as Array<{ id: string; title: string | null }>
+export function personSessionDirectory(userId: number, projectId: string | null = null) {
+  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id IS ? ORDER BY id")
+    .all(String(userId), projectId).filter(row => !deleting.has(String(row.id))) as Array<{ id: string; title: string | null }>
 }
