@@ -277,16 +277,13 @@ export class NativeDeviceSwitcher {
       if (newInstance) {
         await this.devices().openInNewInstance(operation.target.id)
         if (this.disposed) return
-        // End checking before close: the native close guard deliberately blocks
-        // windows while checking, even if busy has already been reset.
-        operation.stage = 'confirm'
-        this.busy = false;this.window.setProgressBar(-1)
-        this.actionWindow?.close()
+        this.finishWindowHandoff()
         return
       }
       const outcome = await this.devices().switchTo(operation.target.id)
       if (outcome === 'focused' && !this.disposed) {
-        operation.stage = 'confirm';this.busy = false;this.window.setProgressBar(-1);this.actionWindow?.close();return
+        this.finishWindowHandoff()
+        return
       }
       if (this.disposed) return
       operation.stage = 'restarting'
@@ -297,6 +294,18 @@ export class NativeDeviceSwitcher {
       this.busy = false
       this.window.setProgressBar(-1)
     }
+    this.refresh()
+  }
+
+  private finishWindowHandoff() {
+    const action = this.actionWindow
+    this.actionWindow = null
+    this.operation = null
+    this.busy = false
+    this.window.setProgressBar(-1)
+    // The modal is hidden during the handoff. Complete the operation without
+    // waiting for a close event from that hidden window.
+    if (action && !action.isDestroyed()) action.destroy()
     this.refresh()
   }
 
