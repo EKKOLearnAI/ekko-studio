@@ -5,27 +5,43 @@ import { isIP } from 'node:net'
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os'
 import type { PeerConfig } from 'werift'
 
-type NetworkConfig = Pick<PeerConfig, 'iceInterfaceAddresses' | 'iceUseIpv4' | 'iceUseIpv6' | 'icePortRange'>
+type NetworkConfig = Pick<PeerConfig, 'iceInterfaceAddresses' | 'iceUseIpv4' | 'iceUseIpv6' | 'iceUseTcp' | 'icePortRange'>
 export type P2PRoute = { interface: string; family: 4 | 6; metric: number }
 const ignoredInterface = /^(?:lo\d*|loopback.*|utun\d*|tun\d*|tap\d*|wg\d*|tailscale.*|docker\d*|veth.*|br-.+|virbr\d*|vmnet\d*|vboxnet\d*|awdl\d*|llw\d*|gif\d*|stf\d*|bridge\d*|vethernet.*)$|clash|mihomo|wireguard|vpn/i
+const fallbackIgnoredInterface = /^(?:lo\d*|loopback.*|docker\d*|veth.*|br-.+|virbr\d*|vmnet\d*|vboxnet\d*|awdl\d*|llw\d*|gif\d*|stf\d*|bridge\d*|vethernet.*)$/i
 
 function usableAddress(address: string): boolean {
   if (isIP(address) === 4) return Number(address.split('.')[0]) < 224 && !/^(?:0\.|127\.|169\.254\.|198\.(?:18|19)\.)/.test(address)
   return isIP(address) === 6 && /^(?:[23]|f[cd])/i.test(address)
 }
 
-export function selectP2PNetwork(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>, routes: P2PRoute[] = [], interfaceName?: string): Partial<NetworkConfig> {
-  const eligible = Object.entries(interfaces).filter(([name]) => interfaceName ? name === interfaceName : !ignoredInterface.test(name))
+function pickAddresses(
+  candidates: [string, NetworkInterfaceInfo[] | undefined][],
+  routes: P2PRoute[],
+): { udp4?: string; udp6?: string } {
   const addresses: { udp4?: string; udp6?: string } = {}
   for (const family of [4, 6] as const) {
     const metric = (name: string) => Math.min(...routes.filter(route => route.family === family && route.interface === name).map(route => route.metric), Infinity)
-    const ranked = [...eligible].sort(([a], [b]) => metric(a) - metric(b))
+    const ranked = [...candidates].sort(([a], [b]) => metric(a) - metric(b))
     for (const [, entries] of ranked) {
       const matches = (entries || []).filter(entry => !entry.internal && isIP(entry.address) === family && usableAddress(entry.address))
       // Prefer globally routed IPv6 over a LAN-only ULA on the same interface.
       const address = family === 6 ? matches.find(entry => /^[23]/.test(entry.address)) || matches[0] : matches[0]
       if (address) { addresses[family === 4 ? 'udp4' : 'udp6'] = address.address; break }
     }
+  }
+  return addresses
+}
+
+export function selectP2PNetwork(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>, routes: P2PRoute[] = [], interfaceName?: string): Partial<NetworkConfig> {
+  const entries = Object.entries(interfaces)
+  const eligible = entries.filter(([name]) => interfaceName ? name === interfaceName : !ignoredInterface.test(name))
+  let addresses = pickAddresses(eligible, routes)
+  // If no physical interface has a usable address (e.g. VPN-only host), fall back
+  // to non-loopback/non-virtual-bridge interfaces while still excluding Fake-IPs.
+  if (!interfaceName && !addresses.udp4 && !addresses.udp6) {
+    const fallbackEligible = entries.filter(([name]) => !fallbackIgnoredInterface.test(name))
+    addresses = pickAddresses(fallbackEligible, routes)
   }
   if (!addresses.udp4 && !addresses.udp6) throw new Error('p2p_network_unavailable')
   return { iceInterfaceAddresses: addresses, iceUseIpv4: Boolean(addresses.udp4), iceUseIpv6: Boolean(addresses.udp6) }
@@ -45,6 +61,25 @@ export function parseLinuxP2PRoutes(ipv4: string, ipv6: string): P2PRoute[] {
       routes.push({ interface: fields[9], family: 6, metric: parseInt(fields[5], 16) || 0 })
     }
   }
+  return routes
+}
+
+export function parseDarwinP2PRoutes(ipv4: string, ipv6: string): P2PRoute[] {
+  const routes: P2PRoute[] = []
+  const parse = (output: string, family: 4 | 6) => {
+    let rank = 0
+    for (const line of output.split('\n')) {
+      const fields = line.trim().split(/\s+/)
+      if (fields.length >= 4 && fields[0] === 'default') {
+        const iface = fields[3]
+        if (iface && iface !== 'Netif') {
+          routes.push({ interface: iface, family, metric: rank++ })
+        }
+      }
+    }
+  }
+  parse(ipv4, 4)
+  parse(ipv6, 6)
   return routes
 }
 
@@ -78,6 +113,17 @@ async function defaultRoutes(platform: NodeJS.Platform): Promise<P2PRoute[]> {
     return parseWindowsP2PRoutes(await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script]))
   }
   if (platform === 'darwin') {
+    // Prefer netstat -rn so physical default uplinks remain visible even when
+    // a TUN/VPN owns the primary default route.
+    const netstat = await Promise.allSettled([
+      run('/usr/sbin/netstat', ['-rn', '-f', 'inet']),
+      run('/usr/sbin/netstat', ['-rn', '-f', 'inet6']),
+    ])
+    const parsed = parseDarwinP2PRoutes(
+      netstat[0].status === 'fulfilled' ? netstat[0].value : '',
+      netstat[1].status === 'fulfilled' ? netstat[1].value : '',
+    )
+    if (parsed.length) return parsed
     const results = await Promise.allSettled([run('/sbin/route', ['-n', 'get', 'default']), run('/sbin/route', ['-n', 'get', '-inet6', 'default'])])
     return results.flatMap((result, index) => {
       const name = result.status === 'fulfilled' ? /^\s*interface:\s*(\S+)\s*$/m.exec(result.value)?.[1] : undefined
@@ -92,6 +138,9 @@ export async function getP2PNetworkConfig(platform: NodeJS.Platform = process.pl
   const interfaceName = env.STUDIO_P2P_INTERFACE?.trim() || undefined
   if (!interfaceName) { try { routes = await defaultRoutes(platform) } catch { /* Use interface enumeration if route discovery is unavailable. */ } }
   const peer = selectP2PNetwork(networkInterfaces(), routes, interfaceName)
+  if (env.STUDIO_P2P_USE_TCP !== '0') {
+    peer.iceUseTcp = true
+  }
   const range = env.STUDIO_P2P_UDP_PORT_RANGE?.trim()
   if (range) {
     const match = /^(\d+)-(\d+)$/.exec(range)

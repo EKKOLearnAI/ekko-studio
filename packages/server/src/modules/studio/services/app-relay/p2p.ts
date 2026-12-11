@@ -8,14 +8,56 @@ import { P2PAssembler, P2P_EVENTS, encodeP2P, p2pFrames } from './p2p-wire'
 import { addP2PAdvertiseCandidates, getP2PNetworkConfig } from './p2p-network'
 import { resolveP2PSTUN } from './p2p-stun'
 
-export const P2P_STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302']
-type Session = { pc: RTCPeerConnection; socket: Socket; timer: NodeJS.Timeout; expires: number; channel?: RTCDataChannel; queue: string[]; queued: number; serial: number; assembler: P2PAssembler; inflight: number; drain?: NodeJS.Timeout }
+export const P2P_STUN_URLS = [
+  'stun:stun.cloudflare.com:3478',
+  'stun:stun.chat.bilibili.com:3478',
+  'stun:stun.l.google.com:19302',
+]
+
+// werift's initial ICE checks start inside setLocalDescription(answer) before
+// the answer reaches the App over signaling, and each check times out after
+// ~1.55s (50+100+200+400+800ms). Re-trigger failed checks across the punch
+// window so NAT hole punching overlaps with the App's checks.
+const PUNCH_RETRY_DELAYS_MS = [800, 2000, 3800, 6200, 9200]
+const NEGOTIATION_CONNECT_TIMEOUT_MS = 18_000
+const DISCONNECT_GRACE_MS = 5_000
+const CANDIDATE_PAIR_FAILED = 4
+
+type Session = {
+  pc: RTCPeerConnection
+  socket: Socket
+  timer: NodeJS.Timeout
+  expires: number
+  channel?: RTCDataChannel
+  queue: string[]
+  queued: number
+  serial: number
+  assembler: P2PAssembler
+  inflight: number
+  drain?: NodeJS.Timeout
+  connectTimer?: NodeJS.Timeout
+  disconnectTimer?: NodeJS.Timeout
+  punchTimers: NodeJS.Timeout[]
+}
 
 function candidateCounts(sdp: string) {
   const candidates = sdp.split(/\r?\n/).filter(line => line.startsWith('a=candidate:'))
-  return { total: candidates.length, host: candidates.filter(line => /\btyp host\b/.test(line)).length,
+  return {
+    total: candidates.length,
+    host: candidates.filter(line => /\btyp host\b/.test(line)).length,
     srflx: candidates.filter(line => /\btyp srflx\b/.test(line)).length,
-    relay: candidates.filter(line => /\btyp relay\b/.test(line)).length }
+    relay: candidates.filter(line => /\btyp relay\b/.test(line)).length,
+    udp: candidates.filter(line => /\budp\b/i.test(line)).length,
+    tcp: candidates.filter(line => /\btcp\b/i.test(line)).length,
+    ipv6: candidates.filter(line => {
+      const ip = line.split(/\s+/)[4] || ''
+      return ip.includes(':')
+    }).length,
+  }
+}
+
+export function stripEndOfCandidates(sdp: string): string {
+  return sdp.replace(/\r?\na=end-of-candidates(?=\r?\n|$)/g, '')
 }
 
 // The existing local relay performs every API/namespace authorization check.
@@ -54,18 +96,31 @@ export class P2PRelaySessions {
     try { network = await getP2PNetworkConfig() }
     catch { return { ok: false, error: 'p2p_invalid_network_config' } }
     if (this.offers.get(owner) !== attempt) return { ok: false, error: 'p2p_cancelled' }
-    const endpoints = await resolveP2PSTUN(stun)
+    const endpoints = await resolveP2PSTUN(stun, {
+      timeoutMs: 1800,
+      bindAddress: network.peer.iceInterfaceAddresses?.udp4,
+      probe: true,
+    })
     if (this.offers.get(owner) !== attempt) return { ok: false, error: 'p2p_cancelled' }
     const attemptId = randomUUID()
     logger.info({ attemptId, stage: 'offer', candidates: candidateCounts(input.sdp), stun: endpoints.diagnostics }, '[app-p2p] negotiation')
     const pc = new PeerConnection({ iceServers: endpoints.urls.map(url => ({ urls: url })), ...network.peer })
     const socket = io(`${this.localBaseUrl}/app-relay`, { auth: localAuth, transports: ['websocket'], forceNew: true, autoConnect: false, reconnection: false, timeout: 8000 })
-    const session: Session = { pc, socket, timer: setInterval(() => { if (this.sessions.get(owner) === session && Date.now() > session.expires) this.close(owner) }, 5000), expires: Date.now() + 45_000, queue: [], queued: 0, serial: 0, assembler: new P2PAssembler(), inflight: 0 }
+    const session: Session = {
+      pc, socket,
+      timer: setInterval(() => { if (this.sessions.get(owner) === session && Date.now() > session.expires) this.close(owner) }, 5000),
+      expires: Date.now() + 45_000, queue: [], queued: 0, serial: 0, assembler: new P2PAssembler(), inflight: 0, punchTimers: [],
+    }
     session.timer.unref()
     this.sessions.set(owner, session)
     this.offers.delete(owner)
     const current = () => this.sessions.get(owner) === session
     const close = () => { if (current()) this.close(owner) }
+    const clearPunchTimers = () => {
+      for (const timer of session.punchTimers) clearTimeout(timer)
+      session.punchTimers.length = 0
+      if (session.connectTimer) { clearTimeout(session.connectTimer); session.connectTimer = undefined }
+    }
     socket.on('disconnect', close)
     socket.onAny((event: string, ...args: unknown[]) => {
       if (!current()) return
@@ -75,7 +130,20 @@ export class P2PRelaySessions {
     pc.connectionStateChange.subscribe(state => {
       if (!current()) return
       logger.info({ attemptId, stage: 'connection', state }, '[app-p2p] negotiation')
-      if (state === 'failed' || state === 'closed' || state === 'disconnected') close()
+      if (state === 'connected') {
+        clearPunchTimers()
+        if (session.disconnectTimer) { clearTimeout(session.disconnectTimer); session.disconnectTimer = undefined }
+      } else if (state === 'disconnected') {
+        if (!session.disconnectTimer) {
+          session.disconnectTimer = setTimeout(() => {
+            session.disconnectTimer = undefined
+            if (current() && pc.connectionState === 'disconnected') close()
+          }, DISCONNECT_GRACE_MS)
+          session.disconnectTimer.unref()
+        }
+      } else if (state === 'failed' || state === 'closed') {
+        close()
+      }
     })
     pc.onDataChannel.subscribe(channel => {
       if (!current() || channel.label !== 'ekko-relay-v1' || session.channel) { channel.close(); return }
@@ -85,7 +153,18 @@ export class P2PRelaySessions {
       channel.stateChange.subscribe(state => {
         if (!current()) return
         if (state === 'open') {
+          clearPunchTimers()
           if (!this.direct(pc)) { close(); return }
+          const selected = pc.iceTransports.map(t => t.getSelectedCandidatePair()).find(Boolean)
+          logger.info({
+            attemptId,
+            stage: 'ready',
+            selected: selected ? {
+              localType: /\btyp (\S+)/.exec(selected.local.candidate)?.[1],
+              remoteType: /\btyp (\S+)/.exec(selected.remote.candidate)?.[1],
+              protocol: /^\S+ \d+ (\S+)/.exec(selected.local.candidate)?.[1]?.toLowerCase(),
+            } : undefined,
+          }, '[app-p2p] negotiation')
           this.send(owner, { kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false })
         }
         if (state === 'closed') close()
@@ -100,17 +179,60 @@ export class P2PRelaySessions {
         socket.connect()
       })
       if (this.sessions.get(owner) !== session) throw new Error('p2p_cancelled')
-      await pc.setRemoteDescription({ type: 'offer', sdp: input.sdp })
+      // Hold remoteCandidatesEnd open during the punch window so werift does
+      // not fail ICE after its initial 1.55s check before the App receives the answer.
+      await pc.setRemoteDescription({ type: 'offer', sdp: stripEndOfCandidates(input.sdp) })
       await pc.setLocalDescription(await pc.createAnswer())
       if (this.sessions.get(owner) !== session) throw new Error('p2p_cancelled')
       const sdp = addP2PAdvertiseCandidates(pc.localDescription!.sdp, network.advertiseAddresses)
+      this.schedulePunchRetries(owner, session, attemptId)
       logger.info({ attemptId, stage: 'answer', candidates: candidateCounts(sdp) }, '[app-p2p] negotiation')
       return { ok: true, type: 'answer', sdp }
-    } catch {
-      logger.warn({ attemptId, stage: 'failed' }, '[app-p2p] negotiation')
+    } catch (error) {
+      logger.warn({ attemptId, stage: 'failed', error: error instanceof Error ? error.message : String(error) }, '[app-p2p] negotiation')
       if (this.sessions.get(owner) === session) this.close(owner)
       return { ok: false, error: 'p2p_unavailable' }
     }
+  }
+
+  private schedulePunchRetries(owner: string, session: Session, attemptId: string): void {
+    const current = () => this.sessions.get(owner) === session
+    const repunch = () => {
+      if (!current() || session.channel?.readyState === 'open' || session.pc.connectionState === 'connected') return
+      let triggered = 0
+      for (const transport of session.pc.iceTransports) {
+        const conn = (transport as unknown as { connection?: any }).connection
+        if (!conn || conn.nominated || conn.state === 'connected' || conn.state === 'completed' || conn.state === 'closed') continue
+        const failedPairs = Array.isArray(conn.checkList)
+          ? conn.checkList.filter((pair: any) => pair?.state === CANDIDATE_PAIR_FAILED)
+          : []
+        failedPairs.forEach((pair: any, index: number) => {
+          const paceTimer = setTimeout(() => {
+            if (!current() || conn.nominated || conn.state === 'closed' || pair.state !== CANDIDATE_PAIR_FAILED) return
+            try { pair.handle = conn.checkStart(pair) } catch { /* ignore */ }
+          }, index * 20)
+          paceTimer.unref()
+          session.punchTimers.push(paceTimer)
+          triggered++
+        })
+      }
+      if (triggered > 0) {
+        logger.debug({ attemptId, stage: 'repunch', triggered }, '[app-p2p] negotiation')
+      }
+    }
+    for (const delayMs of PUNCH_RETRY_DELAYS_MS) {
+      const timer = setTimeout(repunch, delayMs)
+      timer.unref()
+      session.punchTimers.push(timer)
+    }
+    session.connectTimer = setTimeout(() => {
+      session.connectTimer = undefined
+      if (current() && session.channel?.readyState !== 'open') {
+        logger.info({ attemptId, stage: 'connect_timeout' }, '[app-p2p] negotiation')
+        this.close(owner)
+      }
+    }, NEGOTIATION_CONNECT_TIMEOUT_MS)
+    session.connectTimer.unref()
   }
 
   keepalive(owner: string): { ok: boolean } {
@@ -122,7 +244,13 @@ export class P2PRelaySessions {
     this.offers.delete(owner)
     const session = this.sessions.get(owner)
     if (session) {
-      this.sessions.delete(owner); clearInterval(session.timer); clearTimeout(session.drain)
+      this.sessions.delete(owner)
+      clearInterval(session.timer)
+      clearTimeout(session.drain)
+      clearTimeout(session.connectTimer)
+      clearTimeout(session.disconnectTimer)
+      for (const timer of session.punchTimers) clearTimeout(timer)
+      session.punchTimers.length = 0
       session.assembler.clear(); session.queue.length = 0
       session.socket.disconnect(); void session.pc.close().catch(() => undefined)
     }
