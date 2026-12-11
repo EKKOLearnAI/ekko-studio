@@ -83,8 +83,11 @@ export async function synchronizeHermesProvider(profile: string): Promise<void> 
     })
     const previousModel = typeof original.model === 'object' && original.model ? original.model : {}
     const { base_url, api_key, api_mode, ...modelOptions } = { ...previousModel, ...selection }
+    // Projection owns routing and credentials; keep user-set provider options such as extra_body.
+    const previousProvider = original.providers?.ekkostudio
+    const retainedProviderOptions = previousProvider && typeof previousProvider === 'object' && !Array.isArray(previousProvider) ? previousProvider : {}
     if (!keepLegacy) delete original.custom_providers
-    original.providers = { ...(keepLegacy ? original.providers : {}), ekkostudio: { name: 'ekkostudio', base_url: studioModelGatewayUrl(), api_key: credential.token,
+    original.providers = { ...(keepLegacy ? original.providers : {}), ekkostudio: { ...retainedProviderOptions, name: 'ekkostudio', base_url: studioModelGatewayUrl(), api_key: credential.token,
       api_mode: 'codex_responses', models: [...new Set(models)], extra_headers: { 'User-Agent': 'hermes-agent', 'x-studio-profile': profile } } }
     original.model = { ...modelOptions, provider: defaultProvider === 'moa' ? 'moa' : 'ekkostudio', default: routedDefault }
     if (keepLegacy) return { files: { [configPath]: YAML.dump(original, { lineWidth: -1, noRefs: true }), [marker]: stamp }, result: undefined }
