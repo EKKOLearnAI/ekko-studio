@@ -40,7 +40,7 @@ export function advancePersonFlow(task: PersonTask, message: unknown, origin?: P
   if (run.state !== 'finished' || run.requirements_revision !== task.requirements_revision || (origin?.returnExecutionId && origin.returnExecutionId !== run.id)) throw personError('Current stage has not succeeded', 409)
   const evidence = personText(message, 'message', 4000)
   const next = flow.steps[flow.index]
-  if (next) requirePersonSession(task.owner_user_id, next.session_id)
+  if (next) requireProjectPeer(task.owner_user_id, task.session_id, next.session_id)
   // Retire old callbacks in the same commit that changes ownership, so retries cannot advance twice.
   db.prepare("UPDATE person_deliveries SET state='cancelled',updated_at=? WHERE execution_id IN (SELECT id FROM person_executions WHERE task_id=?) AND state IN ('waiting','pending','queued')").run(now, task.id)
   db.prepare("UPDATE person_deliveries SET state='handled',updated_at=? WHERE execution_id=?").run(now, run.id)

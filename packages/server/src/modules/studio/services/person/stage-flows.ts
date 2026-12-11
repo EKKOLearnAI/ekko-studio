@@ -123,7 +123,7 @@ export async function controlPersonFlow(userId: number, input: Record<string, un
         if (db.prepare(`SELECT 1 FROM person_stage_tasks l JOIN person_stages s ON s.id=l.stage_id JOIN person_executions e ON e.task_id=l.task_id
           WHERE s.flow_id=? AND s.group_position=? AND s.state IN ('active','failed') AND l.generation>=?
           AND e.state IN ('pending','queued','starting','running','stopping','waiting_person','waiting_user','waiting_approval')`).get(id,flow.current_position,flow.round_generation)) throw personError('Wait for stage workers to finish stopping',409)
-        for (const stage of active) requirePersonSession(userId,stage.session_id)
+        for (const stage of flow.stages) requireProjectPeer(userId, flow.creator_session_id, stage.session_id)
       } else {
         for (const stage of active) {
           const candidate = stageConfirmation({flowId:id,stageId:stage.id,generation:flow.generation})

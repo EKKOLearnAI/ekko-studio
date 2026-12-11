@@ -1,16 +1,16 @@
 import { personSessionId } from '../../contracts/person-session'
 import { personError, personRevision, personText } from '../../contracts/person'
 import { requireExistingWorkspaceDirectory } from '../workspace/directory'
-import { selectedPersonProject } from '../../repositories/person-projects'
+import { hasProjectCollaboration, selectedPersonProject } from '../../repositories/person-projects'
 import { personCreationWorkspace } from './workspace'
 import { createSession, getSessionContextMessage } from '../../repositories/session-store'
 import { personDisplayMessages } from '../chat-run/person-display'
 import { assertPersonBotNameAvailable, beginPersonSessionDeletion, listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
-import { clearPersonHistory } from '../../repositories/person-history-store'
+import { clearPersonHistory, personHasPendingWork } from '../../repositories/person-history-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { getChatRunServer } from '../../public/chat-run'
 import { effectivePersonSettings, personUser, personModelSelection, validatePersonSelection, PERSON_REASONING_EFFORTS } from './catalog'
-import { ensurePersonSession } from './chat-agent'
+import { ensurePersonSession, personChatBusy } from './chat-agent'
 import { stopPersonSessionTasks } from './tasks'
 import { stopPersonSessionFlows } from './stage-flows'
 import { DEFAULT_PERSON_BOT_TYPE, personBot } from '../../../../../../shared/person-bots'
@@ -79,6 +79,32 @@ export async function createPersonConversation(userId: number, title: unknown, i
   })
   personUpdated(userId)
   return { ...(await ensurePersonSession(userId, id)).session, project_name: project?.name ?? null }
+}
+
+export function movePersonConversation(userId: number, sessionId: string, input: Record<string, unknown>) {
+  personUser(userId)
+  for (const key of ['project_id', 'expected_project_id']) {
+    const value = input[key]
+    if (value !== null && (typeof value !== 'string' || !value.trim())) {
+      throw personError(`Expected ${key} to be a project ID or null`)
+    }
+  }
+  return personTransaction(() => {
+    const session = requirePersonSession(userId, sessionId)
+    const project = selectedPersonProject(userId, input.project_id)
+    const result = { id: sessionId, project_id: project?.id ?? null, project_name: project?.name ?? null }
+    const current = session.project_id ?? null
+    if (current === result.project_id) return result
+    if (current !== input.expected_project_id) throw personError('Bot project changed; reopen the project picker', 409)
+    const db = personDb()
+    if (personChatBusy(userId, sessionId) || personHasPendingWork(userId, sessionId) || hasProjectCollaboration(userId, sessionId)) {
+      throw personError('Finish or stop active Bot work before moving projects', 409)
+    }
+    // Context indexes and in-flight history snapshots are keyed by history revision.
+    db.prepare('UPDATE sessions SET project_id=?, history_revision=history_revision+1 WHERE id=?').run(result.project_id, sessionId)
+    personUpdated(userId)
+    return result
+  })
 }
 
 export async function deletePersonConversation(userId: number, sessionId: string, expectedRevision: unknown) {

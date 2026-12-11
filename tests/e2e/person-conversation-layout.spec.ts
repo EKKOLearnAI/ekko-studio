@@ -80,7 +80,7 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
     else if (u.pathname === '/api/studio/person') {
       const session = sessions.find(s => s.id === u.searchParams.get('session_id'))
       const ownTasks = tasks.filter(t => t.session_id === session?.id)
-      json = { session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
+      json = { projects: [{id:'design',name:'设计'}], session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
     } else if (/\/person\/tasks\/[^/]+\/chat$/.test(u.pathname)) {
       const task = tasks.find(t => u.pathname.includes('/' + t.id + '/'))!
       if (request.method() === 'POST') posts.push({ path: u.pathname, body: request.postDataJSON() })
@@ -259,6 +259,37 @@ test('collapses Bot projects independently and restores the sidebar preference a
   await group('未归属').click()
   await row('日常助手').click()
   await expect(page.locator('.person-title')).toHaveText('日常助手')
+})
+
+test('moves a Bot from its context menu and expands the destination project', async ({ page }) => {
+  const { sessions } = await setup(page)
+  Object.assign(sessions[1], { project_id: 'design', project_name: '设计' })
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  const destination = sidebar.getByRole('button', { name: '设计', exact: true })
+  await destination.click()
+  await expect(destination).toHaveAttribute('aria-expanded', 'false')
+  const writes: unknown[] = []
+  await page.route('**/person/conversations/person-main-a/project', route => {
+    expect(route.request().method()).toBe('PUT')
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    Object.assign(sessions[0], { project_id: body.project_id, project_name: '设计' })
+    return route.fulfill({ json: sessions[0] })
+  })
+  const row = sidebar.locator('.session-item').filter({ hasText: '日常助手' })
+  await row.click({ button: 'right' })
+  await page.getByText('移动到项目…', { exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio', { name: '未归属' })).toBeChecked()
+  await dialog.getByText('设计', { exact: true }).click()
+  await expect(dialog.getByText(/历史对话/)).toBeVisible()
+  await dialog.getByRole('button', { name: '移动到「设计」' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(destination).toHaveAttribute('aria-expanded', 'true')
+  expect(writes).toEqual([{ project_id: 'design', expected_project_id: null }])
+  await destination.click()
+  await expect(row).toBeHidden()
 })
 
 test('pins Person conversations ahead of newer unpinned conversations and persists the pin state', async ({ page }) => {

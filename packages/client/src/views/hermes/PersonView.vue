@@ -14,7 +14,7 @@ import { usePageSidebarState } from '@/composables/usePageSidebar'
 import { batchDeleteSessions, renameSession, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
 import { ref, nextTick, onMounted, onBeforeUnmount, computed, watch, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NInput, NButton, NAlert, NTabs, NTabPane, NDrawer, NDrawerContent, NTooltip, NModal, NPopconfirm, NDropdown, useMessage } from 'naive-ui'
+import { NInput, NRadio, NRadioGroup, NButton, NAlert, NTabs, NTabPane, NDrawer, NDrawerContent, NTooltip, NModal, NPopconfirm, NDropdown, useMessage } from 'naive-ui'
 import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ChatInput from '@/components/hermes/chat/ChatInput.vue'
@@ -127,6 +127,7 @@ const conversationMenuOptions = computed(() => [
     disabled: pending.value || pinningConversationId.value === contextConversationId.value,
   },
   { key: 'rename', label: t('chat.rename'), disabled: pending.value },
+  { key: 'move-project', label: t('person.projectMove'), disabled: pending.value },
   { key: 'delete', label: t('common.delete'), disabled: pending.value },
   { key: 'batch', label: t('chat.toggleBatchMode'), disabled: pending.value },
 ])
@@ -193,13 +194,18 @@ function selectConversationAction(action: string) {
   const session = conversations.value.find(item => item.id === contextConversationId.value)
   if (!session || pending.value) return
   error.value = ''
-  if (action !== 'batch' && isMobile.value) showSessions.value = false
+  if (action !== 'batch' && action !== 'move-project' && isMobile.value) showSessions.value = false
   if (action === 'pin') {
     void toggleConversationPinned(session)
   } else if (action === 'rename') {
     renameConversationId.value = session.id
     conversationName.value = session.title || ''
     showCreate.value = true
+  } else if (action === 'move-project') {
+    moveSource.value = { ...session }
+    moveTarget.value = session.project_id || ''
+    moveError.value = ''
+    showMoveProject.value = true
   } else if (action === 'delete') {
     deleteConversationId.value = session.id
     showDeleteConversation.value = true
@@ -207,6 +213,41 @@ function selectConversationAction(action: string) {
     batchMode.value = true
     selectedConversationIds.value = new Set([session.id])
   }
+}
+const showMoveProject = ref(false)
+const moveSource = ref<SessionSummary | null>(null)
+const moveTarget = ref('')
+const movingProject = ref(false)
+const moveError = ref('')
+const moveChoices = computed(() => [
+  { id: '', name: t('person.projectUnassigned') },
+  ...(data.value?.projects || []),
+])
+const moveTargetName = computed(() => moveChoices.value.find(project => project.id === moveTarget.value)?.name || '')
+async function moveConversation() {
+  const source = moveSource.value
+  if (!source || movingProject.value || moveTarget.value === (source.project_id || '')) return false
+  movingProject.value = true
+  moveError.value = ''
+  try {
+    const moved = await personRequest<Pick<SessionSummary, 'id' | 'project_id' | 'project_name'>>(
+      `/conversations/${encodeURIComponent(source.id)}/project`,
+      { project_id: moveTarget.value || null, expected_project_id: source.project_id ?? null }, 'PUT', lifetime.signal)
+    if (disposed) return false
+    const row = conversations.value.find(item => item.id === source.id)
+    if (row) Object.assign(row, moved)
+    else conversations.value.push({ ...source, ...moved })
+    const group = moved.project_id || ''
+    if (collapsedProjects[group]) toggleProject(group)
+    showMoveProject.value = false
+    void refresh()
+  } catch (e) {
+    const reason = String(e)
+    moveError.value = reason.includes('active Bot work') ? t('person.projectMoveBusy')
+      : reason.includes('Bot project changed') ? t('person.projectMoveStale') : reason
+    if (reason.includes('Bot project changed')) void loadConversations().catch(() => {})
+  } finally { movingProject.value = false }
+  return false
 }
 async function toggleConversationPinned(session: SessionSummary) {
   if (pending.value || pinningConversationId.value) return
@@ -261,10 +302,19 @@ async function deleteSelectedConversations() {
 let conversationRequestSequence = 0
 async function loadConversations(offset = 0) {
   const request = ++conversationRequestSequence
-  const result = await personRequest<{ sessions: SessionSummary[]; next_offset: number | null }>(`/conversations?offset=${offset}`, undefined, 'GET', lifetime.signal)
-  if (disposed || request !== conversationRequestSequence) return
-  conversations.value = offset ? [...conversations.value, ...result.sessions.filter(session => !conversations.value.some(existing => existing.id === session.id))] : result.sessions
-  nextOffset.value = result.next_offset
+  // A project move broadcasts a refresh. Keep Bots on already loaded pages visible.
+  const visibleCount = offset ? 0 : conversations.value.length
+  const rows = new Map((offset ? conversations.value : []).map(session => [session.id, session]))
+  let cursor: number | null = offset
+  do {
+    const page: { sessions: SessionSummary[]; next_offset: number | null } = await personRequest(
+      `/conversations?offset=${cursor}`, undefined, 'GET', lifetime.signal)
+    if (disposed || request !== conversationRequestSequence) return
+    for (const session of page.sessions) rows.set(session.id, session)
+    cursor = page.next_offset
+  } while (cursor !== null && cursor < visibleCount)
+  conversations.value = [...rows.values()]
+  nextOffset.value = cursor
 }
 function selectConversation(id: string) {
   if (batchMode.value) { toggleConversationSelection(id); return }
@@ -934,6 +984,17 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
   </PageLoading>
     <NDropdown trigger="manual" placement="bottom-start" :show="showConversationMenu" :x="conversationMenuX" :y="conversationMenuY" :options="conversationMenuOptions"
       @select="selectConversationAction" @clickoutside="showConversationMenu = false" />
+    <NModal v-model:show="showMoveProject" preset="dialog" :title="t('person.projectMove')" :show-icon="false"
+      :positive-text="t('person.projectMoveTo', { name: moveTargetName })" :negative-text="t('common.cancel')"
+      :positive-button-props="{ loading: movingProject, disabled: moveTarget === (moveSource?.project_id || '') }"
+      :negative-button-props="{ disabled: movingProject }" :closable="!movingProject" :mask-closable="!movingProject" :close-on-esc="!movingProject"
+      @positive-click="moveConversation">
+      <NRadioGroup v-model:value="moveTarget" class="project-move-options" :aria-label="t('person.project')" :disabled="movingProject">
+        <NRadio v-for="project in moveChoices" :key="project.id" :value="project.id">{{ project.name }}</NRadio>
+      </NRadioGroup>
+      <p>{{ t('person.projectMoveHint') }}</p>
+      <NAlert v-if="moveError" type="error">{{ moveError }}</NAlert>
+    </NModal>
     <NModal v-model:show="showCreate" preset="dialog" :title="renameConversationId ? t('chat.renameSession') : t('person.newConversation')" :positive-text="renameConversationId ? t('common.ok') : t('common.create')" :negative-text="t('common.cancel')"
       :positive-button-props="{ loading: creating, disabled: !conversationName.trim() }" :mask-closable="!creating" :close-on-esc="!creating" @positive-click="saveConversationName">
       <NInput v-model:value="conversationName" :maxlength="100" :placeholder="t('person.conversationName')" :input-props="{ 'aria-label': t('person.conversationName') }" @keydown.enter.prevent="saveConversationName" />
@@ -950,6 +1011,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .person-layout { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
+.project-move-options { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
 .person-project-heading {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 12px;
   border: 0; border-radius: 6px; background: transparent; color: $text-secondary;

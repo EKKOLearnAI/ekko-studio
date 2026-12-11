@@ -13,7 +13,7 @@ import { botVerificationPrompt } from './acceptance-prompt'
 import { validatePersonSelection } from './catalog'
 import { savePersonTaskOrigin } from './delivery'
 import { linkPersonStageTask } from '../../repositories/person-stage-store'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { normalizeBotAcceptanceDecision } from './acceptance-decision'
 
 type Input = Parameters<ReturnType<typeof personRuntime>['execute']>[0]
@@ -36,7 +36,7 @@ export async function validateBotVerifier(userId: number, task: PersonTask) {
   const a=botAcceptance(task)
   if (!a || a.orchestration!=='bot_tasks') throw personError('This execution does not use Bot-dispatched acceptance',409)
   const {config}=currentParent(userId,a.execution_id)
-  requirePersonSession(userId,config.reviewer_session_id || task.session_id)
+  requireProjectPeer(userId,task.session_id,config.reviewer_session_id || task.session_id)
   await validatePersonSelection(userId,config.verifier_selection)
 }
 /** Called inside the host operation transaction. First call creates a task; rechecks reuse it. */
@@ -47,7 +47,7 @@ export function queueBotVerification(userId: number, task: PersonTask, origin?: 
   if (run.state!=='finished' || !['awaiting_dispatch','awaiting_review'].includes(receipt.state)) throw personError('Wait for a development result, or repair the reported defects first',409)
   if (!receipt.deadline || receipt.deadline<=Date.now() || receipt.attempt>=config.max_attempts) throw personError('Acceptance budget exhausted; inspect and explicitly continue development',409)
   const db=personDb(), old=link(task.id)
-  const reviewerSession=requirePersonSession(userId,config.reviewer_session_id || task.session_id).id
+  const reviewerSession=requireProjectPeer(userId,task.session_id,config.reviewer_session_id || task.session_id).id
   let verifier: PersonTask
   if (old) {
     verifier=getPersonTask(userId,String(old.verification_task_id))

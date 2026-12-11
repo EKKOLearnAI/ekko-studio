@@ -34,10 +34,11 @@ export function getPersonFlow(userId: number, id: string): PersonConversationFlo
   const confirmationError = db.prepare("SELECT c.reason FROM person_stage_confirmations c JOIN person_stages s ON s.id=c.stage_id WHERE s.flow_id=? AND c.generation=? AND c.state='blocked' AND c.reason!='' ORDER BY c.updated_at DESC LIMIT 1").get(id,row.generation)?.reason || ''
   return { ...row, stages, error:error || confirmationError } as unknown as PersonConversationFlow
 }
-export function listPersonFlows(userId: number, sessionId = '', offset = 0) {
+export function listPersonFlows(userId: number, sessionId = '', offset = 0, projectId?: string | null) {
+  const project = projectId === undefined ? '' : 'AND f.creator_session_id IN (SELECT id FROM sessions WHERE project_id IS ?)'
   return personDb().prepare(`SELECT f.id FROM person_flows f WHERE owner_user_id=? AND
     (?='' OR creator_session_id=? OR EXISTS(SELECT 1 FROM person_stages s WHERE s.flow_id=f.id AND s.session_id=?))
-    ORDER BY updated_at DESC,id LIMIT 50 OFFSET ?`).all(userId, sessionId, sessionId, sessionId, offset).map(row => getPersonFlow(userId, String(row.id)))
+    ${project} ORDER BY updated_at DESC,id LIMIT 50 OFFSET ?`).all(userId, sessionId, sessionId, sessionId, ...(projectId === undefined ? [] : [projectId]), offset).map(row => getPersonFlow(userId, String(row.id)))
 }
 /** Activity is independent of the history page, which may contain only settled flows. */
 export function personFlowActivity(userId: number, sessionId: string) {
