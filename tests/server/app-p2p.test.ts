@@ -4,7 +4,7 @@ import type { NetworkInterfaceInfo } from 'node:os'
 import { Server } from 'socket.io'
 import { RTCPeerConnection } from 'werift'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseDarwinP2PRoutes, selectP2PNetwork } from '../../packages/server/src/modules/studio/services/app-relay/p2p-network'
+import { getP2PNetworkConfig, parseDarwinP2PRoutes, selectP2PNetwork } from '../../packages/server/src/modules/studio/services/app-relay/p2p-network'
 import { clearP2PSTUNCache, resolveP2PSTUN } from '../../packages/server/src/modules/studio/services/app-relay/p2p-stun'
 import { P2PRelaySessions, stripEndOfCandidates } from '../../packages/server/src/modules/studio/services/app-relay/p2p'
 import { P2PAssembler } from '../../packages/server/src/modules/studio/services/app-relay/p2p-wire'
@@ -63,6 +63,13 @@ describe('p2p-network', () => {
       tailscale0: [iface('100.64.0.12')],
     })
     expect(selected.iceInterfaceAddresses).toEqual({ udp4: '100.64.0.12' })
+  })
+
+  it('keeps ICE-TCP opt-in so WAN hole punching prioritizes UDP candidates', async () => {
+    const defaultCfg = await getP2PNetworkConfig(process.platform, {})
+    expect(defaultCfg.peer.iceUseTcp).toBeUndefined()
+    const optInCfg = await getP2PNetworkConfig(process.platform, { STUDIO_P2P_USE_TCP: '1' })
+    expect(optInCfg.peer.iceUseTcp).toBe(true)
   })
 })
 
@@ -141,6 +148,7 @@ describe('p2p negotiation', () => {
         auth: { token: 'local-token' },
       })
       expect(answer.ok).toBe(true)
+      expect(String(answer.sdp)).not.toMatch(/^a=candidate:\S+ \d+ tcp\b/im)
       // Simulate slow cloud signaling + mobile network latency (> werift's 1.55s initial check timeout).
       await new Promise(resolve => setTimeout(resolve, 2200))
       await clientPc.setRemoteDescription({ type: 'answer', sdp: String(answer.sdp) })
@@ -152,4 +160,44 @@ describe('p2p negotiation', () => {
       await new Promise<void>(resolve => io.close(() => resolve()))
     }
   }, 15_000)
+
+  it('re-triggers failed UDP ICE checks even after werift marks local gathering completed', async () => {
+    process.env.STUDIO_P2P_STUN_URLS = ''
+    const http = createServer()
+    const io = new Server(http)
+    io.of('/app-relay').on('connection', socket => {
+      socket.emit('relay.ready', { role: 'app' })
+    })
+    await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
+    const baseUrl = `http://127.0.0.1:${(http.address() as { port: number }).port}`
+    const sessions = new P2PRelaySessions(baseUrl)
+    const clientPc = new RTCPeerConnection({ iceServers: [] })
+    try {
+      clientPc.createDataChannel('ekko-relay-v1', { ordered: true })
+      await clientPc.setLocalDescription(await clientPc.createOffer())
+      // Point offer candidates to RFC 5737 TEST-NET-3 so initial STUN checks fail.
+      const unreachableOffer = clientPc.localDescription!.sdp.replace(
+        /(a=candidate:\S+ \d+ udp \d+ )(\d+\.\d+\.\d+\.\d+)/gi,
+        '$1203.0.113.10',
+      )
+      const answer = await sessions.offer('owner-repunch', {
+        type: 'offer',
+        sdp: unreachableOffer,
+        auth: { token: 'local-token' },
+      })
+      expect(answer.ok).toBe(true)
+      // Wait past the initial 1.55s werift check timeout and the first repunch slot (1.7s).
+      await new Promise(resolve => setTimeout(resolve, 2100))
+      const session = (sessions as unknown as { sessions: Map<string, { pc: RTCPeerConnection }> }).sessions.get('owner-repunch')
+      expect(session).toBeDefined()
+      const conn = (session!.pc.iceTransports[0] as unknown as { connection?: any }).connection
+      expect(conn?.checkList?.length).toBeGreaterThan(0)
+      const totalSent = conn.checkList.reduce((sum: number, pair: any) => sum + Number(pair?.requestsSent || 0), 0)
+      expect(totalSent).toBeGreaterThan(conn.checkList.length)
+    } finally {
+      sessions.closeAll()
+      await clientPc.close().catch(() => undefined)
+      await new Promise<void>(resolve => io.close(() => resolve()))
+    }
+  }, 10_000)
 })

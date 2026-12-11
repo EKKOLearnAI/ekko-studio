@@ -138,7 +138,9 @@ export async function getP2PNetworkConfig(platform: NodeJS.Platform = process.pl
   const interfaceName = env.STUDIO_P2P_INTERFACE?.trim() || undefined
   if (!interfaceName) { try { routes = await defaultRoutes(platform) } catch { /* Use interface enumeration if route discovery is unavailable. */ } }
   const peer = selectP2PNetwork(networkInterfaces(), routes, interfaceName)
-  if (env.STUDIO_P2P_USE_TCP !== '0') {
+  // werift only emits host TCP candidates (no TCP srflx) and assigns them higher
+  // priority than UDP srflx, which hurts WAN hole punching. Keep ICE-TCP opt-in.
+  if (env.STUDIO_P2P_USE_TCP === '1') {
     peer.iceUseTcp = true
   }
   const range = env.STUDIO_P2P_UDP_PORT_RANGE?.trim()
