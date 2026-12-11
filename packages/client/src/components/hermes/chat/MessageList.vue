@@ -24,6 +24,7 @@ import { positionTaskPlansAtTurnEnd } from "@/utils/task-plan";
 import { parseContentBlocks, blocksQueuePreview } from "@/utils/content-blocks";
 import LiveReasoningStatus from "./LiveReasoningStatus.vue";
 import ToolRunCard from "./ToolRunCard.vue";
+import { isNativeCodingAgent, isPluginAgentId } from "@/utils/agent-catalog";
 import MessageQueueFloatPanel from "./MessageQueueFloatPanel.vue";
 import PendingInteractionCountdown from "./PendingInteractionCountdown.vue";
 import { LIVE_CHAT_MAX_LOADED_MESSAGES, parseMessageReference, useChatStore, type Message } from "@/stores/hermes/chat";
@@ -420,6 +421,8 @@ const queuedMessages = computed(() => {
 const queuedFloatItems = computed(() => queuedMessages.value.map(message => ({
   id: message.id,
   text: queuedPreview(message),
+  inputTurnId: message.inputTurnId,
+  currentTurnPending: message.currentTurnPending,
 })));
 const activeQueueInsertion = computed(() => {
   const sid = chatStore.activeSessionId;
@@ -433,6 +436,7 @@ const canInsertQueuedMessages = computed(() => {
   if (agent === "ekko-agent") {
     return session.source === "builtin_agent" || session.source === "coding_agent" || session.source === "global_agent";
   }
+  if (isNativeCodingAgent(agent) || isPluginAgentId(agent)) return true;
   if (agent === "codex" || agent === "pi" || agent === "grok" || agent === "antigravity" || agent === "cursor" || (agent === "opencode" || agent === "dsh") || agent === "claude" || agent === "claude-code") return true;
   return !session.source || session.source === "cli" || session.source === "global_agent";
 });
@@ -535,7 +539,7 @@ function insertQueuedMessage(messageId: string) {
 
 function queueInsertionTitle(messageId: string): string {
   const insertion = activeQueueInsertion.value;
-  if (!insertion) return t("chat.insertQueuedMessage");
+  if (!insertion) return t("chat.stopAndInsert");
   if (insertion.queueId !== messageId) return t("chat.queueInsertionPending");
   if (insertion.phase === "waiting_for_tool_batch") return t("chat.queueInsertionWaitingTools");
   return t("chat.queueInsertionStopping");
@@ -1276,6 +1280,8 @@ defineExpose({
           :can-insert="canInsertQueuedMessages"
           :active-insert-id="activeQueueInsertion?.queueId"
           :insert-title="item => queueInsertionTitle(item.id)"
+          show-current-turn
+          @current-turn="id => chatStore.activeSessionId && chatStore.insertInCurrentTurn(chatStore.activeSessionId, id)"
           @insert="insertQueuedMessage"
           @remove="removeQueuedMessage"
         />
@@ -1416,8 +1422,7 @@ defineExpose({
   height: 19px;
 }
 
-.approval-float-panel,
-.queue-float-panel {
+.approval-float-panel {
   pointer-events: auto;
   width: 100%;
   padding: calc(10px * var(--spacing-scale, 1));
@@ -1444,10 +1449,6 @@ defineExpose({
   width: min(720px, calc(100vw - 32px));
 }
 
-.queue-float-panel {
-  align-self: flex-end;
-  width: min(380px, 100%);
-}
 
 .float-panel-header {
   display: flex;
@@ -1538,142 +1539,6 @@ defineExpose({
   }
 }
 
-.queue-float-header {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  padding: calc(2px * var(--spacing-scale, 1)) calc(4px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  color: $text-secondary;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-  font-weight: 600;
-
-  strong {
-    margin-inline-start: auto;
-    min-width: 20px;
-    height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: rgba(var(--accent-info-rgb), 0.16);
-    color: var(--accent-info);
-  }
-}
-
-.queue-orbit {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: var(--border-width, 1px) solid rgba(var(--accent-info-rgb), 0.28);
-  position: relative;
-  animation: queue-spin 1.6s linear infinite;
-
-  span {
-    position: absolute;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    right: -2px;
-    top: 5px;
-    background: var(--accent-info);
-    box-shadow: 0 0 12px rgba(var(--accent-info-rgb), 0.65);
-  }
-}
-
-.queue-float-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6px * var(--spacing-scale, 1));
-  max-height: 172px;
-  overflow-y: auto;
-}
-
-.queue-float-item {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  min-height: 34px;
-  padding: calc(7px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 11px);
-  background: rgba(255, 255, 255, 0.68);
-  color: $text-primary;
-
-  .dark & {
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
-
-.queue-index {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-component, 7px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  color: var(--accent-info);
-  background: rgba(var(--accent-info-rgb), 0.12);
-}
-
-.queue-text {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-}
-
-.queue-insert,
-.queue-remove {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-component, 8px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: $text-muted;
-  background: transparent;
-  cursor: pointer;
-  transition: all $transition-fast;
-}
-
-.queue-insert {
-  color: var(--accent-info);
-
-  &:hover:not(:disabled) {
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-    transform: translateY(-1px);
-  }
-
-  &:disabled {
-    cursor: default;
-    opacity: 0.34;
-  }
-
-  &.queue-insert--active {
-    opacity: 1;
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-
-    svg {
-      animation: queue-insert-pulse 0.9s ease-in-out infinite alternate;
-    }
-  }
-}
-
-.queue-remove {
-
-  &:hover {
-    color: $error;
-    background: rgba($error, 0.1);
-  }
-}
-
 @media (max-width: 640px) {
   .message-float-stack {
     left: 8px;
@@ -1683,8 +1548,7 @@ defineExpose({
     gap: calc(8px * var(--spacing-scale, 1));
   }
 
-  .approval-float-panel,
-  .queue-float-panel {
+  .approval-float-panel {
     padding: calc(7px * var(--spacing-scale, 1));
     border-radius: var(--radius-component, 14px);
   }
@@ -1696,53 +1560,6 @@ defineExpose({
     width: auto;
   }
 
-  .queue-float-header {
-    padding: 0 calc(2px * var(--spacing-scale, 1));
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-
-    span:nth-child(2) {
-      display: none;
-    }
-  }
-
-  .queue-orbit {
-    width: 16px;
-    height: 16px;
-
-    span {
-      width: 5px;
-      height: 5px;
-      top: 5px;
-    }
-  }
-
-  .queue-float-list {
-    margin-top: 6px;
-    max-height: min(220px, 34dvh);
-    overflow-y: auto;
-  }
-
-  .queue-float-item {
-    min-height: 30px;
-    padding: calc(5px * var(--spacing-scale, 1)) calc(6px * var(--spacing-scale, 1));
-  }
-
-  .queue-index {
-    width: 18px;
-    height: 18px;
-    border-radius: var(--radius-component, 6px);
-    font-size: calc(var(--font-size-base, 14px) * 10 / 14);
-  }
-
-  .queue-text {
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  }
-
-  .queue-insert,
-  .queue-remove {
-    width: 22px;
-    height: 22px;
-  }
 
   .approval-float-actions {
     display: grid;
@@ -1766,20 +1583,6 @@ defineExpose({
   }
 }
 
-@keyframes queue-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes queue-insert-pulse {
-  from {
-    transform: translateY(1px);
-  }
-  to {
-    transform: translateY(-2px);
-  }
-}
 
 .queue-float-enter-active,
 .queue-float-leave-active {

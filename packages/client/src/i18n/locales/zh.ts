@@ -1184,6 +1184,12 @@ export default {
 
   // 对话
   chat: {
+    stopAndInsert: "停止并插入",
+    insertInTurn: "本轮插入",
+    waitingForTurnInput: "等待读取",
+    currentTurnHint: "当前回复会继续，未读到这条消息时仍会排队。",
+    stopAndInsertHint: "结束当前回复，接着处理这条消息。",
+    currentTurnUnavailable: "当前运行或消息类型不支持本轮插入",
     permissionMode: "权限模式",
     permissionModeNextTurn: "从下一轮对话起生效",
     permissionModeFullAccess: "完全授权",

@@ -99,6 +99,8 @@ export interface Attachment {
 
 export interface Message {
   personTaskReturn?: import('@/api/person').PersonTaskReturn
+  inputTurnId?: string
+  currentTurnPending?: boolean
   storedMessageId?: number
   taskPlan?: TaskPlanSnapshot
   id: string
@@ -3295,6 +3297,14 @@ function createChatState(scopedSessionId?: string) {
     })
   }
 
+  function insertInCurrentTurn(sessionId: string, messageId: string) {
+    const message = queuedUserMessages.value.get(sessionId)?.find(item => item.id === messageId)
+    if (!message?.inputTurnId || message.currentTurnPending) return
+    getChatRunSocket(runtimeTransport())?.emit('insert_queued_run', {
+      session_id: sessionId, current_turn_queue_id: messageId, expected_turn_id: message.inputTurnId,
+    })
+  }
+
   function insertQueuedMessage(sessionId: string, messageId: string) {
     if (!(queuedUserMessages.value.get(sessionId) || []).some(message => message.id === messageId)) return
     getChatRunSocket(runtimeTransport())?.emit('insert_queued_run', {
@@ -3357,6 +3367,8 @@ function createChatState(scopedSessionId?: string) {
         role,
         content,
         timestamp,
+        inputTurnId: peer.input_turn_id,
+        currentTurnPending: peer.current_turn_pending === true,
         queued: true,
         systemType: role === 'command' ? 'command' as const : undefined,
       }]
@@ -3444,6 +3456,15 @@ function createChatState(scopedSessionId?: string) {
       queueLengths.value.delete(sessionId)
     }
 
+    const inserted = evt.inserted_message
+    if (inserted) {
+      acknowledgeUserMessage(sessionId, inserted.id)
+      if (!getSessionMsgs(sessionId).some(message => message.id === inserted.id ||
+          (inserted.stored_id != null && message.storedMessageId === inserted.stored_id))) {
+        addMessage(sessionId, { id: inserted.id, storedMessageId: inserted.stored_id, role: 'user',
+          content: inserted.content, timestamp: inserted.timestamp * 1000 })
+      }
+    }
     const dequeuedId = (evt as any).dequeued_queue_id != null
       ? String((evt as any).dequeued_queue_id)
       : ''
@@ -5969,6 +5990,7 @@ function createChatState(scopedSessionId?: string) {
     getSubagentStream,
     removeQueuedMessage,
     insertQueuedMessage,
+    insertInCurrentTurn,
     setMessageReference,
     clearMessageReference,
     isLoadingSessions,

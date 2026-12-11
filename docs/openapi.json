@@ -14139,6 +14139,91 @@
         "x-session-share-permission": "input"
       }
     },
+    "/api/studio/chat-run/turn-input/read": {
+      "post": {
+        "tags": [
+          "Chat Run"
+        ],
+        "summary": "Read user messages selected for the active turn",
+        "description": "The interaction context selects the session and turn. Unread selections stay in the chat queue. Retrying a read with the same cursor replays the same message IDs.",
+        "operationId": "readTurnInput",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current-turn input in delivery order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "messages"
+                  ],
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "text"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Turn context expired or unavailable for this profile."
+          },
+          "503": {
+            "description": "Chat run service unavailable."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "context_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "context_id": {
+                    "type": "string"
+                  },
+                  "after_id": {
+                    "type": "string",
+                    "description": "Last message ID already received."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/desktop-browser/request": {
       "post": {
         "tags": [
