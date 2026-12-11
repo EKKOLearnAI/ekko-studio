@@ -2504,8 +2504,16 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       }
     }
 
-    const currentTask = args.overrideInput ?? args.node.data.input
-    parts.push(`\n[Current task]\n${currentTask || 'Execute the current workflow node.'}`)
+    const configuredTask = args.node.data.input
+    const runInput = args.overrideInput?.trim()
+    if (!runInput) {
+      parts.push(`\n[Current task]\n${configuredTask || 'Execute the current workflow node.'}`)
+    } else if (!configuredTask) {
+      parts.push(`\n[Current task]\n${runInput}`)
+    } else {
+      parts.push(`\n[Current task]\n${configuredTask}`)
+      parts.push(`\n[Run input]\n${runInput}`)
+    }
     const text = parts.join('\n').trim()
     if (args.node.data.images.length === 0) return text
     return [
