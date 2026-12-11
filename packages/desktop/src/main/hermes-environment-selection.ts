@@ -116,7 +116,15 @@ function isPathWithin(path: string, root: string): boolean {
 }
 
 function firstExisting(candidates: Array<string | undefined>): string | undefined {
-  return candidates.find(candidate => Boolean(candidate) && existsSync(candidate!))
+  return candidates.find(candidate => Boolean(candidate) && isFile(candidate!))
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
 }
 
 function isPythonExecutable(command: string): boolean {
@@ -179,7 +187,7 @@ function launcherScripts(hermesBin: string): Array<{ path: string; contents: str
 }
 
 function resolveFromPath(command: string, env: NodeJS.ProcessEnv): string | undefined {
-  if (isAbsolute(command)) return existsSync(command) ? command : undefined
+  if (isAbsolute(command)) return isFile(command) ? command : undefined
   const pathValue = env.PATH || env.Path || ''
   const extensions = process.platform === 'win32' && !/\.[A-Za-z0-9]+$/.test(command)
     ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';')
@@ -188,7 +196,7 @@ function resolveFromPath(command: string, env: NodeJS.ProcessEnv): string | unde
     if (!directory) continue
     for (const extension of extensions) {
       const candidate = join(directory, process.platform === 'win32' ? `${command}${extension}` : command)
-      if (existsSync(candidate)) return candidate
+      if (isFile(candidate)) return candidate
     }
   }
   return undefined
@@ -214,11 +222,11 @@ function pythonFromLauncher(hermesBin: string, env: NodeJS.ProcessEnv): string |
     }
 
     const execTarget = shellExecTarget(contents)
-    if (execTarget && isPythonExecutable(execTarget) && existsSync(execTarget)) return execTarget
+    if (execTarget && isPythonExecutable(execTarget) && isFile(execTarget)) return execTarget
 
     for (const match of contents.matchAll(/["']([^"'\r\n]+)["']/g)) {
       const candidate = match[1]
-      if (isAbsolute(candidate) && isPythonExecutable(candidate) && existsSync(candidate)) {
+      if (isAbsolute(candidate) && isPythonExecutable(candidate) && isFile(candidate)) {
         return candidate
       }
     }

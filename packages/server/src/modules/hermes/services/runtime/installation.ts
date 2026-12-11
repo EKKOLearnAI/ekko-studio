@@ -10,11 +10,17 @@ export interface HermesInstallationEnvironment {
 function firstExisting(candidates: Array<string | undefined>): string | undefined {
   for (const candidate of candidates) {
     if (!candidate) continue
-    try {
-      if (existsSync(candidate)) return candidate
-    } catch {}
+    if (isFile(candidate)) return candidate
   }
   return undefined
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
 }
 
 function isPythonExecutable(command: string): boolean {
@@ -87,7 +93,7 @@ function launcherScripts(hermesBin: string): LauncherScript[] {
 }
 
 function resolveFromPath(command: string, env: NodeJS.ProcessEnv): string | undefined {
-  if (isAbsolute(command)) return existsSync(command) ? command : undefined
+  if (isAbsolute(command)) return isFile(command) ? command : undefined
   const pathValue = env.PATH || env.Path || ''
   const extensions = process.platform === 'win32' && !/\.[A-Za-z0-9]+$/.test(command)
     ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';')
@@ -96,7 +102,7 @@ function resolveFromPath(command: string, env: NodeJS.ProcessEnv): string | unde
     if (!directory) continue
     for (const extension of extensions) {
       const candidate = join(directory, process.platform === 'win32' ? `${command}${extension}` : command)
-      if (existsSync(candidate)) return candidate
+      if (isFile(candidate)) return candidate
     }
   }
   return undefined
@@ -121,11 +127,11 @@ function pythonFromLauncher(scripts: LauncherScript[], env: NodeJS.ProcessEnv): 
       }
     }
 
-    if (execTarget && isPythonExecutable(execTarget) && existsSync(execTarget)) return execTarget
+    if (execTarget && isPythonExecutable(execTarget) && isFile(execTarget)) return execTarget
 
     for (const match of contents.matchAll(/["']([^"'\r\n]+)["']/g)) {
       const candidate = match[1]
-      if (isAbsolute(candidate) && isPythonExecutable(candidate) && existsSync(candidate)) {
+      if (isAbsolute(candidate) && isPythonExecutable(candidate) && isFile(candidate)) {
         return candidate
       }
     }

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -55,6 +55,39 @@ function installation(options: { version?: string; bootstrap?: string; legacy?: 
   }
   const desktop = () => resolveDesktopHermesSelection({ env, searchPath: '', hermesHome: env.HERMES_HOME })
   return { root, path, write, env, desktop }
+}
+
+function windowsRuntimeLayout(options: { executable?: boolean; packageDirectory?: string } = {}) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'studio-hermes-win-probe-')))
+  directories.push(directory)
+  const agentRoot = join(directory, 'desktop-runtime', 'hermes', '0.22.5', 'win-x64', options.packageDirectory ?? 'python')
+  const scriptsDir = join(agentRoot, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin')
+  const interpreter = join(scriptsDir, process.platform === 'win32' ? 'python.exe' : 'python3')
+  const userLauncher = join(directory, '.hermes', 'bin', process.platform === 'win32' ? 'hermes.exe' : 'hermes')
+  const managedLauncher = join(scriptsDir, process.platform === 'win32' ? 'hermes.cmd' : 'hermes')
+  mkdirSync(dirname(userLauncher), { recursive: true })
+  mkdirSync(join(agentRoot, 'hermes_cli'), { recursive: true })
+  mkdirSync(scriptsDir, { recursive: true })
+  writeFileSync(join(agentRoot, 'run_agent.py'), '')
+  writeFileSync(join(agentRoot, 'cli.py'), '')
+  writeFileSync(join(agentRoot, 'hermes_cli', '__init__.py'), '__version__ = "0.22.5"\n')
+  writeFileSync(join(agentRoot, 'hermes_cli', 'main.py'), '')
+  if (options.executable) copyFileSync(python, interpreter)
+  else writeFileSync(interpreter, '')
+  // Native launchers embed the runtime package root as a quoted absolute path.
+  // Its basename is "python", but the path is a directory, not an interpreter.
+  writeFileSync(userLauncher, `MZ\n"${agentRoot}"\nimport sys; sys.path.insert(0, "${agentRoot}")\n"${interpreter}"\n`)
+  writeFileSync(managedLauncher, `"${interpreter}"\n`)
+  const env = {
+    PATH: process.env.PATH,
+    HOME: directory,
+    USERPROFILE: directory,
+    HERMES_HOME: join(directory, '.hermes'),
+    HERMES_BIN: userLauncher,
+    PYTHONNOUSERSITE: '1',
+    PYTHONDONTWRITEBYTECODE: '1',
+  }
+  return { agentRoot, interpreter, userLauncher, managedLauncher, env }
 }
 
 describe('Hermes installation version probes', () => {
@@ -191,5 +224,35 @@ describe.skipIf(process.platform === 'win32')('Unix PM launcher discovery', () =
     const fixture = installation()
     fixture.write('bin/hermes', `#!/bin/sh\nexec "${python}" "$@"\n${'x'.repeat(1024 * 1024)}`)
     expect(await fixture.desktop()).toMatchObject({ source: 'none' })
+  })
+})
+
+describe('Windows Hermes launcher directory paths', () => {
+  it.each(['python', 'python3'])('resolves the probe interpreter to a file, not the %s package directory', name => {
+    const fixture = windowsRuntimeLayout({ packageDirectory: name })
+    const resolved = resolveHermesInstallationEnvironment(
+      fixture.userLauncher, fixture.env.HERMES_HOME, fixture.env,
+    )
+    expect(resolved).toMatchObject({ python: fixture.interpreter, agentRoot: fixture.agentRoot })
+    expect(statSync(resolved.python!).isFile()).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('probes the user-level launcher instead of spawning the directory', async () => {
+    const fixture = windowsRuntimeLayout({ executable: true })
+    expect(await probeHermesCliVersion(fixture.userLauncher, fixture.env)).toEqual({
+      version: '0.22.5', error: '',
+    })
+    expect(await resolveDesktopHermesSelection({
+      env: fixture.env, searchPath: '', hermesHome: fixture.env.HERMES_HOME,
+    })).toMatchObject({
+      source: 'user-cli', version: '0.22.5', pythonPath: fixture.interpreter, agentRoot: fixture.agentRoot,
+    })
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps probing the managed venv launcher successfully', async () => {
+    const fixture = windowsRuntimeLayout({ executable: true })
+    expect(await probeHermesCliVersion(fixture.managedLauncher, fixture.env)).toEqual({
+      version: '0.22.5', error: '',
+    })
   })
 })
