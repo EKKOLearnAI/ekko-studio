@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { dirname, resolve } from 'path'
 import { randomUUID } from 'crypto'
 import YAML, { type DumpOptions } from 'js-yaml'
@@ -210,8 +210,16 @@ export class SafeFileStore {
       }
     }
 
+    let mode = 0o600
     try {
-      await writeFile(temp, content, 'utf-8')
+      const existing = await stat(target)
+      mode = existing.mode & 0o777
+    } catch (err: any) {
+      if (err?.code !== 'ENOENT') throw err
+    }
+
+    try {
+      await writeFile(temp, content, { encoding: 'utf-8', mode })
       await rename(temp, target)
     } catch (err) {
       await rm(temp, { force: true }).catch(() => undefined)
