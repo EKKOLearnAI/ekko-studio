@@ -245,7 +245,7 @@ async function requestEnvelope(path, options = {}) {
     : defaultProfile()
   // Explicit run bindings take precedence. Shared Hermes MCP connections can
   // select a restricted group-plan credential without changing process state.
-  const contextId = ['/api/studio/chat-run/turn-input/read', '/api/studio/task-plans/update', '/api/studio/session-tasks/list', '/api/studio/session-tasks/update'].includes(path)
+  const contextId = ['/api/studio/task-plans/update', '/api/studio/session-tasks/list', '/api/studio/session-tasks/update'].includes(path)
     ? String(options.body?.context_id || '') : undefined
   const runCredential = readRunCredential(profile, contextId)
   const token = runCredential?.token || readToken(options.token, options.allowTokenFile !== false, profile)
@@ -1255,15 +1255,6 @@ const tools = [
     }, ['context_id', 'plan']),
   },
   {
-    name: 'ekko_studio_read_turn_input',
-    toolset: 'plan',
-    description: 'Read additional user messages addressed to this active turn. Continue work with the returned messages. Pass the last received id as after_id to receive only later messages.',
-    inputSchema: inputSchema({
-      context_id: { type: 'string', description: 'Interaction context from the latest Studio turn.' },
-      after_id: { type: 'string', description: 'Last message id already received during this turn.' },
-    }, ['context_id']),
-  },
-  {
     name: 'ekko_studio_list_session_tasks',
     toolset: 'plan',
     description: 'At the beginning of every turn, read the current session user goals and open/completed/closed states and review past delivery. Record only independent deliverables, ongoing follow-up or user-requested tracking; skip simple questions, one-off lookups and trivial edits without lasting tracking value. Reuse one goal per user outcome. Reading does not require a write. Closed goals were closed by the user. Leave them unchanged; only the user can reopen them from the task list. Goals span turns; ekko_studio_update_plan manages execution steps for one run. Use only the latest context_id; the server binds the session. Unavailable to group chat, workflows, global agents, delegated and background tasks.',
@@ -2111,10 +2102,6 @@ async function callToolInner(name, args = {}, signal) {
     case 'ekko_studio_update_plan':
       return jsonText(await request('/api/studio/task-plans/update', withAuthArgs(args, {
         method: 'POST', body: pickDefined(args, ['context_id', 'explanation', 'plan']),
-      })))
-    case 'ekko_studio_read_turn_input':
-      return jsonText(await request('/api/studio/chat-run/turn-input/read', withAuthArgs(args, {
-        method: 'POST', body: pickDefined(args, ['context_id', 'after_id']),
       })))
     case 'ekko_studio_list_session_tasks':
       return jsonText(await request('/api/studio/session-tasks/list', withAuthArgs(args, {

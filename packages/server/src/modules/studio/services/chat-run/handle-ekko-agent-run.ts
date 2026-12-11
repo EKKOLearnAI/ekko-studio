@@ -74,7 +74,6 @@ import { completeWorkspaceRunCheckpoint, startWorkspaceRunCheckpoint } from './w
 import { selectWorkspace } from '../workspace/manager'
 
 export interface EkkoAgentRunSocketData {
-  readCurrentTurnInput?: (turnId: string) => Promise<Array<{ id: string; text: string }>>
   input: string | ContentBlock[]
   display_input?: string | ContentBlock[] | null
   display_role?: 'user' | 'command'
@@ -995,7 +994,6 @@ async function handleEkkoAgentRunImpl(
     if ('runId' in event) runId = event.runId
     if (event.type === 'run.started') {
       startWorkspaceRunDiff(event.runId)
-      state.readsCurrentTurnInput = Boolean(data.readCurrentTurnInput)
       state.runId = event.runId
       emit('run.started', {
         event: 'run.started',
@@ -1532,7 +1530,6 @@ async function handleEkkoAgentRunImpl(
           defaultWriteScope: data.memory_default_write_scope ?? (isGroupMemory ? contextScope : profileScope),
         }
     const result = await agent.run({
-      readCurrentTurnInput: data.readCurrentTurnInput,
       memoryEnabled: !isPrivatePersonSession(sessionId),
       modelClient,
       model: modelConfig.model,
@@ -1819,7 +1816,6 @@ async function handleEkkoAgentRunImpl(
     foregroundEnded = true
     releaseIdleMcp()
     if (state.abortController === abortController) {
-      state.readsCurrentTurnInput = false
       state.ekkoBoundaryInterrupt = undefined
       state.isWorking = false
       state.isAborting = false

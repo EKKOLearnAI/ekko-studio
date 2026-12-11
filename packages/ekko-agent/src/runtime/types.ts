@@ -96,8 +96,6 @@ export interface AgentRuntimeOptions {
 }
 
 export interface AgentRuntimeRunInput {
-  /** Read explicitly selected user messages at a model boundary of this foreground run. */
-  readCurrentTurnInput?: (runId: string) => Promise<Array<{ id: string; text: string }>>
   messages: AgentMessageInput[]
   signal?: AbortSignal
   systemPrompt?: string

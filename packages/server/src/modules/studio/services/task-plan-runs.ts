@@ -92,14 +92,6 @@ export class TaskPlanRuns {
       && (!binding.snapshot || binding.snapshot.run_id === runId))
   }
 
-  inputTurnId(sessionId: string, profile: string): string | undefined {
-    const context = this.sessions.get(sessionId)
-    const binding = context && this.bindings.get(context)
-    if (!binding || !binding.sessionTasksEnabled || !this.isActive(context, profile)) return
-    binding.runId ??= activeTurnId(binding.resolve())
-    return binding.runId
-  }
-
   /** Resolve the current turn capability without creating or modifying a plan. */
   sessionForContext(contextId: string, profile: string): string {
     if (!this.isActive(contextId, profile)) throw new TaskPlanError('Turn context is unavailable or has expired', 409)
@@ -154,7 +146,7 @@ Keep one goal per user outcome. Reuse its id for follow-ups, refinements, correc
 /** Attach changing run metadata to the latest input, outside cached system prompts. */
 export function taskPlanTurnInstruction(contextId: string, sessionTasksEnabled = false): string {
   return `<studio_task_plan_context>\n${taskPlanRunInstruction()}\nCurrent turn context_id="${contextId}". This supersedes all older task-plan contexts and discovery instructions, including cached system instructions.\n</studio_task_plan_context>`
-    + (sessionTasksEnabled ? `\n\n<studio_current_turn_input>During ongoing work, call ekko_studio_read_turn_input with this turn's context_id after a batch of tools and before finishing. Apply any returned user messages to the current task. Pass the last received message ID as after_id on subsequent reads.</studio_current_turn_input>\n\n<studio_session_tasks_context>\n${sessionTasksRunInstruction()}\nCurrent turn context_id="${contextId}". This supersedes all older session-task contexts.\n</studio_session_tasks_context>` : '')
+    + (sessionTasksEnabled ? `\n\n<studio_session_tasks_context>\n${sessionTasksRunInstruction()}\nCurrent turn context_id="${contextId}". This supersedes all older session-task contexts.\n</studio_session_tasks_context>` : '')
 }
 
 export function withTaskPlanTurnContext<T extends { type: string; text?: string }>(message: string | T[], contextId?: string, sessionTasksEnabled = false): string | Array<T | { type: 'text'; text: string }> {
