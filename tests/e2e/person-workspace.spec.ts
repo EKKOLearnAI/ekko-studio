@@ -44,7 +44,7 @@ async function screenshot(page: Page, name: string) {
   await mkdir(process.env.BOT_WORKSPACE_EVIDENCE_DIR, { recursive: true })
   await page.screenshot({ path: resolve(process.env.BOT_WORKSPACE_EVIDENCE_DIR, name + '.png'), animations: 'disabled' })
 }
-const folder = (page: Page) => page.locator('.person-new-name-input').getByRole('button', { name: '工作区', exact: true })
+const folder = (page: Page) => page.locator('.bot-draft-row').getByRole('button', { name: '工作区', exact: true })
 async function selectWorkspace(page: Page, value: string) {
   await folder(page).click()
   await page.locator('.folder-path-input input').fill(value)
@@ -57,7 +57,7 @@ test('creates without opening the workspace picker and sends the first message a
   await page.setViewportSize({ width: 390, height: 844 })
   const { requests, errors } = await openFixture(page)
   await page.locator('.new-chat-compose textarea').fill('使用默认工作区')
-  await expect(folder(page)).toHaveText('')
+  await expect(folder(page)).toContainText('默认')
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled()
   await screenshot(page, 'default-draft-390')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -71,7 +71,7 @@ test('creates without opening the workspace picker and sends the first message a
 test('selects a project or creates one inline without losing the Bot draft', async ({page}) => {
   const { requests } = await openFixture(page)
   const picker = page.locator('.person-project-picker')
-  const select = picker.locator('.n-base-selection')
+  const select = picker.getByRole('button', { name: /所属项目/ })
   await expect(select).toContainText('未选择')
   await page.locator('.new-chat-compose textarea').fill('项目里的第一条消息')
   await select.click()
@@ -83,9 +83,23 @@ test('selects a project or creates one inline without losing the Bot draft', asy
   await expect(page.getByRole('button', {name:'发送',exact:true})).toBeDisabled()
   await picker.getByRole('button',{name:'新建项目',exact:true}).click()
   await expect(select).toContainText('客户门户')
+  await selectWorkspace(page, '/fixture/customer-portal-frontend')
+  await expect(folder(page)).toContainText('customer-portal-frontend')
+  await page.getByRole('textbox', { name: 'BOT名称', exact: true }).fill('产品助手')
+  await page.locator('.new-chat-intro h1').click()
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    const fields = await Promise.all([page.locator('.person-new-name-input'), select, folder(page)].map(f => f.boundingBox()))
+    const [name, project, workspace] = fields.map(box => box!)
+    expect(Math.max(name.y, project.y, workspace.y) - Math.min(name.y, project.y, workspace.y)).toBeLessThan(2)
+    expect(name.x + name.width).toBeLessThanOrEqual(project.x + 1)
+    expect(project.x + project.width).toBeLessThanOrEqual(workspace.x + 1)
+    expect(workspace.x + workspace.width).toBeLessThanOrEqual(width)
+    await screenshot(page, 'bot-fields-' + width)
+  }
   await expect(page.locator('.new-chat-compose textarea')).toHaveValue('项目里的第一条消息')
   await page.getByRole('button', {name:'发送',exact:true}).click()
-  await expect.poll(() => requests[0]?.project_id).toBe('created-project')
+  await expect.poll(() => requests[0]).toMatchObject({ title: '产品助手', project_id: 'created-project', workspace: '/fixture/customer-portal-frontend' })
   await expect(page.locator('.person-project-heading')).toContainText('客户门户')
 })
 

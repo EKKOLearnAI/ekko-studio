@@ -819,18 +819,21 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
         <template #cards>
           <PersonBotPicker :value="newConversationBot" :disabled="draftLocked" @update:value="selectDraftBot" />
         </template>
-        <div class="person-new-name">
-          <div class="person-new-name-input">
-            <NInput v-model:value="newConversationName" :maxlength="100" :disabled="draftLocked" :placeholder="t('person.botNamePlaceholder')" :status="duplicateBotName ? 'error' : undefined"
-              :input-props="{ id: 'person-conversation-name', 'aria-label': t('person.botName'), 'aria-invalid': duplicateBotName, 'aria-describedby': duplicateBotName ? 'person-bot-name-error' : undefined }" />
-            <NTooltip trigger="hover">
-              <template #trigger><NButton quaternary circle :disabled="draftLocked" :aria-label="t('chat.workspace')" :aria-expanded="showWorkspace" @click="openWorkspace"><FolderIcon /></NButton></template>
-              {{ t('chat.workspace') }}
-            </NTooltip>
-          </div>
+        <div class="bot-draft-row" data-theme-surface="input">
+          <label class="draft-field person-new-name-input" for="person-conversation-name">
+            <span class="draft-caption">{{ t('person.draftName') }}</span>
+            <input id="person-conversation-name" v-model="newConversationName" class="draft-name-input" type="text"
+              maxlength="100" :disabled="draftLocked" :placeholder="t('person.botNamePlaceholder')" :aria-label="t('person.botName')"
+              :aria-invalid="duplicateBotName" :aria-describedby="duplicateBotName ? 'person-bot-name-error' : undefined" />
+          </label>
           <PersonProjectPicker :key="draftGeneration" v-model:value="draftProjectId" :projects="draftDefaults?.projects" :disabled="draftLocked" @editing="editingProject = $event" />
-          <span v-if="duplicateBotName" id="person-bot-name-error" class="person-name-error" role="alert">{{ t('person.botNameExists') }}</span>
+          <button type="button" class="draft-field draft-action draft-workspace" :disabled="draftLocked" :aria-label="t('chat.workspace')"
+            :title="newConversationWorkspace || t('person.newWorkspaceHint')" :aria-expanded="showWorkspace" @click="openWorkspace">
+            <span class="draft-caption">{{ t('chat.workspace') }}</span>
+            <span class="draft-value"><span class="draft-text">{{ newConversationWorkspace ? folderName(newConversationWorkspace) : t('chat.workspaceDefault') }}</span><FolderIcon /></span>
+          </button>
         </div>
+        <div v-if="duplicateBotName" id="person-bot-name-error" class="person-name-error" role="alert">{{ t('person.botNameExists') }}</div>
         <ChatInput draft hide-settings managed-reasoning-effort :persist-draft="false" :draft-config="draftConfig"
           :send-disabled="editingProject || !newConversationName.trim() || !currentModel || creating || settingsWrites > 0" :submit="createDraftConversation"
           :model-label="modelLabel" :model-disabled="draftLocked" :model-expanded="showModelPicker"
@@ -962,10 +965,37 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-project-heading[aria-expanded="false"] .project-chevron { transform: rotate(-45deg); }
 .project-chevron:dir(rtl) { transform: rotate(-45deg); }
 .person-project-heading[aria-expanded="false"] .project-chevron:dir(rtl) { transform: rotate(45deg); }
-.person-new-name { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; font-size: 12px; color: $text-secondary; }
-.person-name-error { color: $error; }
-.person-new-name-input { display: flex; align-items: center; gap: 8px; }
-.person-new-name-input :deep(.n-input) { flex: 1; min-width: 0; }
+.bot-draft-row {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch; box-sizing: border-box; width: 100%; margin: 0 0 10px; padding: 4px;
+  border: 1px solid var(--theme-input-border, var(--border-color)); border-radius: 14px;
+  background: var(--theme-input-bg, var(--bg-composer)); color: $text-primary;
+}
+.bot-draft-row :deep(.draft-field) {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px;
+  padding: 5px clamp(8px, 1.4vw, 16px); margin: 0; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; text-align: start;
+}
+.bot-draft-row :deep(.draft-caption), .bot-draft-row :deep(.draft-text) {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bot-draft-row :deep(.draft-caption) { color: $text-secondary; font-size: 11px; line-height: 14px; }
+.bot-draft-row :deep(.draft-value) {
+  display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 14px; font-weight: 500; line-height: 20px;
+}
+.bot-draft-row :deep(.draft-text) { flex: 1; }
+.bot-draft-row :deep(.draft-action) { cursor: pointer; }
+.bot-draft-row :deep(.draft-action:focus-visible), .person-new-name-input:focus-within { outline: 2px solid $accent-primary; outline-offset: -2px; }
+.bot-draft-row :deep(.draft-action:disabled) { opacity: .5; }
+.draft-name-input { width: 100%; min-width: 0; height: 20px; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
+.draft-workspace { grid-column: 3; grid-row: 1; position: relative; }
+.draft-workspace::before, .bot-draft-row :deep(.draft-project-field::before) {
+  content: ''; position: absolute; inset-inline-start: 0; top: 9px; bottom: 9px;
+  width: 1px; background: $border-color; pointer-events: none;
+}
+.draft-workspace svg { width: 14px; height: 14px; flex: none; color: $text-secondary; }
+.person-name-error { margin-bottom: 8px; font-size: 12px; color: $error; }
 .person-view { flex: 1; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: $text-primary; background: var(--card-container-bg, var(--bg-main-surface)); }
 .person-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding: calc(21px * var(--spacing-scale, 1)) calc(20px * var(--spacing-scale, 1)); border-bottom: var(--border-width, 1px) solid $border-color; }
 .header-left { display: flex; align-items: center; gap: calc(8px * var(--spacing-scale, 1)); overflow: hidden; flex: 1; min-width: 0; }

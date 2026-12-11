@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NButton, NInput, NSelect } from 'naive-ui'
+import { NButton, NDropdown, NInput } from 'naive-ui'
 import { personRequest } from '@/api/person'
 
 type Project = { id: string; name: string }
@@ -13,21 +13,26 @@ const editing = ref(false)
 const saving = ref(false)
 const name = ref('')
 const error = ref('')
+const menuOpen = ref(false)
+const trigger = ref<HTMLButtonElement | null>(null)
+const editor = ref<InstanceType<typeof NInput> | null>(null)
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 const options = computed(() => {
   const projects = new Map([...(props.projects || []), ...created.value].map(project => [project.id, project]))
   return [
-    { value: '', label: t('person.projectNone') },
-    ...Array.from(projects.values(), project => ({ value: project.id, label: project.name })),
-    { value: '+', label: '＋ ' + t('person.projectCreate') },
+    { key: '', label: t('person.projectNone') },
+    ...Array.from(projects.values(), project => ({ key: project.id, label: project.name })),
+    { key: '+', label: '＋ ' + t('person.projectCreate') },
   ]
 })
+const selectedLabel = computed(() => options.value.find(option => option.key === (props.value || ''))?.label || t('person.projectNone'))
 function edit(open: boolean) {
   editing.value = open
   name.value = ''
   error.value = ''
   emit('editing', open)
+  void nextTick(() => open ? editor.value?.focus() : trigger.value?.focus())
 }
 function select(value: string | number) {
   if (value === '+') edit(true)
@@ -50,20 +55,32 @@ async function create() {
 
 <template>
   <div class="person-project-picker">
-    <span>{{ t('person.project') }}</span>
-    <NSelect v-if="!editing" :value="value || ''" :options="options" :disabled="disabled" :aria-label="t('person.project')" @update:value="select" />
-    <div v-else class="person-project-create">
-      <NInput v-model:value="name" :maxlength="100" :disabled="disabled || saving" :placeholder="t('person.projectName')" :input-props="{ 'aria-label': t('person.projectName') }" @keydown.enter.prevent="create" />
-      <NButton size="small" type="primary" :loading="saving" :disabled="disabled || !name.trim()" @click="create">{{ t('person.projectCreate') }}</NButton>
-      <NButton size="small" :disabled="saving" @click="edit(false)">{{ t('common.cancel') }}</NButton>
+    <NDropdown v-model:show="menuOpen" trigger="click" placement="bottom-start" :options="options" :disabled="disabled || editing" @select="select">
+      <button ref="trigger" type="button" class="draft-field draft-action draft-project-field" :disabled="disabled || editing"
+        :aria-label="t('person.project') + ' · ' + selectedLabel" aria-haspopup="menu" :aria-expanded="menuOpen" :title="t('person.projectHint')">
+        <span class="draft-caption">{{ t('person.project') }}</span>
+        <span class="draft-value"><span class="draft-text">{{ selectedLabel }}</span><span class="project-chevron" aria-hidden="true"></span></span>
+      </button>
+    </NDropdown>
+    <div v-if="editing" class="person-project-editor">
+      <div class="person-project-create">
+        <NInput ref="editor" v-model:value="name" :maxlength="100" :disabled="disabled || saving" :placeholder="t('person.projectName')" :input-props="{ 'aria-label': t('person.projectName') }" @keydown.enter.prevent="!$event.isComposing && create()" />
+        <NButton size="small" type="primary" :loading="saving" :disabled="disabled || !name.trim()" @click="create">{{ t('person.projectCreate') }}</NButton>
+        <NButton size="small" :disabled="saving" @click="edit(false)">{{ t('common.cancel') }}</NButton>
+      </div>
+      <span v-if="error" class="project-note" role="alert">{{ error }}</span>
+      <span v-else class="project-note">{{ t('person.projectHint') }}</span>
     </div>
-    <span>{{ t('person.projectHint') }}</span>
-    <span v-if="error" role="alert">{{ error }}</span>
   </div>
 </template>
 
 <style scoped>
-.person-project-picker { display: grid; gap: 4px; min-width: 0; }
-.person-project-create { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.person-project-create :deep(.n-input) { flex: 1 1 120px; min-width: 0; }
+.person-project-picker { display: contents; }
+.draft-project-field { grid-column: 2; grid-row: 1; position: relative; min-width: 0; }
+.person-project-editor { grid-row: 2; grid-column: 1 / -1; min-width: 0; padding: 10px 8px 4px; }
+.person-project-create { display: flex; align-items: center; gap: 6px; }
+.person-project-create :deep(.n-input) { flex: 1; min-width: 0; }
+.project-note { display: block; margin: 6px 0 0; font-size: 12px; line-height: 1.45; }
+.project-note { color: var(--text-secondary); }
+.project-chevron { flex: none; width: 6px; height: 6px; margin: -3px 2px 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
 </style>
