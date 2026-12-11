@@ -273,6 +273,50 @@ it('projects only a gateway into Hermes while preserving unrelated configuration
   })
 })
 
+it('merges the gateway provider into the existing ekkostudio block so user-set sampling survives projection', async () => {
+  const configPath = join(source, 'default/config.yaml')
+  const config = YAML.load(await readFile(configPath, 'utf8')) as any
+  config.providers = {
+    ekkostudio: {
+      name: 'stale', base_url: 'https://stale.invalid/v1', api_key: 'stale-key', api_mode: 'chat_completions',
+      models: ['stale/model'], extra_headers: { 'X-Stale': '1' },
+      extra_body: { temperature: 0.1 }, seat_label: 'grid-09',
+    },
+    legacy: { name: 'legacy', base_url: 'https://legacy.invalid/v1', api_key: 'legacy-key' },
+  }
+  await writeFile(configPath, YAML.dump(config))
+  await withProviderAccount(1, async () => {
+    await importAccountProviders()
+    await synchronizeHermesProvider('default')
+    const projected = YAML.load(await readFile(configPath, 'utf8')) as any
+    expect(projected.providers.ekkostudio.extra_body).toEqual({ temperature: 0.1 })
+    expect(projected.providers.ekkostudio.seat_label).toBe('grid-09')
+    expect(projected.providers.ekkostudio).toMatchObject({
+      name: 'ekkostudio',
+      base_url: 'http://127.0.0.1:18648/api/ekko-studio/models/v1',
+      api_mode: 'codex_responses',
+      models: ['deepseek/family/model'],
+    })
+    expect(projected.providers.ekkostudio.extra_headers).toEqual({ 'User-Agent': 'hermes-agent', 'x-studio-profile': 'default' })
+    expect(projected.providers.ekkostudio.api_key).toMatch(/^studio_model_/)
+    // The projection still owns the provider map: a migrated non-gateway provider must not survive.
+    expect(projected.providers.legacy).toBeUndefined()
+  })
+  // A profile that never defined the block still receives every managed key.
+  await withProviderAccount(1, async () => {
+    await synchronizeHermesProvider('work')
+    const projected = YAML.load(await readFile(join(source, 'work/config.yaml'), 'utf8')) as any
+    expect(projected.providers.ekkostudio).toMatchObject({
+      name: 'ekkostudio',
+      base_url: 'http://127.0.0.1:18648/api/ekko-studio/models/v1',
+      api_mode: 'codex_responses',
+      models: ['deepseek/family/model'],
+      extra_headers: { 'User-Agent': 'hermes-agent', 'x-studio-profile': 'work' },
+    })
+    expect(projected.providers.ekkostudio.extra_body).toBeUndefined()
+  })
+})
+
 it('issues user-bound automatic credentials and pins bridge credentials independently of the physical Profile', async () => {
   const one = await withProviderAccount(1, async () => { await importAccountProviders(); return internalModelCredential('default') })
   const two = await withProviderAccount(2, async () => { await importAccountProviders(); await synchronizeHermesProvider('default'); return internalModelCredential('default') })
