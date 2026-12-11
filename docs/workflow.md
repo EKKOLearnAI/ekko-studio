@@ -312,6 +312,9 @@ Rules:
   workflow snapshot.
 - Node attachments belong to the current node. Upstream attachments are not
   inherited automatically in the first implementation.
+- A start node's configured input stays authoritative for `[Current task]`. A
+  run input is appended after it as a separate `[Run input]` section, and is
+  used as the task only when the start node has no configured input.
 
 ### Workflow System Context
 
