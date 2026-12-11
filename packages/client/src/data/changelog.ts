@@ -6,6 +6,20 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    version: '0.8.41',
+    date: '2026-12-11',
+    changes: [
+      'changelog.new_0_8_41_1',
+      'changelog.new_0_8_41_2',
+      'changelog.new_0_8_41_3',
+      'changelog.new_0_8_41_4',
+      'changelog.new_0_8_41_5',
+      'changelog.new_0_8_41_6',
+      'changelog.new_0_8_41_7',
+      'changelog.new_0_8_41_8',
+    ],
+  },
+  {
     version: '0.8.40',
     date: '2026-12-09',
     changes: [
@@ -21,15 +35,6 @@ export const changelog: ChangelogEntry[] = [
     changes: [
       'changelog.new_0_8_39_1',
       'changelog.new_0_8_39_2',
-    ],
-  },
-  {
-    version: '0.8.38',
-    date: '2026-12-05',
-    changes: [
-      'changelog.new_0_8_38_1',
-      'changelog.new_0_8_38_2',
-      'changelog.new_0_8_38_3',
     ],
   },
 ]
