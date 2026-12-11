@@ -1177,12 +1177,6 @@ export default {
 
   // Chat
   chat: {
-    stopAndInsert: "إيقاف وإدراج",
-    insertInTurn: "إدراج في هذا الدور",
-    waitingForTurnInput: "بانتظار القراءة",
-    currentTurnHint: "يستمر الرد الحالي. إذا لم تُقرأ الرسالة فستبقى في قائمة الانتظار.",
-    stopAndInsertHint: "إنهاء الرد الحالي ثم معالجة هذه الرسالة.",
-    currentTurnUnavailable: "غير متاح لهذا التشغيل أو لهذه الرسالة",
     permissionMode: "وضع الأذونات",
     permissionModeNextTurn: "يسري بدءًا من الرسالة التالية",
     permissionModeFullAccess: "وصول كامل",

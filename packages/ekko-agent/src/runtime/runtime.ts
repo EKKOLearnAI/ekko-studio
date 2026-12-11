@@ -551,11 +551,6 @@ export class AgentRuntime {
       for (let step = 1; step <= maxSteps || !!finalReply; step += 1) {
         throwIfAborted(input.signal)
         if (activeBoundaryRun?.pending) return completeBoundaryInterrupt(step - 1)
-        if (!finalReply && input.readCurrentTurnInput) {
-          const additional = await input.readCurrentTurnInput(runId)
-          for (const message of additional) messages.push({ role: 'user', content: message.text })
-          throwIfAborted(input.signal)
-        }
         const modelSignal = activeBoundaryRun
           ? enterBoundaryModelPhase(activeBoundaryRun, input.signal)
           : input.signal
@@ -629,13 +624,6 @@ export class AgentRuntime {
           continue
         }
         if (toolCalls.length === 0) {
-          if (step < maxSteps && !finalReply && input.readCurrentTurnInput) {
-            const additional = await input.readCurrentTurnInput(runId)
-            if (additional.length) {
-              for (const message of additional) messages.push({ role: 'user', content: message.text })
-              continue
-            }
-          }
           const context = contextKey ? this.modelContexts.get(contextKey) : assistantMessage.context
           if (activeBoundaryRun) activeBoundaryRun.terminal = true
           emit({ type: 'run.completed', runId, output, steps: step, context, contextEstimate })

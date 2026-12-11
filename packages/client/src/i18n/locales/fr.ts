@@ -1163,12 +1163,6 @@ export default {
 
   // Chat
   chat: {
-    stopAndInsert: "Arrêter et insérer",
-    insertInTurn: "Insérer ce tour",
-    waitingForTurnInput: "En attente de lecture",
-    currentTurnHint: "La réponse continue. Si ce message n’est pas lu, il reste en attente.",
-    stopAndInsertHint: "Arrêter la réponse en cours et traiter ce message en priorité.",
-    currentTurnUnavailable: "Indisponible pour ce tour ou ce message",
     permissionMode: "Mode de permission",
     permissionModeNextTurn: "À partir du prochain message",
     permissionModeFullAccess: "Accès complet",

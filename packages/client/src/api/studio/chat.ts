@@ -135,11 +135,8 @@ export interface RunEvent {
   cost_usd?: number
   /** Queue item that was just removed because it is starting now. */
   dequeued_queue_id?: string
-  inserted_message?: { id: string; content: string; timestamp: number; stored_id?: number }
   /** Queued user messages from run.queued/resume payloads. */
   queued_messages?: Array<{
-    input_turn_id?: string
-    current_turn_pending?: boolean
     id?: string | number
     role?: string
     content?: string

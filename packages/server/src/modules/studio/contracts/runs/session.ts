@@ -62,8 +62,6 @@ export interface SessionMessage {
 }
 
 export interface QueuedRun {
-  /** Only this turn may consume the item before normal FIFO dispatch. */
-  requestedTurnId?: string
   personStageDelivery?: { userId: number; deliveryId: string }
   /** Internal account-bound Person result delivery. */
   personDelivery?: PersonDeliveryClaim
@@ -142,10 +140,8 @@ export interface QueueInsertionControl {
 }
 
 export interface SessionState {
-  readsCurrentTurnInput?: boolean
-  deliveredTurnInput?: { turnId: string; messages: Array<{ id: string; text: string }> }
   /** Process-local plugin runtime ownership; never sent to clients. */
-  pluginAgent?: { id: string; hasTurnInput?: boolean; flushPartial(): void }
+  pluginAgent?: { id: string; flushPartial(): void }
   /** Manual Hermes compression also holds history against message deletion. */
   isCompressing?: boolean
   /** Explicit Stop suppresses automatic wakeups until the next user run. */

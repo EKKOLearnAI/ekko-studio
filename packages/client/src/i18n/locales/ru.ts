@@ -1091,12 +1091,6 @@ export default {
 
 
   chat: {
-    stopAndInsert: "Остановить и вставить",
-    insertInTurn: "Вставить в этот ход",
-    waitingForTurnInput: "Ожидает чтения",
-    currentTurnHint: "Текущий ответ продолжится. Непрочитанное сообщение останется в очереди.",
-    stopAndInsertHint: "Завершить текущий ответ и перейти к этому сообщению.",
-    currentTurnUnavailable: "Недоступно для этого запуска или сообщения",
     permissionMode: "Режим разрешений",
     permissionModeNextTurn: "Действует со следующего сообщения",
     permissionModeFullAccess: "Полный доступ",

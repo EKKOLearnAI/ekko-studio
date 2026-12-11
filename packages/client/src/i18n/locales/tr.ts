@@ -675,12 +675,6 @@ export default {
   },
 
   chat: {
-    stopAndInsert: "Durdur ve ekle",
-    insertInTurn: "Bu tura ekle",
-    waitingForTurnInput: "Okunmayı bekliyor",
-    currentTurnHint: "Yanıt devam eder. Bu ileti okunmazsa sırada kalır.",
-    stopAndInsertHint: "Geçerli yanıtı bitir ve ardından bu iletiyi işle.",
-    currentTurnUnavailable: "Bu çalışma veya ileti için kullanılamıyor",
     permissionMode: "İzin Modu",
     permissionModeNextTurn: "Sonraki mesajdan itibaren geçerli",
     permissionModeFullAccess: "Tam Erişim",

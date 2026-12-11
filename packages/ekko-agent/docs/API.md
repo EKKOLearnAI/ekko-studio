@@ -2962,7 +2962,6 @@ export interface AgentRuntimeOptions {
 }
 
 export interface AgentRuntimeRunInput {
-  readCurrentTurnInput?: (runId: string) => Promise<Array<{ id: string; text: string }>>
   messages: AgentMessageInput[]
   signal?: AbortSignal
   systemPrompt?: string

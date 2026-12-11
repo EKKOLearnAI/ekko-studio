@@ -1177,12 +1177,6 @@ export default {
 
   // 對話
   chat: {
-    stopAndInsert: "停止並插入",
-    insertInTurn: "本輪插入",
-    waitingForTurnInput: "等候讀取",
-    currentTurnHint: "目前的回覆會繼續，若未讀取這則訊息則保留在佇列中。",
-    stopAndInsertHint: "結束目前的回覆，接著處理這則訊息。",
-    currentTurnUnavailable: "此執行或訊息類型不支援本輪插入",
     permissionMode: "權限模式",
     permissionModeNextTurn: "從下一輪對話起生效",
     permissionModeFullAccess: "完全授權",
