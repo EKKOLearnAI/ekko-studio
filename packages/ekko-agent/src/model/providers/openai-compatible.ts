@@ -538,7 +538,7 @@ function openAIReasoningReplayField(
   // Several Chat Completions dialects use `reasoning_content`; the remaining
   // OpenAI-compatible Chat adapters receive the common `reasoning` field.
   if (identifier.includes('openrouter')) return 'reasoning_details'
-  if (/^https:\/\/api\.(?:minimax\.io|minimaxi\.com)(?:\/|$)/i.test(config.baseUrl || '')) return 'reasoning_content'
+  if (/^https:\/\/api\.(?:minimax\.(?:io|cn)|minimaxi\.com)(?:\/|$)/i.test(config.baseUrl || '')) return 'reasoning_content'
   if (usesReasoningContentProtocol(identifier)) return 'reasoning_content'
   return 'reasoning'
 }
