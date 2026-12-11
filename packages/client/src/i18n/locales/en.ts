@@ -4022,6 +4022,14 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_41_1: "The Person sidebar groups Bots by project. You can collapse a group or create a project while adding a Bot. Each project has its own conversations, tasks, schedules and shared memories. (#3998)",
+    new_0_8_41_2: "Move an idle Bot to another project or back to Unassigned. Its tasks and chat history move with it. Shared memories stay in the original project. (#4002)",
+    new_0_8_41_3: "Mobile apps that support automatic renewal can reconnect over LAN or the cloud after their connection credentials expire, without scanning the pairing code again. (#3994)",
+    new_0_8_41_4: "Direct connections from the mobile app to Studio retry delayed connections and allow brief dropouts to recover. On macOS with a VPN, Studio tries an available physical network interface first. (#4003)",
+    new_0_8_41_5: "After opening a device in a new desktop window or switching to its existing window, the original toolbar is available again instead of staying on Connecting. (#3995)",
+    new_0_8_41_6: "M4 is now listed in the MiniMax API key presets. When you use MiniMax-M4 through the official API, Ekko sends your selected reasoning effort. (#3989)",
+    new_0_8_41_7: "OpenAI-compatible clients can read a model’s saved context length from Studio’s model list to better judge whether a long conversation fits. (#3986)",
+    new_0_8_41_8: "When syncing Hermes settings or credentials, Studio preserves your custom ekkostudio provider options, including sampling parameters in extra_body. (#4001)",
     new_0_8_40_1: "With Hermes 1.0, MCP settings now show server status and tool counts correctly. You can inspect tool parameters and reload a single server. (#3983)",
     new_0_8_40_2: "On first startup, the managed Hermes runtime in the desktop app uses its bundled dependencies, saving an extra download. (#3983)",
     new_0_8_40_3: "Changes to external skill directories and enabled skills in your profile take effect on the next message in an existing Ekko chat. If you move a skill, the chat finds its supporting files in the new directory. (#3981)",
