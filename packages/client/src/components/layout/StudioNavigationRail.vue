@@ -20,7 +20,8 @@ const entries = computed(() => selectedNavigationEntries(catalog.value, navigati
 const title = (entry: NavigationEntry) => entry.label ? t(entry.label) : entry.title || entry.id
 const activeKey = computed(() => {
   const name = String(route.name || '')
-  if (route.meta.hermesConfig || route.meta.ekkoConfig || route.meta.codingAgentConfig || route.name === 'studio.pluginAgentSettings') return 'agents'
+  if (route.meta.hermesConfig) return 'hermesConfig'
+  if (route.meta.ekkoConfig || route.meta.codingAgentConfig || route.name === 'studio.pluginAgentSettings') return 'agents'
   if (['hermes.chat', 'hermes.session', 'hermes.globalAgent', 'hermes.globalAgentSession'].includes(name)) return 'chat'
   if (name.startsWith('hermes.groupChat')) return 'group'
   if (name.startsWith('hermes.history')) return 'history'
@@ -54,6 +55,14 @@ function handleNavigate(entry: NavigationEntry) {
       </NTooltip>
     </nav>
     <div class="studio-navigation-rail__bottom">
+      <NTooltip placement="right" trigger="hover">
+        <template #trigger>
+          <RouteLinkItem class="studio-navigation-rail__item" data-navigation-id="hermesConfig" :to="{ name: 'hermes.jobs' }" :active="activeKey === 'hermesConfig'" :aria-label="t('sidebar.jobs')">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+          </RouteLinkItem>
+        </template>
+        {{ t('sidebar.jobs') }}
+      </NTooltip>
       <NTooltip placement="right" trigger="hover">
         <template #trigger>
           <RouteLinkItem class="studio-navigation-rail__item" :to="{ name: 'hermes.settings' }" :active="activeKey === 'settings'" :aria-label="t('sidebar.settings')">
