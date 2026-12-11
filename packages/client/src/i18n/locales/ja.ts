@@ -1163,6 +1163,12 @@ export default {
 
   // チャット
   chat: {
+    stopAndInsert: "停止して挿入",
+    insertInTurn: "このターンに挿入",
+    waitingForTurnInput: "読み取り待ち",
+    currentTurnHint: "現在の応答は続きます。読み取られなかった場合はキューに残ります。",
+    stopAndInsertHint: "現在の応答を終了し、次にこのメッセージを処理します。",
+    currentTurnUnavailable: "この実行またはメッセージでは利用できません",
     permissionMode: "権限モード",
     permissionModeNextTurn: "次のターンから適用",
     permissionModeFullAccess: "完全許可",

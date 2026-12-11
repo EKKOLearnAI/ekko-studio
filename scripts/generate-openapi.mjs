@@ -1146,6 +1146,21 @@ openapi.paths['/api/studio/clarifications/request'] = {
   },
 }
 
+const turnInputRead = openapi.paths['/api/studio/chat-run/turn-input/read'].post
+turnInputRead.summary = 'Read user messages selected for the active turn'
+turnInputRead.description = 'The interaction context selects the session and turn. Unread selections stay in the chat queue. Retrying a read with the same cursor replays the same message IDs.'
+turnInputRead.requestBody = { required: true, content: { 'application/json': { schema: {
+  type: 'object', required: ['context_id'], additionalProperties: false,
+  properties: { context_id: { type: 'string' }, after_id: { type: 'string', description: 'Last message ID already received.' } },
+} } } }
+turnInputRead.responses['200'] = { description: 'Current-turn input in delivery order', content: { 'application/json': { schema: {
+  type: 'object', required: ['messages'], properties: { messages: { type: 'array', items: {
+    type: 'object', required: ['id', 'text'], properties: { id: { type: 'string' }, text: { type: 'string' } },
+  } } },
+} } } }
+turnInputRead.responses['409'] = { description: 'Turn context expired or unavailable for this profile.' }
+turnInputRead.responses['503'] = { description: 'Chat run service unavailable.' }
+
 // Add non-streaming Chat Run HTTP wrapper endpoint
 openapi.paths['/api/studio/chat-run/runs'] = {
   post: {

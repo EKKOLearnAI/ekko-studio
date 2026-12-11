@@ -166,6 +166,7 @@ export async function handlePluginAgentRun(
         agentId: group ? String(data.group_agent_id) : id, roomId: group ? data.group_room_id : undefined,
         isActive: () => current() && (socket.data?.groupRunIsCurrent?.() ?? true) })
       mcpServers = pluginAgentMcpServers(profile, tokenFile)
+      state.pluginAgent.hasTurnInput = surface === 'chat' && 'ekko-studio-interaction' in mcpServers
       signal.throwIfAborted()
     }
     updateSession(sessionId, { model: model.model || '', provider: mode === 'global' ? '' : (model as AgentScopedModel).provider, agent_mode: mode,
@@ -199,6 +200,7 @@ export async function handlePluginAgentRun(
         else throw new Error('Unknown Agent event')
       },
     })
+    signal.throwIfAborted()
     if (!current()) return
     if (pendingTools.size) throw new Error('Agent run ended with unfinished tool calls')
     const outputParts = await Promise.all(result.content.map(async part => {
@@ -206,6 +208,7 @@ export async function handlePluginAgentRun(
       const file = await attachment(part.assetId)
       return { type: part.type, path: file.path, name: file.name, media_type: file.mediaType }
     }))
+    signal.throwIfAborted()
     if (!current()) return
     const output = outputParts.every(part => part.type === 'text')
       ? outputParts.map(part => part.type === 'text' ? part.text : '').join('') : JSON.stringify(outputParts)
@@ -227,6 +230,7 @@ export async function handlePluginAgentRun(
     }
     const usage = completeRunUsage(sessionId, runId, assistant.id, (Date.now() - startedAt) / 1000)
     const totals = await calcAndUpdateUsage(sessionId, state, emit, { nativeSource: 'coding_agent' })
+    signal.throwIfAborted()
     if (!current()) return
     emit('run.completed', {
       output, parsed_content: output, parsed_reasoning: reasoning, message_id: assistant.id,
@@ -240,8 +244,10 @@ export async function handlePluginAgentRun(
   } catch (error) {
     if (state.activeRunMarker === runId && !state.isAborting) {
       flushPartial()
-      emit('run.failed', { error: error instanceof Error ? error.message : String(error) })
-      if (getSession(sessionId)) updateSession(sessionId, { ended_at: Math.floor(Date.now() / 1000), end_reason: 'error' })
+      const inserted = state.queueInsertion?.runId === runId && state.queueInsertion.phase === 'stopping_current_turn'
+      if (inserted) emit('run.completed', { interrupted: true, stop_reason: 'queue_insertion', interruption_mode: 'immediate' })
+      else emit('run.failed', { error: error instanceof Error ? error.message : String(error) })
+      if (getSession(sessionId)) updateSession(sessionId, { ended_at: Math.floor(Date.now() / 1000), end_reason: inserted ? 'interrupted' : 'error' })
     }
   } finally {
     disposeModel?.()

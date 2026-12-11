@@ -108,3 +108,26 @@ it('honors cancellation during the closing reply without publishing a late compl
   expect(requests).toBe(2)
   expect(events).not.toContain('run.completed')
 })
+
+it('applies input arriving during a final response in the same run', async () => {
+  const pending: Array<{ id: string; text: string }> = []
+  const requests: ModelRequest[] = []
+  const client: ModelClient = {
+    provider: 'fixture', requestStyle: 'custom-runtime',
+    capabilities: { streaming: false, tools: false, vision: false, jsonMode: false, systemPrompt: true },
+    async create(request) {
+      requests.push(request)
+      if (requests.length === 1) pending.push({ id: 'selected', text: 'Use the second option.' })
+      return { content: requests.length === 1 ? 'First option.' : 'Second option.', finishReason: 'stop' }
+    },
+    async *stream() { throw new Error('Unexpected streaming request') },
+  }
+  const read = vi.fn(async (_runId: string) => pending.splice(0))
+  const result = await new AgentRuntime({ skillsEnabled: false }).run({
+    messages: ['Choose an option'], modelClient: client, memoryEnabled: false, readCurrentTurnInput: read,
+  })
+  expect(requests).toHaveLength(2)
+  expect(result.messages.filter(message => message.content === 'Use the second option.')).toEqual([{ role: 'user', content: 'Use the second option.' }])
+  expect(result.output.content).toBe('Second option.')
+  expect(new Set(read.mock.calls.map(([id]) => id))).toEqual(new Set([result.runId]))
+})

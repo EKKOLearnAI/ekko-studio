@@ -1163,6 +1163,12 @@ export default {
 
   // Chat
   chat: {
+    stopAndInsert: "Stoppen und einfügen",
+    insertInTurn: "In dieser Runde",
+    waitingForTurnInput: "Wartet auf Abruf",
+    currentTurnHint: "Die aktuelle Antwort läuft weiter. Ungelesen bleibt diese Nachricht in der Warteschlange.",
+    stopAndInsertHint: "Die aktuelle Antwort beenden und diese Nachricht als Nächstes bearbeiten.",
+    currentTurnUnavailable: "Für diesen Lauf oder Nachrichtentyp nicht verfügbar",
     permissionMode: "Berechtigungsmodus",
     permissionModeNextTurn: "Gilt ab der nächsten Nachricht",
     permissionModeFullAccess: "Vollzugriff",

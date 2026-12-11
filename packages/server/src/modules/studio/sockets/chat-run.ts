@@ -92,6 +92,8 @@ import { getOrCreateSession } from '../services/chat-run/compression'
 import { loadSessionStateFromDb, resolveRunSource } from '../services/chat-run/load-state'
 import { getSessionContextOverhead, refreshContextUsageAfterDeletion } from '../services/chat-run/context-usage'
 import { handleSessionCommand, isSessionCommand, parseSessionCommand } from '../services/chat-run/session-command'
+import { currentTurnText } from '../services/chat-run/current-turn-input'
+import { persistRunMessages } from '../services/chat-run/message-persistence'
 import { contentBlocksToString } from '../services/chat-run/content-blocks'
 import {
   buildAppResumeMessagePage,
@@ -328,7 +330,7 @@ function webhookAgentForRun(data?: { coding_agent_id?: string; agent_id?: string
   if (agent === 'codex') return 'codex'
   if (agent === 'pi') return 'pi'
   if (agent === 'grok') return 'grok'
-  if ((agent === 'antigravity' || isNativeCodingAgent(agent))) return 'antigravity'
+  if (agent === 'antigravity' || isNativeCodingAgent(agent)) return agent
   if (agent === 'cursor') return 'cursor'
   if (agent === 'dsh') return 'dsh'
   if (agent === 'opencode') return 'opencode'
@@ -902,7 +904,7 @@ export class ChatRunSocket {
       }
       this.nsp.to(`session:${shared.share.session_id}`).emit('run.queued', {
         event: 'run.queued', session_id: shared.share.session_id,
-        queue_length: state.queue.length, queued_messages: this.serializeQueuedMessages(state.queue),
+        queue_length: state.queue.length, queued_messages: this.serializeQueuedMessages(state.queue, shared.share.session_id),
       })
     })
     if (!shared) {
@@ -1269,7 +1271,7 @@ export class ChatRunSocket {
               session_id: data.session_id,
               queue_id: queueId,
               queue_length: state.queue.length,
-              queued_messages: this.serializeQueuedMessages(state.queue),
+              queued_messages: this.serializeQueuedMessages(state.queue, data.session_id),
             }
             observeChatRunWebhookEvent({
               event: 'run.queued',
@@ -1345,14 +1347,25 @@ export class ChatRunSocket {
       }
     })
 
-    socket.on('insert_queued_run', (data: { session_id?: string; queue_id?: string }) => {
-      if (!data.session_id || !data.queue_id) return
+    socket.on('insert_queued_run', (data: { session_id?: string; queue_id?: string; current_turn_queue_id?: string; expected_turn_id?: string }) => {
+      if (!data.session_id) return
       try {
         requireSocketSessionAccess(data.session_id)
       } catch {
         return
       }
-      void this.requestQueuedRunInsertion(data.session_id, data.queue_id)
+      // Separate field: an older host ignores this request instead of interrupting.
+      if (data.current_turn_queue_id !== undefined) {
+        if (data.queue_id || !data.expected_turn_id) return
+        const state = this.sessionMap.get(data.session_id)
+        if (!state || this.inputTurnId(data.session_id, state) !== data.expected_turn_id) return
+        const item = state.queue.find(item => item.queue_id === data.current_turn_queue_id)
+        if (!item || !currentTurnText(item, state.webhookAgent) || item.requestedTurnId === data.expected_turn_id) return
+        item.requestedTurnId = data.expected_turn_id
+        this.emitQueuedRunSnapshot(data.session_id, state)
+      } else if (data.queue_id) {
+        void this.requestQueuedRunInsertion(data.session_id, data.queue_id)
+      }
     })
 
     socket.on('cancel_queued_run', (data: { session_id?: string; queue_id?: string }) => {
@@ -1380,7 +1393,7 @@ export class ChatRunSocket {
         event: 'run.queued',
         session_id: data.session_id,
         queue_length: state.queue.length,
-        queued_messages: this.serializeQueuedMessages(state.queue),
+        queued_messages: this.serializeQueuedMessages(state.queue, data.session_id),
       })
       logger.info('[chat-run-socket] cancelled queued run %s for session %s (queue: %d)',
         data.queue_id, data.session_id, state.queue.length)
@@ -1955,10 +1968,13 @@ export class ChatRunSocket {
     const source = resolveRunSource(data.source, data.session_id)
     const pluginRuntime = data.coding_agent_id || data.agent_id || (data.session_id ? getSession(data.session_id)?.agent : '')
     if (isPluginAgentId(pluginRuntime)) {
-      const planContext = this.beginTaskPlanRun(data.session_id, profile)
+      const planContext = this.beginTaskPlanRun(data.session_id, profile, !data.background_delegation_id && !['workflow', 'group_chat', 'global_agent'].includes(data.session_source || source))
       if (planContext && data.session_id) this.clarificationRuns.begin(planContext, data.session_id, profile, () => this.sessionMap.get(data.session_id!))
       const onEvent = (event: string, payload: any) => {
-        if (data.session_id) this.finishTaskPlanRun(data.session_id, event, payload, planContext)
+        if (data.session_id) {
+          this.observeQueueInsertionRunEvent(data.session_id, event, payload)
+          this.finishTaskPlanRun(data.session_id, event, payload, planContext)
+        }
         observeChatRunWebhookEvent({ pushTargetId, event, sessionId: String(data.session_id || ''), profile, source,
           agent: pluginRuntime, payload, roomId: data.group_room_id, workflowId: data.workflow_id, workflowNodeId: data.workflow_node_id })
         data.onEvent?.(event, payload)
@@ -2144,7 +2160,9 @@ export class ChatRunSocket {
       await handleEkkoAgentRun(
         this.nsp,
         socket,
-        { ...data, onEvent, resolved_mcp_servers: ekkoMcpServers },
+        { ...data, onEvent, resolved_mcp_servers: ekkoMcpServers,
+          readCurrentTurnInput: data.session_id && !backgroundContinuationContext
+            ? (turnId: string) => this.consumeTurnInput(data.session_id!, turnId) : undefined },
         profile,
         this.sessionMap,
         this.dequeueNextQueuedRun.bind(this),
@@ -2187,6 +2205,8 @@ export class ChatRunSocket {
     }
     if (!started) return
     if (data.session_id) {
+      const state = this.sessionMap.get(data.session_id)
+      if (state?.queue.length) this.emitQueuedRunSnapshot(data.session_id, state)
       const timestamp = Math.floor(Date.now() / 1000)
       const role = data.display_role === 'command' ? 'command' : 'user'
       const content = data.display_input === null
@@ -2546,7 +2566,7 @@ export class ChatRunSocket {
       cacheWriteTokens: state.cacheWriteTokens,
       contextTokens: state.contextTokens,
       queueLength: state.queue?.length || 0,
-      queueMessages: this.serializeQueuedMessages(state.queue || []),
+      queueMessages: this.serializeQueuedMessages(state.queue || [], sid),
       queueInsertion: state.queueInsertion ? {
         generation: state.queueInsertion.generation,
         run_id: state.queueInsertion.runId,
@@ -2683,6 +2703,7 @@ export class ChatRunSocket {
 
   private queueInsertionRuntime(sessionId: string, state: SessionState, taskRun = false): QueueInsertionRuntime | null {
     const storedAgent = String(getSession(sessionId)?.agent || '').trim()
+    if (!taskRun && state.pluginAgent && isPluginAgentId(state.pluginAgent.id)) return state.pluginAgent.id
     const activeAgent = state.webhookAgent
       || (storedAgent === 'ekko-agent' ? 'ekko' : storedAgent === 'claude' ? 'claude-code' : storedAgent === 'codex' ? 'codex' : storedAgent === 'pi' ? 'pi' : storedAgent === 'grok' ? 'grok' : (storedAgent === 'cursor' || (storedAgent === 'antigravity' || isNativeCodingAgent(storedAgent))) ? storedAgent : storedAgent === 'dsh' ? 'dsh' : storedAgent === 'opencode' ? 'opencode' : 'bridge')
     if (activeAgent === 'ekko') return 'ekko'
@@ -2757,7 +2778,7 @@ export class ChatRunSocket {
       event: 'run.queued',
       session_id: sessionId,
       queue_length: state.queue.length,
-      queued_messages: this.serializeQueuedMessages(state.queue),
+      queued_messages: this.serializeQueuedMessages(state.queue, sessionId),
     })
   }
 
@@ -2827,6 +2848,16 @@ export class ChatRunSocket {
     if (!state || !control || control.generation !== generation || control.phase !== 'requesting' || !control.runId) return
 
     try {
+      if (isPluginAgentId(control.runtime)) {
+        if (state.pluginAgent?.id !== control.runtime || state.runId !== control.runId || !state.abortController) {
+          this.clearQueueInsertion(sessionId, state, 'run_changed')
+          return
+        }
+        control.phase = 'stopping_current_turn'
+        this.emitQueueInsertionUpdate(sessionId, control)
+        state.abortController.abort()
+        return
+      }
       if (control.runtime === 'claude-code' || control.runtime === 'codex' || control.runtime === 'pi' || control.runtime === 'grok' || (control.runtime === 'cursor' || (control.runtime === 'antigravity' || isNativeCodingAgent(control.runtime))) || (control.runtime === 'opencode' || control.runtime === 'dsh')) {
         control.phase = 'stopping_current_turn'
         this.emitQueueInsertionUpdate(sessionId, control)
@@ -2885,6 +2916,7 @@ export class ChatRunSocket {
 
   private observeQueueInsertionRunEvent(sessionId: string, event: string, payload: any) {
     const state = this.sessionMap.get(sessionId)
+    if (state?.queue.length && event === 'run.started') this.emitQueuedRunSnapshot(sessionId, state)
     const control = state?.queueInsertion
     if (!state || !control) return
 
@@ -2973,7 +3005,7 @@ export class ChatRunSocket {
       session_id: sessionId,
       queue_length: state.queue.length,
       dequeued_queue_id: next.queue_id,
-      queued_messages: this.serializeQueuedMessages(state.queue),
+      queued_messages: this.serializeQueuedMessages(state.queue, sessionId),
     })
     this.runQueuedItem(socket, sessionId, next, fallbackProfile)
     return true
@@ -3936,9 +3968,66 @@ export class ChatRunSocket {
     })
   }
 
-  private serializeQueuedMessages(queue: QueuedRun[]) {
-    return queue.filter(item => item.displayInput !== null).map(item => ({
+  private inputTurnId(sessionId: string, state: SessionState): string | undefined {
+    if (!state.isWorking || state.isAborting || state.queueInsertion) return
+    if (['group_chat', 'workflow', 'global_agent'].includes(state.source || '')) return
+    if (state.readsCurrentTurnInput) return state.runId
+    if (state.pluginAgent && !state.pluginAgent.hasTurnInput) return
+    return this.taskPlanRuns.inputTurnId(sessionId, state.profile || 'default')
+  }
+
+  async readTurnInput(contextId: string, profile: string, afterId: string) {
+    const sessionId = this.sessionTasksContext(contextId, profile)
+    const state = this.sessionMap.get(sessionId)
+    const turnId = state && this.inputTurnId(sessionId, state)
+    if (!state || !turnId || state.readsCurrentTurnInput) return []
+    await this.consumeTurnInput(sessionId, turnId)
+    if (!this.taskPlanRuns.isActive(contextId, profile)) return []
+    const delivery = state.deliveredTurnInput
+    if (delivery?.turnId !== turnId) return []
+    // Retrying a lost response returns the same IDs without another transcript write.
+    return delivery.messages.slice(delivery.messages.findIndex(message => message.id === afterId) + 1)
+  }
+
+  private async consumeTurnInput(sessionId: string, turnId: string) {
+    const state = this.sessionMap.get(sessionId)
+    if (!state || this.inputTurnId(sessionId, state) !== turnId) return []
+    const consumed: Array<{ id: string; text: string }> = []
+    for (const item of state.queue.filter(item => item.requestedTurnId === turnId)) {
+      if (item.authorize) {
+        try { await item.authorize() } catch { continue }
+      }
+      const index = state.queue.indexOf(item)
+      const text = currentTurnText(item, state.webhookAgent)
+      if (index < 0 || !text || this.sessionMap.get(sessionId) !== state || this.inputTurnId(sessionId, state) !== turnId) continue
+      const displayContent = contentBlocksToString(item.displayInput ?? item.input)
+      const content = item.storageMessage ?? contentBlocksToString(item.input)
+      const [message] = persistRunMessages(state, {
+        sessionId, runMarker: turnId, appendToState: true,
+        messages: [{ role: 'user', content, ...(content !== displayContent ? { display_content: displayContent } : {}) }],
+      }).messages
+      state.queue.splice(index, 1)
+      const received = { id: item.queue_id, text }
+      if (state.deliveredTurnInput?.turnId !== turnId) state.deliveredTurnInput = { turnId, messages: [] }
+      state.deliveredTurnInput.messages.push(received)
+      consumed.push(received)
+      this.nsp.to(`session:${sessionId}`).emit('run.queued', {
+        event: 'run.queued', session_id: sessionId, queue_length: state.queue.length,
+        queued_messages: this.serializeQueuedMessages(state.queue, sessionId),
+        inserted_message: { id: item.queue_id, content: displayContent, timestamp: message.timestamp, stored_id: message.id },
+      })
+    }
+    return consumed
+  }
+
+  private serializeQueuedMessages(queue: QueuedRun[], sessionId: string) {
+    const visible = queue.filter(item => item.displayInput !== null)
+    if (!visible.length) return []
+    const state = this.sessionMap.get(sessionId)
+    const turnId = state && this.inputTurnId(sessionId, state)
+    return visible.map(item => ({
       id: item.queue_id,
+      ...(turnId && currentTurnText(item, state?.webhookAgent) ? { input_turn_id: turnId, current_turn_pending: item.requestedTurnId === turnId } : {}),
       role: item.displayRole || (typeof item.displayInput === 'string' && item.displayInput.trim().startsWith('/') ? 'command' : 'user'),
       content: contentBlocksToString(item.displayInput ?? item.input),
       timestamp: Math.floor(Date.now() / 1000),

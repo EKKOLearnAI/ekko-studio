@@ -1163,6 +1163,12 @@ export default {
 
   // 채팅
   chat: {
+    stopAndInsert: "중지 후 삽입",
+    insertInTurn: "이번 턴에 삽입",
+    waitingForTurnInput: "읽기 대기 중",
+    currentTurnHint: "현재 응답을 계속합니다. 읽지 않은 메시지는 대기열에 남습니다.",
+    stopAndInsertHint: "현재 응답을 종료하고 이 메시지를 다음으로 처리합니다.",
+    currentTurnUnavailable: "이 실행 또는 메시지에서 사용할 수 없습니다",
     permissionMode: "권한 모드",
     permissionModeNextTurn: "다음 대화 차례부터 적용",
     permissionModeFullAccess: "전체 허용",

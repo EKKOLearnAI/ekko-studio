@@ -26,3 +26,21 @@ function handleSessionTasks(ctx: Context, write: boolean) {
 
 export const listSessionTasks = (ctx: Context) => handleSessionTasks(ctx, false)
 export const updateSessionTasks = (ctx: Context) => handleSessionTasks(ctx, true)
+
+export async function readTurnInput(ctx: Context) {
+  const input = (ctx.request.body || {}) as Record<string, unknown>
+  if (Object.keys(input).some(key => key !== 'context_id' && key !== 'after_id') ||
+      typeof input.context_id !== 'string' || !input.context_id.trim() ||
+      (input.after_id !== undefined && typeof input.after_id !== 'string')) {
+    ctx.throw(400, 'Invalid turn input query')
+  }
+  const server = getChatRunServer()
+  if (!server) ctx.throw(503, 'Chat run service is unavailable')
+  try {
+    const messages = await server.readTurnInput(input.context_id, ctx.state.profile?.name || 'default', input.after_id || '')
+    ctx.body = { messages }
+  } catch (error) {
+    if (!(error instanceof TaskPlanError || error instanceof SessionTasksError)) throw error
+    ctx.throw(error.status, error.message)
+  }
+}

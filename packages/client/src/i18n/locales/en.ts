@@ -1184,6 +1184,12 @@ export default {
 
   // Chat
   chat: {
+    stopAndInsert: "Stop and insert",
+    insertInTurn: "Insert this turn",
+    waitingForTurnInput: "Awaiting read",
+    currentTurnHint: "Keep the current reply going. If unread, this message stays queued.",
+    stopAndInsertHint: "End the current reply and handle this message next.",
+    currentTurnUnavailable: "Unavailable for this run or message type",
     permissionMode: "Permission Mode",
     permissionModeNextTurn: "Applies from the next turn",
     permissionModeFullAccess: "Full Access",
