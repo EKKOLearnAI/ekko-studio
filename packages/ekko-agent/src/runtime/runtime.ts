@@ -966,10 +966,12 @@ export class AgentRuntime {
         .find(message => message.role === 'user' && message.content.trim())
         ?.content
       : undefined
-    const latestUserMessage = latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
-      .reverse()
-      .find(message => message.role === 'user' && message.content.trim())
-      ?.content
+    const latestUserMessage = input.skillRoutingText === undefined
+      ? latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
+        .reverse()
+        .find(message => message.role === 'user' && message.content.trim())
+        ?.content
+      : input.skillRoutingText
     const discovery = input.toolContext?.skillDiscovery
     const settings = discovery?.skillDirectory === this.skillDirectory ? discovery : undefined
     return resolveSkillRouting(

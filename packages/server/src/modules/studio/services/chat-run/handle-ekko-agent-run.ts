@@ -93,6 +93,8 @@ export interface EkkoAgentRunSocketData {
   session_source?: 'global_agent' | 'workflow' | 'group_chat'
   group_room_id?: string
   memory_input?: string | ContentBlock[]
+  /** Task-only text used for automatic skill routing when the input merges injected context. */
+  skill_routing_text?: string
   memory_messages?: Array<{
     id?: string
     role: 'user' | 'assistant'
@@ -1450,6 +1452,7 @@ async function handleEkkoAgentRunImpl(
       user_id: authenticatedUserId,
       profile,
     }
+    const skillRoutingText = typeof data.skill_routing_text === 'string' ? data.skill_routing_text : undefined
     const callbackContext = data.background_delegation_id
       && backgroundContinuationContext?.runtime === 'ekko'
       && backgroundContinuationContext.subagentId === data.background_delegation_id
@@ -1488,6 +1491,7 @@ async function handleEkkoAgentRunImpl(
             },
             toolContext,
             metadata,
+            skillRoutingText,
             backgroundDelegationEnabled: data.background_delegation_enabled !== false,
           }).then((estimate: any) => {
             state.ekkoContext = { fixedContextTokens: estimate.contextTokens }
@@ -1575,6 +1579,7 @@ async function handleEkkoAgentRunImpl(
       },
       toolContext,
       metadata,
+      skillRoutingText,
       ...(callbackContext
         ? {
             contextKey: `${sessionId}:background-callback:${callbackContext.subagentId}`,

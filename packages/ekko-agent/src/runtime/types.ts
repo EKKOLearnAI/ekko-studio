@@ -102,6 +102,15 @@ export interface AgentRuntimeRunInput {
   /** Default true. Scoped hosts without execution tools may omit generic shell/code guidance. Does not grant or remove tools. */
   toolExecutionGuidelinesEnabled?: boolean
   skills?: AgentSkill[]
+  /**
+   * User intent used by automatic skill routing instead of the latest memory
+   * or user message. Hosts that merge injected context into one user turn,
+   * such as Workflow nodes that prepend upstream results and selected skill
+   * bodies, pass the underlying task here so that injected text cannot select
+   * skills. Model messages and memory behavior are unaffected; omitting it
+   * keeps routing on the latest user message.
+   */
+  skillRoutingText?: string
   maxSteps?: number
   maxModelRetries?: number
   /** Ask the model to correct or change approach after one tool fails this many times in a row. */
