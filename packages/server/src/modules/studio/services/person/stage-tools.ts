@@ -1,3 +1,4 @@
+import { requireProjectPeer } from '../../repositories/person-session-store'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PersonTaskOrigin } from '../../contracts/person'
 import type { PersonConversationFlow } from '../../contracts/person-stage'
@@ -69,6 +70,7 @@ export function personFlowTools(userId: number, sessionId: string): PersonTool[]
       const offset = args.offset === undefined ? 0 : Number(args.offset)
       if (!Number.isSafeInteger(offset) || offset < 0) throw personError('Invalid offset')
       const rows = args.flow_id ? [getPersonFlow(userId,String(args.flow_id))] : listPersonFlows(userId,sessionId,offset)
+      for (const flow of rows) requireProjectPeer(userId, sessionId, flow.creator_session_id)
       return { flows:rows.slice(0,3).map(flow => expose(flow,origin)),next_offset:rows.length > 3 ? offset+3 : null }
     }),
     define('bot_flow_create','Role flow: equal groups=parallel, omitted=serial. 0,0,1=A+B then C. Follow user intent: add a later result-recipient stage only when a return is needed. return_expectation and completion notices do not schedule returns.',{

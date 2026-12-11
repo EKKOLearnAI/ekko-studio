@@ -20984,7 +20984,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Selected owned conversation; omitted returns shared settings with session=null and creates no conversation."
+            "description": "Select an owned Bot to read memories, schedules and pending questions from its project. Omit to read shared settings with session=null and the unclassified scope. The project picker list is returned in both cases."
           },
           {
             "name": "include_flows",
@@ -21152,7 +21152,7 @@
           "Person"
         ],
         "summary": "Create conversations",
-        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to zhezhe). Duplicate BOT names return HTTP 409 with code PERSON_BOT_NAME_EXISTS; concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory and Agent presets remain shared across the account.",
+        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to zhezhe). Duplicate BOT names return HTTP 409 with code PERSON_BOT_NAME_EXISTS; concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory, Bot history and tasks are scoped to the selected project. Unclassified Bots retain the existing shared memory store. Agent presets belong to the account.",
         "operationId": "conversationCreate",
         "security": [
           {
@@ -21177,6 +21177,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Owned project ID, or null for uncategorized."
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -21237,7 +21242,7 @@
           "Person"
         ],
         "summary": "Delete :id",
-        "description": "Delete the owned conversation and its task graph after stopping main and worker executions. Cancels schedules and callbacks; waits for native stop acknowledgement. Keeps account memory, settings, workspace files and other conversations. No data migration or task reassignment.",
+        "description": "Delete the owned conversation and its task graph after stopping main and worker executions. Cancels schedules and callbacks; waits for native stop acknowledgement. Preserves shared memories, settings, workspace files and other conversations. No data migration or task reassignment.",
         "operationId": "conversationDelete",
         "security": [
           {
@@ -21604,7 +21609,7 @@
           "Person"
         ],
         "summary": "Delete Person memory",
-        "description": "Studio user login required. Permanently delete one account-owned memory card at its current revision. New memories and corrections are made through the Person conversation.",
+        "description": "Studio user login required. Pass the Bot session_id to select the project memory store. Permanently delete one owned memory card at its current revision. New memories and corrections are made through the Person conversation.",
         "operationId": "memory",
         "security": [
           {
@@ -21629,6 +21634,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "description": "Select the owned Bot and its project memory store."
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -21676,6 +21685,52 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/person/projects": {
+      "post": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Create projects",
+        "description": "Create an owned project or return the existing project with this name. Returns its id and name. The Person snapshot includes the project picker list.",
+        "operationId": "projectCreate",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
           }
         }
       }

@@ -57,6 +57,7 @@ export function fetchPersonFlowConversation(flowId: string, beforeId?: number, s
   return personRequest<PersonFlowConversation>(`/flows/${encodeURIComponent(flowId)}/messages${beforeId ? `?before_id=${beforeId}` : ''}`,undefined,'GET',signal)
 }
 export interface PersonSnapshot {
+  projects?: { id: string; name: string }[]
   active_tasks?: PersonTask[]
   active_agent_task_count?: number
   session: SessionSummary | null

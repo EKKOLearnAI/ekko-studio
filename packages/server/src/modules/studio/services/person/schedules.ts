@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { personError, personText, personRevision } from '../../contracts/person'
 import type { PersonSchedule } from '../../contracts/person'
 import { personDb, personTransaction, getPersonTask, enqueuePersonExecution, listPersonSchedules, personOperation } from '../../repositories/person-store'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requireProjectPeer, requirePersonSession } from '../../repositories/person-session-store'
 import { nextWorkflowScheduleAt } from '../workflow/schedule'
 import { enqueuePersonScheduledStage, personTaskStage, PERSON_STAGE_PENDING_WORK_SQL } from '../../repositories/person-stage-store'
 import { personRequirements } from '../../contracts/person-flow'
 
-export function applyPersonSchedule(userId: number, input: Record<string, unknown>) {
+export function applyPersonSchedule(userId: number, input: Record<string, unknown>, sourceSessionId?: string) {
   if (Object.hasOwn(input,'acceptance')) throw personError('Configure acceptance on a worker task; assistant schedules do not support direct acceptance')
   const key = personText(input.idempotency_key, 'idempotency_key', 200)
-  return personOperation(userId, `schedule:${key}`, input, () => {
+  return personOperation(userId, sourceSessionId ? `schedule:${sourceSessionId}:${key}` : `schedule:${key}`, input, () => {
     const db = personDb(); const now = Date.now()
     if (input.action === 'create') {
       if (!['assistant','worker'].includes(String(input.mode))) throw personError('Choose assistant or worker scheduling mode')
@@ -21,6 +21,7 @@ export function applyPersonSchedule(userId: number, input: Record<string, unknow
       if (task && task.status !== 'open') throw personError('Task must be open')
       if (input.mode === 'assistant' && input.task_id) throw personError('Assistant schedules use a goal, not a worker task')
       const sessionId = requirePersonSession(userId, task?.session_id || personText(input.session_id,'session_id',100)).id
+      if (sourceSessionId) requireProjectPeer(userId, sourceSessionId, sessionId)
       const title = task?.title || personText(input.title,'title',200)
       const goal = task ? '' : personText(input.goal,'goal',8000)
       const timezone = personText(input.timezone, 'timezone', 100)
@@ -38,6 +39,7 @@ export function applyPersonSchedule(userId: number, input: Record<string, unknow
     const id = personText(input.schedule_id, 'schedule_id', 100)
     const schedule = db.prepare('SELECT * FROM person_schedules WHERE id=? AND owner_user_id=?').get(id, userId) as unknown as PersonSchedule | undefined
     if (!schedule) throw personError('Schedule not found', 404)
+    if (sourceSessionId) requireProjectPeer(userId, sourceSessionId, schedule.session_id)
     requirePersonSession(userId, schedule.session_id)
     if (input.action === 'delete') {
       if (!db.prepare('DELETE FROM person_schedules WHERE id=? AND owner_user_id=? AND revision=?')

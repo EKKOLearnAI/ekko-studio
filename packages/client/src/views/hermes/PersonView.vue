@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { fetchAgentAvailabilitySnapshot } from '@/api/agent-status'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { getBaseUrl, getStoredUserId } from '@/api/client'
+import { usePersistentRecord } from '@/composables/usePersistentRecord'
 import { useAppStore } from '@/stores/hermes/app'
 import SessionListSidebar from '@/components/hermes/chat/SessionListSidebar.vue'
 import SessionSelectionToolbar from '@/components/hermes/chat/SessionSelectionToolbar.vue'
@@ -17,6 +19,7 @@ import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ChatInput from '@/components/hermes/chat/ChatInput.vue'
 import NewChatPage from '@/components/hermes/chat/NewChatPage.vue'
+import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.vue'
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
 import MessageList from '@/components/hermes/chat/MessageList.vue'
 import SessionTasksPanel from '@/components/hermes/tasks/SessionTasksPanel.vue'
@@ -85,6 +88,9 @@ const newConversationDefaults = ref<PersonSnapshot | null>(null)
 const newConversationModel = ref<PersonModel | null>(null)
 const newConversationEffort = ref('')
 const newConversationAgentId = ref<string | null>(null)
+const draftProjectId = ref<string | null>(null)
+const editingProject = ref(false)
+const draftGeneration = ref(0)
 const newConversationWorkspace = ref<string | null>(null)
 const duplicateBotName = ref(false)
 const createdConversation = ref<SessionSummary | null>(null)
@@ -127,11 +133,36 @@ const conversationMenuOptions = computed(() => [
 const sidebarSessions = computed(() => [...conversations.value]
   .sort((left, right) => Number(Boolean(right.is_pinned)) - Number(Boolean(left.is_pinned))
     || (Number(right.last_active || 0) - Number(left.last_active || 0)))
-  .map(mapHermesSession))
+)
+const { record: collapsedProjects, persist: saveCollapsedProjects } = usePersistentRecord(
+  `hermes.person.collapsedProjects:${getBaseUrl()}:${getStoredUserId() ?? ''}`,
+)
+function toggleProject(id: string) {
+  if (collapsedProjects[id]) delete collapsedProjects[id]
+  else collapsedProjects[id] = true
+  saveCollapsedProjects()
+}
+const projectGroups = computed(() => {
+  const groups = new Map<string, { label: string; sessions: ReturnType<typeof mapHermesSession>[] }>()
+  for (const session of sidebarSessions.value) {
+    const key = session.project_id || ''
+    let group = groups.get(key)
+    if (!group) {
+      group = { label: session.project_name || t('person.projectUnassigned'), sessions: [] }
+      groups.set(key, group)
+    }
+    group.sessions.push(mapHermesSession(session))
+  }
+  return Array.from(groups, ([id, group]) => ({ id, ...group }))
+})
+
 function resetConversationDraft() {
   newConversationBot.value = DEFAULT_PERSON_BOT_TYPE; newConversationName.value = selectedBotName.value
   newConversationModel.value = null; newConversationEffort.value = ''
   newConversationAgentId.value = null
+  draftProjectId.value = null
+  editingProject.value = false
+  draftGeneration.value++
   newConversationWorkspace.value = null; duplicateBotName.value = false
   newConversationDefaults.value = null; createdConversation.value = null
 }
@@ -261,7 +292,7 @@ async function saveConversationName() {
   finally { creating.value = false }
 }
 async function createDraftConversation(text?: string, attachments?: Attachment[]) {
-  if (!newConversationName.value.trim() || creating.value || (!text?.trim() && !attachments?.length)) return false
+  if (editingProject.value || !newConversationName.value.trim() || creating.value || (!text?.trim() && !attachments?.length)) return false
   if (!checkExecutionAgent()) return false
   personDeployment?.cancel()
   const deployment = prepareAgentDeployment(personLayout.value?.querySelector('.person-bot-option.selected img'), {
@@ -272,6 +303,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
   try {
     const created = createdConversation.value ?? await personRequest<SessionSummary>('/conversations', {
       title: newConversationName.value.trim(), bot_type: newConversationBot.value,
+      ...(draftProjectId.value ? { project_id: draftProjectId.value } : {}),
       ...(newConversationModel.value ? { model: newConversationModel.value } : {}), reasoning_effort: newConversationEffort.value,
       ...(newConversationAgentId.value ? { default_agent_id: newConversationAgentId.value } : {}),
       ...(newConversationWorkspace.value?.trim() ? { workspace: newConversationWorkspace.value.trim() } : {}), expected_revision: draftDefaults.value?.revision,
@@ -668,7 +700,7 @@ function selectDefaultAgent(agentId: string | null) {
   if (isNewConversation.value) newConversationAgentId.value = agentId
   else { optimisticAgentId.value = agentId; void saveSettings({ default_agent_id: agentId }) }
 }
-function memoryForget(memory: PersonMemory) { return act(() => personRequest('/memory', { id: memory.id, expected_revision: memory.revision, forget: true })) }
+function memoryForget(memory: PersonMemory) { return act(() => personRequest('/memory', { session_id: selectedSessionId.value, id: memory.id, expected_revision: memory.revision, forget: true })) }
 function scheduleAction(schedule: PersonSchedule, action: string) { return act(() => personRequest('/schedules/apply', { schedule_id: schedule.id, action, expected_revision: schedule.revision, idempotency_key: clientUuid() })) }
 function saveSchedule(input: Record<string, unknown>) { return act(() => personRequest('/schedules/apply', input)) }
 
@@ -731,12 +763,19 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           @select-all="selectAllConversations" @delete="deleteSelectedConversations" @cancel="toggleBatchMode" />
       </template>
       <template #default>
-            <SessionListItem v-for="session in sidebarSessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
-              :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
-              single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
-              :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
-              :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
-            <NButton v-if="nextOffset !== null" quaternary block @click="loadConversations(nextOffset!)">{{ t('person.older') }}</NButton>
+        <template v-for="group in projectGroups" :key="group.id">
+          <button type="button" class="person-project-heading" :aria-expanded="!collapsedProjects[group.id]" @click="toggleProject(group.id)">
+            <span class="project-chevron" aria-hidden="true"></span><span>{{ group.label }}</span>
+          </button>
+          <template v-if="!collapsedProjects[group.id]">
+            <SessionListItem v-for="session in group.sessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
+                :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
+                single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
+                :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
+                :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
+          </template>
+        </template>
+        <NButton v-if="nextOffset !== null" quaternary block @click="loadConversations(nextOffset!)">{{ t('person.older') }}</NButton>
       </template>
     </SessionListSidebar>
   <PageLoading :show="initializing || (!isNewConversation && chatStore.isLoadingMessages)" :inert="switchingConversation || undefined" initial-only class="person-view"
@@ -780,19 +819,23 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
         <template #cards>
           <PersonBotPicker :value="newConversationBot" :disabled="draftLocked" @update:value="selectDraftBot" />
         </template>
-        <div class="person-new-name">
-          <div class="person-new-name-input">
-            <NInput v-model:value="newConversationName" :maxlength="100" :disabled="draftLocked" :placeholder="t('person.botNamePlaceholder')" :status="duplicateBotName ? 'error' : undefined"
-              :input-props="{ id: 'person-conversation-name', 'aria-label': t('person.botName'), 'aria-invalid': duplicateBotName, 'aria-describedby': duplicateBotName ? 'person-bot-name-error' : undefined }" />
-            <NTooltip trigger="hover">
-              <template #trigger><NButton quaternary circle :disabled="draftLocked" :aria-label="t('chat.workspace')" :aria-expanded="showWorkspace" @click="openWorkspace"><FolderIcon /></NButton></template>
-              {{ t('chat.workspace') }}
-            </NTooltip>
-          </div>
-          <span v-if="duplicateBotName" id="person-bot-name-error" class="person-name-error" role="alert">{{ t('person.botNameExists') }}</span>
+        <div class="bot-draft-row" data-theme-surface="input">
+          <label class="draft-field person-new-name-input" for="person-conversation-name">
+            <span class="draft-caption">{{ t('person.draftName') }}</span>
+            <input id="person-conversation-name" v-model="newConversationName" class="draft-name-input" type="text"
+              maxlength="100" :disabled="draftLocked" :placeholder="t('person.botNamePlaceholder')" :aria-label="t('person.botName')"
+              :aria-invalid="duplicateBotName" :aria-describedby="duplicateBotName ? 'person-bot-name-error' : undefined" />
+          </label>
+          <PersonProjectPicker :key="draftGeneration" v-model:value="draftProjectId" :projects="draftDefaults?.projects" :disabled="draftLocked" @editing="editingProject = $event" />
+          <button type="button" class="draft-field draft-action draft-workspace" :disabled="draftLocked" :aria-label="t('chat.workspace')"
+            :title="newConversationWorkspace || t('person.newWorkspaceHint')" :aria-expanded="showWorkspace" @click="openWorkspace">
+            <span class="draft-caption">{{ t('chat.workspace') }}</span>
+            <span class="draft-value"><span class="draft-text">{{ newConversationWorkspace ? folderName(newConversationWorkspace) : t('chat.workspaceDefault') }}</span><FolderIcon /></span>
+          </button>
         </div>
+        <div v-if="duplicateBotName" id="person-bot-name-error" class="person-name-error" role="alert">{{ t('person.botNameExists') }}</div>
         <ChatInput draft hide-settings managed-reasoning-effort :persist-draft="false" :draft-config="draftConfig"
-          :send-disabled="!newConversationName.trim() || !currentModel || creating || settingsWrites > 0" :submit="createDraftConversation"
+          :send-disabled="editingProject || !newConversationName.trim() || !currentModel || creating || settingsWrites > 0" :submit="createDraftConversation"
           :model-label="modelLabel" :model-disabled="draftLocked" :model-expanded="showModelPicker"
           :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="draftLocked || !currentModel"
           :scoped-reasoning-efforts="draftReasoningEfforts" :default-effort-label="t('person.defaultEffort')"
@@ -907,10 +950,52 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .person-layout { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
-.person-new-name { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; font-size: 12px; color: $text-secondary; }
-.person-name-error { color: $error; }
-.person-new-name-input { display: flex; align-items: center; gap: 8px; }
-.person-new-name-input :deep(.n-input) { flex: 1; min-width: 0; }
+.person-project-heading {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 12px;
+  border: 0; border-radius: 6px; background: transparent; color: $text-secondary;
+  font: inherit; font-size: 12px; text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.person-project-heading:hover { background: var(--bg-hover); }
+.person-project-heading:focus-visible { outline: 2px solid $accent-primary; outline-offset: -2px; }
+.project-chevron {
+  width: 7px; height: 7px; flex: none; box-sizing: border-box;
+  border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.person-project-heading[aria-expanded="false"] .project-chevron { transform: rotate(-45deg); }
+.project-chevron:dir(rtl) { transform: rotate(-45deg); }
+.person-project-heading[aria-expanded="false"] .project-chevron:dir(rtl) { transform: rotate(45deg); }
+.bot-draft-row {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch; box-sizing: border-box; width: 100%; margin: 0 0 10px; padding: 4px;
+  border: 1px solid var(--theme-input-border, var(--border-color)); border-radius: 14px;
+  background: var(--theme-input-bg, var(--bg-composer)); color: $text-primary;
+}
+.bot-draft-row :deep(.draft-field) {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px;
+  padding: 5px clamp(8px, 1.4vw, 16px); margin: 0; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; text-align: start;
+}
+.bot-draft-row :deep(.draft-caption), .bot-draft-row :deep(.draft-text) {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bot-draft-row :deep(.draft-caption) { color: $text-secondary; font-size: 11px; line-height: 14px; }
+.bot-draft-row :deep(.draft-value) {
+  display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 14px; font-weight: 500; line-height: 20px;
+}
+.bot-draft-row :deep(.draft-text) { flex: 1; }
+.bot-draft-row :deep(.draft-action) { cursor: pointer; }
+.bot-draft-row :deep(.draft-action:focus-visible), .person-new-name-input:focus-within { outline: 2px solid $accent-primary; outline-offset: -2px; }
+.bot-draft-row :deep(.draft-action:disabled) { opacity: .5; }
+.draft-name-input { width: 100%; min-width: 0; height: 20px; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
+.draft-workspace { grid-column: 3; grid-row: 1; position: relative; }
+.draft-workspace::before, .bot-draft-row :deep(.draft-project-field::before) {
+  content: ''; position: absolute; inset-inline-start: 0; top: 9px; bottom: 9px;
+  width: 1px; background: $border-color; pointer-events: none;
+}
+.draft-workspace svg { width: 14px; height: 14px; flex: none; color: $text-secondary; }
+.person-name-error { margin-bottom: 8px; font-size: 12px; color: $error; }
 .person-view { flex: 1; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: $text-primary; background: var(--card-container-bg, var(--bg-main-surface)); }
 .person-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding: calc(21px * var(--spacing-scale, 1)) calc(20px * var(--spacing-scale, 1)); border-bottom: var(--border-width, 1px) solid $border-color; }
 .header-left { display: flex; align-items: center; gap: calc(8px * var(--spacing-scale, 1)); overflow: hidden; flex: 1; min-width: 0; }

@@ -22,6 +22,7 @@ export interface HermesSessionRow {
   agent_mode: string
   agent_preset: string
   permission_mode?: string
+  project_id?: string | null
   bot_type: string
   agent_session_id: string
   agent_native_session_id: string
@@ -152,6 +153,7 @@ function mapStoredSessionRow(row: Record<string, unknown>): HermesSessionRow {
     agent_mode: String(row.agent_mode || ''),
     agent_preset: String(row.agent_preset || ''),
     permission_mode: String(row.permission_mode || ''),
+    project_id: row.project_id == null ? null : String(row.project_id),
     bot_type: String(row.bot_type || ''),
     agent_session_id: String(row.agent_session_id || ''),
     agent_native_session_id: String(row.agent_native_session_id || ''),
@@ -226,6 +228,7 @@ export function createSession(data: {
   agent_mode?: string
   agent_preset?: string
   permission_mode?: string
+  project_id?: string | null
   bot_type?: string
   agent_session_id?: string
   agent_native_session_id?: string
@@ -253,6 +256,7 @@ export function createSession(data: {
       agent_mode: data.agent_mode || '',
       agent_preset: data.agent_preset || '',
       permission_mode: data.permission_mode || '',
+      project_id: data.project_id ?? null,
       bot_type: data.bot_type || '',
       agent_session_id: data.agent_session_id || '', agent_native_session_id: data.agent_native_session_id || '',
       studio_user_id: studioUserId,
@@ -270,8 +274,8 @@ export function createSession(data: {
   }
   const db = getDb()!
   db.prepare(
-    `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, permission_mode, bot_type, agent_session_id, agent_native_session_id, user_id, studio_user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, push_enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, permission_mode, bot_type, project_id, agent_session_id, agent_native_session_id, user_id, studio_user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, push_enabled)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     data.id,
     data.profile || 'default',
@@ -281,6 +285,7 @@ export function createSession(data: {
     data.agent_preset || '',
     data.permission_mode || '',
     data.bot_type || '',
+    data.project_id ?? null,
     data.agent_session_id || '',
     data.agent_native_session_id || '',
     data.user_id == null ? null : String(data.user_id),

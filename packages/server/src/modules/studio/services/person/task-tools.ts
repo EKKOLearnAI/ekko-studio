@@ -8,7 +8,7 @@ import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPerso
 import { applyPersonTask } from './tasks'
 import { continuePersonTask } from './task-chat'
 import { redirectPersonTask } from './task-redirection'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requireProjectPeer, requirePersonSession } from '../../repositories/person-session-store'
 import type { PersonTool } from './model'
 import { personFlowSummary, personRequirements } from '../../contracts/person-flow'
 import { personDeliveryCurrent } from './delivery'
@@ -181,10 +181,13 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
     task_id: { ...text(100), type: ['string', 'null'], minLength: 0 }, search: { ...text(200), minLength: 0 }, offset: { type: 'integer', minimum: 0 }, assignable: { type: 'boolean' },
     report_offset: { type: 'integer', minimum: 0, maximum: 2_000_000, description: 'Task details only: read the next page of the current verification report using next_offset. Do not decide from a truncated callback.' },
   }, [], async args => {
+    const projectId = requirePersonSession(userId, currentSessionId).project_id ?? null
+    if (args.assignable && projectId) return { tasks: [] }
     if (args.assignable) return { tasks: (listAssignablePersonGoals(userId, String(args.search || '')) as Snapshot[]).map(task => expose(task, true)) }
     const taskId = String(args.task_id || '').trim()
     if (taskId) {
       const task = getPersonTask(userId, taskId)
+      requireProjectPeer(userId, currentSessionId, task.session_id)
       const requirements = personRequirements(task)
       const detail=personAcceptanceDetail(userId,task.id), latest=detail?.attempts.at(-1)
       const report=String(latest?.raw_output || ''), start=Number(args.report_offset) || 0
@@ -198,7 +201,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
       return { task: { ...expose(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult }, executions: taskPersonExecutions(userId, task.id).slice(0, 5).map(run => ({ id: run.id, state: run.state, output_preview: run.output.slice(0, 500) })) }
     }
     const offset = Number(args.offset) || 0
-    const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, sessionId: args.session_id ? requirePersonSession(userId, String(args.session_id)).id : undefined })
+    const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, projectId, sessionId: args.session_id ? requireProjectPeer(userId, currentSessionId, String(args.session_id)).id : undefined })
     return { tasks: tasks.slice(0, 10).map(task => expose(task)), next_offset: tasks.length > 10 ? offset + 10 : null }
   })
   const create = define('bot_task_create', 'New background task for THIS role only, never message forwarding. Query existing work first: continue for same-direction additions/fixes; redirect for user corrections replacing a mistaken goal or approach, even if completed. Create only for an independent goal, an explicit separate-task request, or verified inability to continue (explain why). agent_id from bot_agents_list, or omit/use the conversation\'s bound execution Agent directly when configured. Starts unless start=false. Other roles: bot_flow_create. Explicit user requests to accept/review the deliverable (验收/复验, including visual quality) require acceptance.enabled=true, observable criteria and verifier_agent_id; writing self-check in goal alone does not enable it. The host independently verifies, repairs and blocks completion until passed. Omit for ordinary tasks or user opt-out. Check acceptance_enabled in receipt.', {

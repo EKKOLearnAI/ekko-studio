@@ -2,11 +2,11 @@ import type { PersonTask, PersonTaskOrigin } from '../../contracts/person'
 import { personError, personText } from '../../contracts/person'
 import { personRequirements, type PersonFlowStep } from '../../contracts/person-flow'
 import { enqueuePersonExecution, getPersonExecution, getPersonTask, personDb, personEvent } from '../../repositories/person-store'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { savePersonTaskOrigin } from './delivery'
 
 /** The first planner fixes the remaining route; later operations cannot replace it. */
-export function plannedPersonFlow(userId: number, input: Record<string, unknown>) {
+export function plannedPersonFlow(userId: number, input: Record<string, unknown>, creatorSessionId: string) {
   const expectation = input.return_expectation === undefined ? '' : personText(input.return_expectation, 'return_expectation', 4000)
   if (input.next_steps === undefined && !expectation) return {}
   const steps = input.next_steps === undefined ? [] : input.next_steps
@@ -14,7 +14,7 @@ export function plannedPersonFlow(userId: number, input: Record<string, unknown>
   const parsed = steps.map((step): PersonFlowStep => {
     if (!step || typeof step !== 'object' || Array.isArray(step) || Object.keys(step).some(key => !['session_id', 'goal', 'return_expectation'].includes(key))) throw personError('Invalid flow step')
     const sessionId = personText(step.session_id, 'session_id', 100)
-    requirePersonSession(userId, sessionId)
+    requireProjectPeer(userId, creatorSessionId, sessionId)
     return { session_id: sessionId, goal: personText(step.goal, 'goal', 8000),
       return_expectation: personText(step.return_expectation, 'return_expectation', 4000) }
   })

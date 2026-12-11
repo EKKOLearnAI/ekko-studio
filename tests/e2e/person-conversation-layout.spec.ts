@@ -227,6 +227,40 @@ test('does not treat a failed or stale Bot snapshot as confirmation of no tasks'
   expect(state.errors).toEqual([])
 })
 
+test('collapses Bot projects independently and restores the sidebar preference after reload', async ({ page }) => {
+  const { sessions } = await setup(page)
+  const rows = [
+    { title: '产品助手', project_id: 'portal', project_name: '客户门户', bot_type: 'xiaohe' },
+    { title: '接口助手', project_id: 'portal', project_name: '客户门户', bot_type: 'zhezhe' },
+    { title: '设计助手', project_id: 'website', project_name: '官网改版', bot_type: 'yingying' },
+    { title: '日常助手', project_id: null, project_name: null, bot_type: 'xingxing' },
+  ]
+  rows.forEach((row, i) => Object.assign(sessions[i], row, { last_active: 100 - i }))
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  const group = (name: string) => sidebar.getByRole('button', { name, exact: true })
+  const row = (title: string) => sidebar.locator('.session-item').filter({ hasText: title })
+  await expect(group('未归属')).toHaveAttribute('aria-expanded', 'true')
+  await group('客户门户').press('Enter')
+  await expect(row('产品助手')).toBeHidden()
+  await expect(row('接口助手')).toBeHidden()
+  await expect(page.locator('.person-title')).toHaveText('产品助手')
+  await expect(row('日常助手')).toBeVisible()
+  await group('客户门户').press('Space')
+  await expect(row('接口助手')).toBeVisible()
+  await group('官网改版').click()
+  await page.reload()
+  await expect(group('官网改版')).toHaveAttribute('aria-expanded', 'false')
+  await expect(row('设计助手')).toBeHidden()
+  await expect(row('接口助手')).toBeVisible()
+  await evidence(page, 'bot-projects-collapsed')
+  await group('未归属').click()
+  await expect(row('日常助手')).toBeHidden()
+  await group('未归属').click()
+  await row('日常助手').click()
+  await expect(page.locator('.person-title')).toHaveText('日常助手')
+})
+
 test('pins Person conversations ahead of newer unpinned conversations and persists the pin state', async ({ page }) => {
   const state = await setup(page, true)
   state.sessions[0].title = 'Older Bot'

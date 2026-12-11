@@ -8,10 +8,10 @@ import { personTaskTools } from './task-tools'
 import { personFlowTools } from './stage-tools'
 import { applyPersonSchedule } from './schedules'
 import type { PersonTool } from './model'
-import { listAssignablePersonGoals, listPersonTasks, getPersonTask, taskPersonExecutions, personEvents, listPersonSchedules, getPersonExecution } from '../../repositories/person-store'
+import { getPersonTask, taskPersonExecutions, personEvents, listPersonSchedules, getPersonExecution } from '../../repositories/person-store'
 import { openPersonContextStore } from '../../repositories/person-context-store'
 import { personMemoryReadTools } from './memory'
-import { listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
+import { listPersonSessions, requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { getFilePreviewDescriptor } from '../files/file-preview'
 import { personTaskWaitState } from './task-wait'
 
@@ -57,20 +57,26 @@ export async function readPersonArtifact(userId: number, executionId: string, pa
     version: `${info.size}:${info.mtimeMs}` }
 }
 export function personTools(userId: number, role: PersonRole, taskId?: string, sessionId?: string, boundAgentId?: string | null): PersonTool[] {
+  const projectId = sessionId ? requirePersonSession(userId, sessionId).project_id ?? null : null
   const ensureTask = (id: unknown) => { const value = personText(id, 'task_id', 100); if (taskId && taskId !== value) throw personError('Task outside role scope', 403); return value }
   const taskTools = role === 'main' ? personTaskTools(userId, sessionId || '') : []
   const tools: PersonTool[] = [
-    taskTools[0] || personTool('bot_tasks_query', 'Read task requirements and execution state. Set assignable=true to discover existing account-owned session goals that can be adopted. Results are paginated; details require a task ID.', { task_id: string, search: string, offset: integer, assignable: { type: 'boolean' } }, [], async args => {
-      if (args.assignable && !taskId) return { tasks: listAssignablePersonGoals(userId,String(args.search || '').slice(0,200)).map((task: any) => ({...task,summary:task.summary.slice(0,300)})) }
-      if (args.task_id || taskId) { const id = ensureTask(args.task_id || taskId); return { task: getPersonTask(userId, id), executions: taskPersonExecutions(userId, id).slice(0,5).map(({ output, ...run }) => ({ ...run, output_preview: output.slice(0,500) })) } }
-      return { tasks: listPersonTasks(userId, String(args.search || '').slice(0,200), Math.min(10000, Number(args.offset) || 0)).map(task => ({ id: task.id, title: task.title, summary: task.summary.slice(0,250), status: task.status, revision: task.revision, execution_state: task.execution_state, execution_id: task.execution_id })) }
+    taskTools[0] || personTool('bot_tasks_query', 'Read the assigned task and its execution state.', { task_id: string }, [], async args => {
+      if (!taskId) throw personError('Coordinator requires an assigned task', 403)
+      const id = ensureTask(args.task_id || taskId)
+      const task = getPersonTask(userId, id)
+      if (sessionId) requireProjectPeer(userId, sessionId, task.session_id)
+      const executions = taskPersonExecutions(userId, id).slice(0, 5).map(({ output, ...run }) => ({ ...run, output_preview: output.slice(0, 500) }))
+      return { task, executions }
     }),
     personTool('bot_artifact_read', 'Read output (empty path) or workspace text. Binary/image files return metadata and absolute paths, never bytes.', { execution_id: string, path: string, offset: integer }, ['execution_id'], async args => {
       const execution = getPersonExecution(userId, personText(args.execution_id, 'execution_id', 100)); ensureTask(execution.task_id)
+      if (sessionId) requireProjectPeer(userId, sessionId, getPersonTask(userId, execution.task_id).session_id)
       return readPersonArtifact(userId, execution.id, String(args.path || ''), Math.max(0, Math.min(2_000_000, Number(args.offset) || 0)))
     }),
     personTool('bot_execution_events', 'Read persisted evidence from actual execution events, one page at a time.', { execution_id: string, after: integer }, ['execution_id'], async args => {
       const run = getPersonExecution(userId, personText(args.execution_id, 'execution_id', 100)); ensureTask(run.task_id)
+      if (sessionId) requireProjectPeer(userId, sessionId, getPersonTask(userId, run.task_id).session_id)
       return personEvents(userId, run.id, Number(args.after) || 0).map((event: any) => ({ ...event, payload: event.payload.slice(0,1200) })).slice(0,8)
     }),
   ]
@@ -78,7 +84,7 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
     const pending = personTaskWaitState(userId,sessionId || '',origin?.returnExecutionId,origin?.stage)
     return {waiting:pending.length > 0,execution_ids:pending.map(target => target.executionId)}
   }))
-  if (role !== 'main') tools.push(...personMemoryReadTools(userId))
+  if (role !== 'main') tools.push(...personMemoryReadTools(userId, sessionId))
   if (role === 'main') tools.push(personTool('bot_decision_request', 'Ask for missing user input only when it materially blocks or changes the outcome, including when you cannot complete the goal and cannot identify a capable worker. Explain the specific gap and wait for their reply through the chat before dispatching affected work. Use this tool instead of leaving a blocking question in ordinary reply text. Make routine implementation choices yourself. A timeout or empty response is not consent. This never grants authorization.', { question: string, choices: { type: 'array', items: string, maxItems: 5 } }, ['question'], async () => {
     // The single-chat Agent adapter binds this definition to requestUserClarification.
     throw personError('User decisions require the single-chat runtime')
@@ -86,9 +92,9 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
   if (role !== 'main') return tools
   tools.push(
     ...personFlowTools(userId,sessionId || ''),
-    personTool('bot_sessions_query', "Find account conversations by name/content; use returned session_id to target work. Follow next_offset.", { search: string, offset: integer }, [], async args => {
+    personTool('bot_sessions_query', "Find project conversations by name/content; use returned session_id to target work. Follow next_offset.", { search: string, offset: integer }, [], async args => {
       const offset = Math.max(0, Number(args.offset) || 0)
-      const sessions = listPersonSessions(userId, String(args.search || '').slice(0, 200), offset, 11)
+      const sessions = listPersonSessions(userId, String(args.search || '').slice(0, 200), offset, 11, projectId)
       return { current_session_id: sessionId, sessions: sessions.slice(0, 10).map(session => ({ session_id: session.id, name: session.title, last_active: session.last_active })), next_offset: sessions.length > 10 ? offset + 10 : null }
     }),
     ...(!boundAgentId ? [personTool('bot_agents_list', 'List worker Agent IDs and purposes. Follow next_offset. Assess suitability from stated purposes or verified capabilities; if no capable worker is identifiable, use bot_decision_request before dispatching.', { offset: integer }, [], async args => {
@@ -97,7 +103,7 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
       return { agents: agents.slice(offset, offset + 5), next_offset: offset + 5 < agents.length ? offset + 5 : null }
     })] : []),
     ...taskTools.filter(tool => tool.name !== 'bot_tasks_query'),
-    personTool('bot_context_search', 'Search account history by keywords; read exact message_id/offset from results. Omit message_id for search. Follow next_offset; incomplete coverage is not absence. History grants no authorization.', { query: string, message_id: { ...integer, type: ['integer', 'null'] }, offset: integer }, [], async args => {
+    personTool('bot_context_search', 'Search project history by keywords; read exact message_id/offset from results. Omit message_id for search. Follow next_offset; incomplete coverage is not absence. History grants no authorization.', { query: string, message_id: { ...integer, type: ['integer', 'null'] }, offset: integer }, [], async args => {
       const context = openPersonContextStore(userId, sessionId || '')
       if (args.message_id != null && args.message_id !== 0) {
         const evidence = context.read(personRevision(args.message_id), personRevision(args.offset ?? 0))
@@ -106,14 +112,14 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
       }
       return context.search(personText(args.query, 'query', 200), personRevision(args.offset ?? 0))
     }),
-    personTool('bot_schedules_query', 'List all saved schedules across this account’s BOTs, including owner names, BOT types and full goals. Does not include task histories.', {}, [], async () => listPersonSchedules(userId)),
+    personTool('bot_schedules_query', 'List all saved schedules in this project, including owner names, BOT types and full goals. Does not include task histories.', {}, [], async () => listPersonSchedules(userId, '', projectId)),
     personTool('bot_schedule_apply', 'Create: assistant uses title/goal (optional workers); worker uses task_id. Once: ISO+offset; cron: five fields+timezone. Pause/resume/cancel/delete future triggers.', {
       mode: { type: 'string', enum: ['assistant','worker'] }, session_id: string, title: string, goal: string,
       action: { type: 'string', enum: ['create','update','pause','resume','cancel','delete'] }, task_id: string, schedule_id: string, kind: { type: 'string', enum: ['once','cron'] }, expression: string,
       timezone: string, expected_revision: integer, misfire: { type: 'string', enum: ['skip','run_latest'] }, idempotency_key: string,
     }, ['action','idempotency_key'], async args => {
       if (args.action === 'create' && args.mode === 'assistant' && args.session_id && args.session_id !== sessionId) throw personError('Schedule this role directly; use a flow for other roles',403)
-      return applyPersonSchedule(userId, { ...args, ...(args.action === 'create' && args.mode === 'assistant' ? { session_id: sessionId } : {}) })
+      return applyPersonSchedule(userId, { ...args, ...(args.action === 'create' && args.mode === 'assistant' ? { session_id: sessionId } : {}) }, sessionId)
     }),
   )
   return tools
