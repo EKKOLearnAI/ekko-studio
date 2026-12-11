@@ -138,3 +138,58 @@ it('protects a designated reviewer before its verification task has been created
   await f.create({ session_id: a.id, acceptance: { ...acceptance, reviewer_session_id: a2.id } })
   expect(() => movePersonConversation(1, a2.id, { expected_project_id: alpha.id, project_id: beta.id })).toThrow(/active Bot work/)
 })
+
+it('renames and deletes projects, moving Bots to unassigned, removing project memory, and blocking active work', async () => {
+  const { existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { a, a2, b, alpha, beta } = await projects()
+  const { listPersonProjects } = await import('../../packages/server/src/modules/studio/repositories/person-projects')
+  const { addPersonProject, updatePersonProject, deletePersonProject } = await import('../../packages/server/src/modules/studio/services/person/service')
+  const { personConversations } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { personMemory, personMemories } = await import('../../packages/server/src/modules/studio/services/person/memory')
+  const { createPersonFlow, controlPersonFlow } = await import('../../packages/server/src/modules/studio/services/person/stage-flows')
+
+  const empty = addPersonProject(1, 'Scratch')
+  expect(personConversations(1).projects).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: empty.id, name: 'Scratch' }),
+  ]))
+
+  const renamed = updatePersonProject(1, alpha.id, 'Portal')
+  expect(renamed).toEqual({ id: alpha.id, name: 'Portal' })
+  expect(personConversations(1).sessions.find(s => s.id === a.id)?.project_name).toBe('Portal')
+  expect(() => updatePersonProject(1, alpha.id, 'mobile')).toThrow(/already exists/i)
+  expect(() => updatePersonProject(2, alpha.id, 'Foreign')).toThrow(/not found/i)
+
+  const m = personMemory(1, a.id)
+  const evidence = await m.service.captureMessages(m.identity, [{ role: 'user', content: 'Portal secret note' }])
+  const written = await m.service.create({
+    kind: 'project_context', itemKey: 'portal-secret',
+    node: { title: 'Secret', content: 'Portal secret note', valueJson: { key: 'portal' }, sourceMessageIds: evidence },
+    identity: m.identity, explicitUserIntent: true, reason: 'User request',
+  })
+  expect(written.accepted).toBe(true)
+  const { getWebUiHome } = await import('../../packages/server/src/modules/studio/public/config')
+  const alphaMemoryDir = join(getWebUiHome(), 'person', '1', 'projects', alpha.id)
+  expect(existsSync(join(alphaMemoryDir, 'memory.db'))).toBe(true)
+
+  const flow = createPersonFlow(1, {
+    session_id: a.id, title: 'Review', goal: 'Review',
+    stages: [{ session_id: a2.id, goal: 'Inspect', return_expectation: 'Report' }],
+    idempotency_key: 'delete-project-active-flow',
+  })
+  expect(() => deletePersonProject(1, alpha.id)).toThrow(/active Bot work/i)
+  expect(listPersonProjects(1)).toEqual(expect.arrayContaining([expect.objectContaining({ id: alpha.id })]))
+
+  await controlPersonFlow(1, { action: 'stop', flow_id: flow.id, expected_revision: flow.revision, idempotency_key: 'stop-before-delete-project' })
+  expect(deletePersonProject(1, alpha.id)).toEqual({ deleted: true, id: alpha.id, moved_count: 2 })
+  expect(listPersonProjects(1).some(p => p.id === alpha.id)).toBe(false)
+  expect(existsSync(alphaMemoryDir)).toBe(false)
+  const after = personConversations(1)
+  expect(after.sessions.find(s => s.id === a.id)?.project_id).toBeNull()
+  expect(after.sessions.find(s => s.id === a2.id)?.project_id).toBeNull()
+  expect(after.sessions.find(s => s.id === b.id)?.project_id).toBe(beta.id)
+  expect(await personMemories(1, a.id)).toEqual([])
+
+  expect(deletePersonProject(1, empty.id)).toEqual({ deleted: true, id: empty.id, moved_count: 0 })
+  expect(listPersonProjects(1).some(p => p.id === empty.id)).toBe(false)
+})

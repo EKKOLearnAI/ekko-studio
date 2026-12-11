@@ -143,16 +143,33 @@ function toggleProject(id: string) {
   else collapsedProjects[id] = true
   saveCollapsedProjects()
 }
+const listedProjects = ref<Array<{ id: string; name: string }>>([])
+const allProjects = computed(() => {
+  const merged = new Map<string, { id: string; name: string }>()
+  for (const project of data.value?.projects || []) merged.set(project.id, project)
+  for (const project of listedProjects.value) merged.set(project.id, project)
+  return Array.from(merged.values())
+})
+const draftProjects = computed(() => {
+  const merged = new Map<string, { id: string; name: string }>()
+  for (const project of draftDefaults.value?.projects || []) merged.set(project.id, project)
+  for (const project of listedProjects.value) merged.set(project.id, project)
+  return Array.from(merged.values())
+})
 const projectGroups = computed(() => {
+  const listedNames = new Map(listedProjects.value.map(project => [project.id, project.name]))
   const groups = new Map<string, { label: string; sessions: ReturnType<typeof mapHermesSession>[] }>()
   for (const session of sidebarSessions.value) {
     const key = session.project_id || ''
     let group = groups.get(key)
     if (!group) {
-      group = { label: session.project_name || t('person.projectUnassigned'), sessions: [] }
+      group = { label: key ? (listedNames.get(key) || session.project_name || t('person.projectUnassigned')) : t('person.projectUnassigned'), sessions: [] }
       groups.set(key, group)
     }
     group.sessions.push(mapHermesSession(session))
+  }
+  for (const project of listedProjects.value) {
+    if (!groups.has(project.id)) groups.set(project.id, { label: project.name, sessions: [] })
   }
   return Array.from(groups, ([id, group]) => ({ id, ...group }))
 })
@@ -184,6 +201,7 @@ async function openCreateConversation() {
 function openConversationMenu(event: MouseEvent, id: string) {
   event.preventDefault()
   if (pending.value || batchMode.value) return
+  showProjectMenu.value = false
   contextConversationId.value = id
   conversationMenuX.value = event.clientX
   conversationMenuY.value = event.clientY
@@ -221,7 +239,7 @@ const movingProject = ref(false)
 const moveError = ref('')
 const moveChoices = computed(() => [
   { id: '', name: t('person.projectUnassigned') },
-  ...(data.value?.projects || []),
+  ...allProjects.value,
 ])
 const moveTargetName = computed(() => moveChoices.value.find(project => project.id === moveTarget.value)?.name || '')
 async function moveConversation() {
@@ -249,6 +267,146 @@ async function moveConversation() {
   } finally { movingProject.value = false }
   return false
 }
+const showProjectMenu = ref(false)
+const projectMenuX = ref(0)
+const projectMenuY = ref(0)
+const projectMenuTarget = ref<{ id: string; name: string } | null>(null)
+const projectMenuOptions = computed(() => [
+  { key: 'rename', label: t('person.projectRename'), disabled: pending.value },
+  { key: 'delete', label: t('person.projectDelete'), disabled: pending.value },
+])
+const showProjectModal = ref(false)
+const projectModalMode = ref<'create' | 'rename'>('create')
+const projectModalTarget = ref<{ id: string; name: string } | null>(null)
+const projectNameInput = ref('')
+const savingProject = ref(false)
+const projectModalError = ref('')
+const showDeleteProject = ref(false)
+const deleteProjectTarget = ref<{ id: string; name: string } | null>(null)
+const deletingProject = ref(false)
+const deleteProjectError = ref('')
+
+function openCreateProjectModal() {
+  if (pending.value) return
+  showProjectMenu.value = false
+  showConversationMenu.value = false
+  projectModalMode.value = 'create'
+  projectModalTarget.value = null
+  projectNameInput.value = ''
+  projectModalError.value = ''
+  showProjectModal.value = true
+}
+function selectListAction(key: string) {
+  if (key === 'create-project') openCreateProjectModal()
+}
+function openProjectContextMenu(event: MouseEvent, group: { id: string; label: string }) {
+  if (!group.id || pending.value || batchMode.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  showConversationMenu.value = false
+  projectMenuTarget.value = { id: group.id, name: group.label }
+  projectMenuX.value = event.clientX
+  projectMenuY.value = event.clientY
+  showProjectMenu.value = true
+}
+function openProjectMenuButton(event: MouseEvent, group: { id: string; label: string }) {
+  if (!group.id || pending.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  showConversationMenu.value = false
+  projectMenuTarget.value = { id: group.id, name: group.label }
+  projectMenuX.value = rect.left
+  projectMenuY.value = rect.bottom
+  showProjectMenu.value = true
+}
+function selectProjectAction(key: string) {
+  showProjectMenu.value = false
+  const target = projectMenuTarget.value
+  if (!target || pending.value) return
+  if (key === 'rename') {
+    projectModalMode.value = 'rename'
+    projectModalTarget.value = target
+    projectNameInput.value = target.name
+    projectModalError.value = ''
+    showProjectModal.value = true
+  } else if (key === 'delete') {
+    deleteProjectTarget.value = target
+    deleteProjectError.value = ''
+    showDeleteProject.value = true
+  }
+}
+async function submitProjectModal() {
+  const name = projectNameInput.value.trim()
+  if (!name || savingProject.value) return false
+  savingProject.value = true
+  projectModalError.value = ''
+  try {
+    if (projectModalMode.value === 'create') {
+      const created = await personRequest<{ id: string; name: string }>('/projects', { name }, 'POST', lifetime.signal)
+      if (disposed) return false
+      listedProjects.value = [...listedProjects.value.filter(item => item.id !== created.id), created]
+        .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+      if (collapsedProjects[created.id]) toggleProject(created.id)
+    } else if (projectModalTarget.value) {
+      const updated = await personRequest<{ id: string; name: string }>(
+        `/projects/${encodeURIComponent(projectModalTarget.value.id)}`, { name }, 'PUT', lifetime.signal)
+      if (disposed) return false
+      listedProjects.value = [...listedProjects.value.filter(item => item.id !== updated.id), updated]
+        .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+      for (const session of conversations.value) {
+        if (session.project_id === updated.id) session.project_name = updated.name
+      }
+    }
+    showProjectModal.value = false
+    projectNameInput.value = ''
+    void loadConversations().catch(() => {})
+    void refresh()
+  } catch (e) {
+    if (!disposed) {
+      const code = (e as { code?: string }).code
+      const reason = String(e)
+      projectModalError.value = code === 'PERSON_PROJECT_NAME_EXISTS' || reason.includes('already exists')
+        ? t('person.projectNameExists') : reason
+    }
+  } finally { savingProject.value = false }
+  return false
+}
+async function confirmDeleteProject() {
+  const target = deleteProjectTarget.value
+  if (!target || deletingProject.value) return false
+  deletingProject.value = true
+  deleteProjectError.value = ''
+  try {
+    await personRequest(`/projects/${encodeURIComponent(target.id)}`, undefined, 'DELETE', lifetime.signal)
+    if (disposed) return false
+    listedProjects.value = listedProjects.value.filter(item => item.id !== target.id)
+    let movedAny = false
+    for (const session of conversations.value) {
+      if (session.project_id === target.id) {
+        session.project_id = null
+        session.project_name = null
+        movedAny = true
+      }
+    }
+    if (movedAny && collapsedProjects['']) toggleProject('')
+    if (draftProjectId.value === target.id) draftProjectId.value = null
+    if (collapsedProjects[target.id]) {
+      delete collapsedProjects[target.id]
+      saveCollapsedProjects()
+    }
+    showDeleteProject.value = false
+    void loadConversations().catch(() => {})
+    void refresh()
+  } catch (e) {
+    if (!disposed) {
+      const reason = String(e)
+      deleteProjectError.value = reason.includes('active Bot work') ? t('person.projectDeleteBusy') : reason
+    }
+  } finally { deletingProject.value = false }
+  return false
+}
+
 async function toggleConversationPinned(session: SessionSummary) {
   if (pending.value || pinningConversationId.value) return
   pinningConversationId.value = session.id
@@ -306,14 +464,17 @@ async function loadConversations(offset = 0) {
   const visibleCount = offset ? 0 : conversations.value.length
   const rows = new Map((offset ? conversations.value : []).map(session => [session.id, session]))
   let cursor: number | null = offset
+  let nextProjects: Array<{ id: string; name: string }> | undefined
   do {
-    const page: { sessions: SessionSummary[]; next_offset: number | null } = await personRequest(
+    const page: { sessions: SessionSummary[]; next_offset: number | null; projects?: Array<{ id: string; name: string }> } = await personRequest(
       `/conversations?offset=${cursor}`, undefined, 'GET', lifetime.signal)
     if (disposed || request !== conversationRequestSequence) return
+    if (Array.isArray(page.projects)) nextProjects = page.projects
     for (const session of page.sessions) rows.set(session.id, session)
     cursor = page.next_offset
   } while (cursor !== null && cursor < visibleCount)
   conversations.value = [...rows.values()]
+  if (nextProjects) listedProjects.value = nextProjects
   nextOffset.value = cursor
 }
 function selectConversation(id: string) {
@@ -803,7 +964,9 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
       <template #header>
         <PageSidebarNav active="person" :primary-label="t('person.newConversation')" @primary="openCreateConversation">
           <template #actions>
-            <ListActionsMenu :label="t('chat.sessionListActions')" :batch-mode="batchMode" :batch-disabled="pending || !conversations.length" @batch="toggleBatchMode" />
+            <ListActionsMenu :label="t('chat.sessionListActions')" :batch-mode="batchMode" :batch-disabled="pending || !conversations.length"
+              :extra-options="[{ key: 'create-project', label: t('person.projectCreate'), disabled: pending }]"
+              @batch="toggleBatchMode" @action="selectListAction" />
             <button v-if="isMobile" class="session-close-btn" type="button" :aria-label="t('common.close')" @click="showSessions = false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12" /></svg>
             </button>
@@ -814,9 +977,28 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
       </template>
       <template #default>
         <template v-for="group in projectGroups" :key="group.id">
-          <button type="button" class="person-project-heading" :aria-expanded="!collapsedProjects[group.id]" @click="toggleProject(group.id)">
-            <span class="project-chevron" aria-hidden="true"></span><span>{{ group.label }}</span>
-          </button>
+          <div class="person-project-row" @contextmenu="openProjectContextMenu($event, group)">
+            <button type="button" class="person-project-heading" :aria-expanded="!collapsedProjects[group.id]" @click="toggleProject(group.id)">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="project-chevron" :class="{ collapsed: collapsedProjects[group.id] }" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+              <span class="person-project-label">{{ group.label }}</span>
+            </button>
+            <button
+              v-if="group.id"
+              type="button"
+              class="person-project-menu-button"
+              :aria-label="t('chat.more')"
+              :title="t('chat.more')"
+              @click="openProjectMenuButton($event, group)"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.6" />
+                <circle cx="12" cy="12" r="1.6" />
+                <circle cx="19" cy="12" r="1.6" />
+              </svg>
+            </button>
+          </div>
           <template v-if="!collapsedProjects[group.id]">
             <SessionListItem v-for="session in group.sessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
                 :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
@@ -876,7 +1058,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               maxlength="100" :disabled="draftLocked" :placeholder="t('person.botNamePlaceholder')" :aria-label="t('person.botName')"
               :aria-invalid="duplicateBotName" :aria-describedby="duplicateBotName ? 'person-bot-name-error' : undefined" />
           </label>
-          <PersonProjectPicker :key="draftGeneration" v-model:value="draftProjectId" :projects="draftDefaults?.projects" :disabled="draftLocked" @editing="editingProject = $event" />
+          <PersonProjectPicker :key="draftGeneration" v-model:value="draftProjectId" :projects="draftProjects" :disabled="draftLocked" @editing="editingProject = $event" />
           <button type="button" class="draft-field draft-action draft-workspace" :disabled="draftLocked" :aria-label="t('chat.workspace')"
             :title="newConversationWorkspace || t('person.newWorkspaceHint')" :aria-expanded="showWorkspace" @click="openWorkspace">
             <span class="draft-caption">{{ t('chat.workspace') }}</span>
@@ -984,6 +1166,27 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
   </PageLoading>
     <NDropdown trigger="manual" placement="bottom-start" :show="showConversationMenu" :x="conversationMenuX" :y="conversationMenuY" :options="conversationMenuOptions"
       @select="selectConversationAction" @clickoutside="showConversationMenu = false" />
+    <NDropdown trigger="manual" placement="bottom-start" :show="showProjectMenu" :x="projectMenuX" :y="projectMenuY" :options="projectMenuOptions"
+      @select="selectProjectAction" @clickoutside="showProjectMenu = false" />
+    <NModal v-model:show="showProjectModal" preset="dialog" :show-icon="false"
+      :title="projectModalMode === 'rename' ? t('person.projectRename') : t('person.projectCreate')"
+      :positive-text="projectModalMode === 'rename' ? t('common.ok') : t('common.create')" :negative-text="t('common.cancel')"
+      :positive-button-props="{ loading: savingProject, disabled: !projectNameInput.trim() }"
+      :negative-button-props="{ disabled: savingProject }" :closable="!savingProject" :mask-closable="!savingProject" :close-on-esc="!savingProject"
+      @positive-click="submitProjectModal">
+      <p v-if="projectModalMode === 'create'">{{ t('person.projectHint') }}</p>
+      <NInput v-model:value="projectNameInput" :maxlength="100" :disabled="savingProject" :placeholder="t('person.projectName')"
+        :input-props="{ 'aria-label': t('person.projectName') }" @keydown.enter.prevent="submitProjectModal" />
+      <NAlert v-if="projectModalError" type="error">{{ projectModalError }}</NAlert>
+    </NModal>
+    <NModal v-model:show="showDeleteProject" preset="dialog" type="warning" :title="t('person.projectDelete')"
+      :positive-text="t('common.delete')" :negative-text="t('common.cancel')"
+      :positive-button-props="{ loading: deletingProject }" :negative-button-props="{ disabled: deletingProject }"
+      :closable="!deletingProject" :mask-closable="!deletingProject" :close-on-esc="!deletingProject"
+      @positive-click="confirmDeleteProject">
+      {{ t('person.projectDeleteConfirm', { name: deleteProjectTarget?.name || '' }) }}
+      <NAlert v-if="deleteProjectError" type="error">{{ deleteProjectError }}</NAlert>
+    </NModal>
     <NModal v-model:show="showMoveProject" preset="dialog" :title="t('person.projectMove')" :show-icon="false"
       :positive-text="t('person.projectMoveTo', { name: moveTargetName })" :negative-text="t('common.cancel')"
       :positive-button-props="{ loading: movingProject, disabled: moveTarget === (moveSource?.project_id || '') }"
@@ -1012,21 +1215,32 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 @use '@/styles/variables' as *;
 .person-layout { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
 .project-move-options { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
+.person-project-row {
+  display: flex; align-items: center; gap: 2px; width: 100%; border-radius: 6px;
+}
+.person-project-row:hover { background: var(--bg-hover); }
 .person-project-heading {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 12px;
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 32px; padding: 4px 12px;
   border: 0; border-radius: 6px; background: transparent; color: $text-secondary;
   font: inherit; font-size: 12px; text-align: start; cursor: pointer; overflow-wrap: anywhere;
 }
-.person-project-heading:hover { background: var(--bg-hover); }
 .person-project-heading:focus-visible { outline: 2px solid $accent-primary; outline-offset: -2px; }
-.project-chevron {
-  width: 7px; height: 7px; flex: none; box-sizing: border-box;
-  border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor;
-  transform: rotate(45deg);
+.person-project-label { min-width: 0; overflow-wrap: anywhere; }
+.person-project-menu-button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: $text-muted; cursor: pointer;
 }
-.person-project-heading[aria-expanded="false"] .project-chevron { transform: rotate(-45deg); }
-.project-chevron:dir(rtl) { transform: rotate(-45deg); }
-.person-project-heading[aria-expanded="false"] .project-chevron:dir(rtl) { transform: rotate(45deg); }
+.person-project-menu-button:hover,
+.person-project-menu-button:focus-visible { background: $bg-secondary; color: $text-primary; }
+.person-project-menu-button:focus-visible { outline: 2px solid $accent-primary; outline-offset: -2px; }
+.project-chevron {
+  flex: none;
+  transition: transform 0.15s ease;
+  transform: rotate(90deg);
+}
+.project-chevron.collapsed { transform: rotate(0deg); }
+.project-chevron.collapsed:dir(rtl) { transform: rotate(180deg); }
 .bot-draft-row {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: stretch; box-sizing: border-box; width: 100%; margin: 0 0 10px; padding: 4px;

@@ -1,7 +1,7 @@
 import { personSessionId } from '../../contracts/person-session'
 import { personError, personRevision, personText } from '../../contracts/person'
 import { requireExistingWorkspaceDirectory } from '../workspace/directory'
-import { hasProjectCollaboration, selectedPersonProject } from '../../repositories/person-projects'
+import { hasProjectCollaboration, listPersonProjects, selectedPersonProject } from '../../repositories/person-projects'
 import { personCreationWorkspace } from './workspace'
 import { createSession, getSessionContextMessage } from '../../repositories/session-store'
 import { personDisplayMessages } from '../chat-run/person-display'
@@ -27,7 +27,7 @@ export function personConversations(userId: number, query = '', offset = 0) {
     const index = content.toLowerCase().indexOf(query.toLowerCase())
     return { ...session, matched_message_id: index >= 0 ? session.matched_message_id : null,
       snippet: index >= 0 ? content.slice(Math.max(0, index - 80), index + 160) : null }
-  }), next_offset: sessions.length > 50 ? offset + 50 : null }
+  }), next_offset: sessions.length > 50 ? offset + 50 : null, projects: listPersonProjects(userId) }
 }
 
 export async function createPersonConversation(userId: number, title: unknown, input: Record<string, unknown> = {}) {

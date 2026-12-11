@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { personDb } from './person-store'
+import { personDb, personTransaction } from './person-store'
 import { personError, personText } from '../contracts/person'
 
 export interface PersonProject { id: string; name: string }
@@ -14,6 +14,20 @@ export function createPersonProject(userId: number, value: unknown): PersonProje
   db.prepare('INSERT INTO person_projects(id,owner_user_id,name) VALUES(?,?,?) ON CONFLICT(owner_user_id,name) DO NOTHING')
     .run(randomUUID(), userId, name)
   return db.prepare('SELECT id,name FROM person_projects WHERE owner_user_id=? AND name=?').get(userId, name) as unknown as PersonProject
+}
+
+export function renamePersonProject(userId: number, projectId: unknown, value: unknown): PersonProject {
+  const id = personText(projectId, 'project_id', 100)
+  const name = personText(value, 'project name', 100).normalize('NFC')
+  return personTransaction(() => {
+    const db = personDb()
+    const existing = db.prepare('SELECT id,name FROM person_projects WHERE owner_user_id=? AND id=?').get(userId, id) as unknown as PersonProject | undefined
+    if (!existing) throw personError('Project not found', 404)
+    const conflict = db.prepare('SELECT id FROM person_projects WHERE owner_user_id=? AND name=? AND id!=?').get(userId, name, id)
+    if (conflict) throw Object.assign(personError('A project with this name already exists', 409), { code: 'PERSON_PROJECT_NAME_EXISTS' })
+    db.prepare('UPDATE person_projects SET name=? WHERE owner_user_id=? AND id=?').run(name, userId, id)
+    return { id, name }
+  })
 }
 
 export function selectedPersonProject(userId: number, value: unknown): PersonProject | null {
