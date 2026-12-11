@@ -3,7 +3,7 @@ import { forgetPersonMemory } from '../services/person/memory'
 import { personDisplayResponse } from '../services/chat-run/person-display'
 import type { Context } from 'koa'
 import { personError, personRevision, personText } from '../contracts/person'
-import { personSnapshot, configurePerson, addPersonProject } from '../services/person/service'
+import { personSnapshot, configurePerson, addPersonProject, updatePersonProject, deletePersonProject } from '../services/person/service'
 import { personUser, personCapabilities, personModelCatalog } from '../services/person/catalog'
 import { personTaskChat } from '../services/person/task-chat'
 import { submitPersonTaskInput } from '../services/person/task-input'
@@ -30,11 +30,13 @@ async function handle(ctx: Context, work: (id: number, body: Record<string, unkn
   } catch (error) {
     const status = Number((error as { status?: number }).status) || 500
     ctx.status = status; ctx.body = { error: status < 500 && error instanceof Error ? error.message : 'Person operation failed',
-      ...(['PERSON_BOT_NAME_EXISTS', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
+      ...(['PERSON_BOT_NAME_EXISTS', 'PERSON_PROJECT_NAME_EXISTS', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
   }
 }
 export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => movePersonConversation(id, ctx.params.id, body))
 export const projectCreate = (ctx: Context) => handle(ctx, (id, body) => addPersonProject(id, body.name))
+export const projectRename = (ctx: Context) => handle(ctx, (id, body) => updatePersonProject(id, ctx.params.id, body.name))
+export const projectDelete = (ctx: Context) => handle(ctx, id => deletePersonProject(id, ctx.params.id))
 export const snapshot = (ctx: Context) => handle(ctx, id => {
   if (ctx.query.include_flows !== undefined && !['true', 'false'].includes(String(ctx.query.include_flows))) throw personError('include_flows must be true or false')
   return personSnapshot(id, String(ctx.query.session_id || ''), { includeFlows: ctx.query.include_flows !== 'false' })

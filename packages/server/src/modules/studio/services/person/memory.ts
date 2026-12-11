@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { EkkoDatabaseManager } from '../../../../../../ekko-agent/src/database'
 import { MemoryService } from '../../../../../../ekko-agent/src/memory/service'
@@ -58,6 +59,19 @@ export function personMemoryReadTools(userId: number, sessionId?: string) {
       return result.data ?? result.content
     },
   }))
+}
+
+export function deletePersonProjectMemory(userId: number, projectId: string) {
+  if (!Number.isSafeInteger(userId) || userId < 1) throw personError('Invalid account', 403)
+  if (!projectId || /[/\\]/.test(projectId) || projectId === '.' || projectId === '..') throw personError('Invalid project_id')
+  const dir = join(getWebUiHome(), 'person', String(userId), 'projects', projectId)
+  const path = join(dir, 'memory.db')
+  const cached = stores.get(path)
+  if (cached) {
+    cached.store.close()
+    stores.delete(path)
+  }
+  rmSync(dir, { recursive: true, force: true })
 }
 
 export function closePersonMemoryStores() {

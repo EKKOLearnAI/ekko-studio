@@ -292,6 +292,90 @@ test('moves a Bot from its context menu and expands the destination project', as
   await expect(row).toBeHidden()
 })
 
+test('creates an empty project from the list menu, renames it, and deletes a project moving Bots to unassigned', async ({ page }) => {
+  const { sessions } = await setup(page)
+  const projects = [{ id: 'design', name: '设计' }]
+  Object.assign(sessions[1], { project_id: 'design', project_name: '设计' })
+  let blockDelete = true
+  await page.route('**/api/studio/person/conversations', route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    return route.fulfill({ json: { sessions, next_offset: null, projects } })
+  })
+  await page.route('**/api/studio/person/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const created = { id: 'empty-proj', name: route.request().postDataJSON().name }
+    projects.push(created)
+    return route.fulfill({ json: created })
+  })
+  await page.route('**/api/studio/person/projects/*', route => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()!)
+    if (route.request().method() === 'PUT') {
+      const name = route.request().postDataJSON().name
+      if (projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+        return route.fulfill({ status: 409, json: { code: 'PERSON_PROJECT_NAME_EXISTS', error: 'A project with this name already exists' } })
+      }
+      const target = projects.find(p => p.id === id)!
+      target.name = name
+      for (const s of sessions) if (s.project_id === id) s.project_name = name
+      return route.fulfill({ json: target })
+    }
+    if (route.request().method() === 'DELETE') {
+      if (blockDelete) {
+        blockDelete = false
+        return route.fulfill({ status: 409, json: { error: 'Finish or stop active Bot work before deleting this project' } })
+      }
+      const idx = projects.findIndex(p => p.id === id)
+      if (idx >= 0) projects.splice(idx, 1)
+      for (const s of sessions) if (s.project_id === id) { s.project_id = null; s.project_name = null }
+      return route.fulfill({ json: { deleted: true, id, moved_count: 1 } })
+    }
+    return route.fallback()
+  })
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  await expect(page.locator('.person-compose')).toBeVisible()
+  await sidebar.getByRole('button', { name: '会话列表操作' }).click()
+  await expect(page.getByText('新建项目', { exact: true })).toBeVisible()
+  await page.waitForTimeout(150)
+  await evidence(page, 'studio-list-more-menu')
+  await page.getByText('新建项目', { exact: true }).click()
+  const createDialog = page.getByRole('dialog')
+  await createDialog.getByRole('textbox', { name: '项目名称' }).fill('临时项目')
+  await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+  await expect(createDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '临时项目', exact: true })).toBeVisible()
+
+  const emptyRow = sidebar.locator('.person-project-row').filter({ hasText: '临时项目' })
+  await sidebar.getByRole('button', { name: '未归属', exact: true }).click()
+  await emptyRow.locator('.person-project-menu-button').click()
+  await expect(page.getByText('重命名项目', { exact: true })).toBeVisible()
+  await page.waitForTimeout(150)
+  await evidence(page, 'studio-project-menu')
+  await page.getByText('重命名项目', { exact: true }).click()
+  const renameDialog = page.getByRole('dialog')
+  await renameDialog.getByRole('textbox', { name: '项目名称' }).fill('设计')
+  await renameDialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(renameDialog.getByText('已存在同名项目。')).toBeVisible()
+  await renameDialog.getByRole('textbox', { name: '项目名称' }).fill('研发项目')
+  await renameDialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(renameDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '研发项目', exact: true })).toBeVisible()
+
+  const designRow = sidebar.locator('.person-project-row').filter({ hasText: '设计' })
+  await designRow.locator('.person-project-menu-button').click()
+  await page.getByText('删除项目', { exact: true }).click()
+  const deleteDialog = page.getByRole('dialog')
+  await expect(deleteDialog.getByText(/确定删除「设计」吗？.*未归属.*共享记忆/)).toBeVisible()
+  await page.waitForTimeout(200)
+  await evidence(page, 'studio-project-delete-modal')
+  await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(deleteDialog.getByText(/请先完成或停止该项目中正在进行的 Bot 工作/)).toBeVisible()
+  await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(deleteDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '设计', exact: true })).toHaveCount(0)
+  await expect(sidebar.locator('.session-item').filter({ hasText: '研发 Bot' })).toBeVisible()
+})
+
 test('pins Person conversations ahead of newer unpinned conversations and persists the pin state', async ({ page }) => {
   const state = await setup(page, true)
   state.sessions[0].title = 'Older Bot'
