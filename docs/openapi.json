@@ -21203,6 +21203,66 @@
         }
       }
     },
+    "/api/studio/person/conversations/{id}/project": {
+      "put": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Update project",
+        "description": "Move an owned Bot to an owned project or null for unassigned. Send its observed project as expected_project_id. Returns id, project_id and project_name. Returns 409 for a concurrent change or pending Bot work. Task and history visibility follow the Bot; project memories stay in their own stores.",
+        "operationId": "conversationMove",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "expected_project_id": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "expected_project_id"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/person/executions/{id}/events": {
       "get": {
         "tags": [

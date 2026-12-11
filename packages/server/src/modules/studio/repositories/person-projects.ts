@@ -23,3 +23,21 @@ export function selectedPersonProject(userId: number, value: unknown): PersonPro
   if (!project) throw personError('Project not found', 404)
   return { id: String(project.id), name: String(project.name) }
 }
+
+/** A future handoff or designated reviewer may not have any work in its own session yet. */
+export function hasProjectCollaboration(userId: number, sessionId: string): boolean {
+  const db = personDb()
+  const route = db.prepare(`SELECT 1 FROM session_tasks t
+    WHERE t.owner_user_id=? AND t.status='open' AND json_extract(t.requirements_json,'$.flow.stopped')=0
+      AND json_extract(t.requirements_json,'$.flow.completed')=0
+      AND (t.session_id=? OR EXISTS (SELECT 1 FROM json_each(t.requirements_json,'$.flow.steps') step
+        WHERE json_extract(step.value,'$.session_id')=? AND step.key>=json_extract(t.requirements_json,'$.flow.index')))
+    LIMIT 1`).get(userId, sessionId, sessionId)
+  if (route) return true
+  return !!db.prepare(`SELECT 1 FROM person_acceptance a JOIN session_tasks t ON t.id=a.task_id
+    WHERE t.owner_user_id=? AND (t.session_id=? OR json_extract(a.snapshot_json,'$.requirements.acceptance.reviewer_session_id')=?)
+      AND a.execution_id=(SELECT id FROM person_executions WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1)
+      AND ((t.status='open' AND a.state NOT IN ('passed','failed','blocked','interrupted'))
+        OR EXISTS (SELECT 1 FROM person_deliveries d WHERE d.execution_id=a.execution_id AND d.state IN ('pending','queued')))
+    LIMIT 1`).get(userId, sessionId, sessionId)
+}

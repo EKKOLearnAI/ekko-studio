@@ -1,5 +1,5 @@
 import { personUpdated } from './person-updates'
-import { requirePersonSession } from './person-session-store'
+import { requirePersonSession, requireProjectPeer } from './person-session-store'
 import { recordPersonOutcome, PERSON_TASK_RUNNING_SQL, PERSON_TASK_ACTIVITY_SQL } from './person-presence-store'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -143,7 +143,9 @@ export function updatePersonTask(userId: number, id: string, revision: number, r
   return getPersonTask(userId, id)
 }
 export function enqueuePersonExecution(task: PersonTask, occurrence: string | null = null, input?: import('../contracts/runs/session').ContentBlock[], followup = false, resumeSessionId?: string, deferredRedirect = false): PersonExecution {
-  if (JSON.parse(task.requirements_json).flow?.stopped) throw personError('Flow is stopped', 409)
+  const requirements = JSON.parse(task.requirements_json)
+  if (requirements.acceptance?.reviewer_session_id) requireProjectPeer(task.owner_user_id, task.session_id, requirements.acceptance.reviewer_session_id)
+  if (requirements.flow?.stopped) throw personError('Flow is stopped', 409)
   requirePersonSession(task.owner_user_id, task.session_id)
   if (task.status !== 'open') throw personError('Task must be open', 409)
   const redirect = personDb().prepare("SELECT state FROM person_task_redirects WHERE task_id=? AND state IN ('waiting','cancelling')").get(task.id)
@@ -152,7 +154,7 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
   const previousAcceptance = task.execution_id ? personDb().prepare('SELECT * FROM person_acceptance WHERE execution_id=?').get(task.execution_id) : undefined
   if (previousAcceptance?.orchestration === 'bot_tasks' && !['passed','failed','blocked','interrupted'].includes(String(previousAcceptance.state))
     && !(followup && previousAcceptance.state === 'repair_required')) throw personError('Finish or stop the current acceptance before starting more development; use verify for pending acceptance',409)
-  const priorInputs = JSON.parse(task.requirements_json).acceptance?.enabled ? personDb().prepare("SELECT input_json FROM person_executions WHERE task_id=? AND requirements_revision=? AND input_json!='' AND (state!='interrupted' OR EXISTS(SELECT 1 FROM person_acceptance a WHERE a.execution_id=person_executions.id AND a.deadline>0)) ORDER BY rowid").all(task.id,task.requirements_revision).map(row => JSON.parse(String(row.input_json))) : []
+  const priorInputs = requirements.acceptance?.enabled ? personDb().prepare("SELECT input_json FROM person_executions WHERE task_id=? AND requirements_revision=? AND input_json!='' AND (state!='interrupted' OR EXISTS(SELECT 1 FROM person_acceptance a WHERE a.execution_id=person_executions.id AND a.deadline>0)) ORDER BY rowid").all(task.id,task.requirements_revision).map(row => JSON.parse(String(row.input_json))) : []
   if (JSON.stringify(priorInputs).length > 200_000) throw personError('Acceptance follow-up history is too large; consolidate requirements with an explicit task update',409)
   const id = randomUUID(); const now = Date.now()
   const active = personDb().prepare("SELECT id FROM person_executions WHERE task_id=? AND state IN ('pending','queued','starting','stopping','running','waiting_person','waiting_user','waiting_approval')").get(task.id)
@@ -174,7 +176,6 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
   } else if (!resumed) throw personError('Execution conversation is unavailable or its requirements changed', 409)
   personDb().prepare(`INSERT INTO person_executions(id,task_id,owner_user_id,requirements_revision,state,session_id,selection_json,created_at,updated_at,occurrence_id,input_json,workspace)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, task.id, task.owner_user_id, task.requirements_revision, active || deferredRedirect ? 'pending' : 'queued', sessionId, task.selection_json, now, now, occurrence, input ? JSON.stringify(input) : '', workspace)
-  const requirements = JSON.parse(task.requirements_json)
   if (requirements.acceptance?.enabled) {
     const carry = followup && previousAcceptance?.orchestration === 'bot_tasks' && previousAcceptance.state === 'repair_required'
     personDb().prepare('INSERT INTO person_acceptance(execution_id,task_id,state,snapshot_json,updated_at,orchestration,cycle_id,attempt,deadline) VALUES (?,?,?,?,?,?,?,?,?)')

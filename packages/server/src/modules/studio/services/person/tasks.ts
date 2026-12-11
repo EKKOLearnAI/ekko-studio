@@ -123,7 +123,6 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
       })()
     : null
   const acceptance = await parsePersonAcceptance(userId, input.acceptance, ['create','adopt'].includes(action) ? personText(input.goal,'goal',8000) : getPersonTask(userId,String(input.task_id)).summary, boundAgentId)
-  if (acceptance?.reviewer_session_id) requireProjectPeer(userId, targetSession, acceptance.reviewer_session_id)
   if (acceptance && (input.next_steps !== undefined || input.return_expectation !== undefined)) throw personError('Acceptance is unavailable for legacy task routes; use standalone background tasks')
   const selection = ['create','adopt'].includes(action)
     ? await selectPersonExecutionAgent(userId, origin && boundAgentId ? boundAgentId : input.agent_id, boundAgentId)
@@ -141,6 +140,9 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
   const decision=action==='record_acceptance' ? await prepareBotAcceptanceDecision(userId,getPersonTask(userId,String(input.task_id)),input,origin) : undefined
   const result = personOperation(userId, `task:${key}`, operationInput, () => {
     assertPersonDeliveryOrigin(userId,origin)
+    if (origin) requireProjectPeer(userId, origin.sessionId, targetSession)
+    if (acceptance?.reviewer_session_id) requireProjectPeer(userId, targetSession, acceptance.reviewer_session_id)
+    if (action === 'adopt' && requirePersonSession(userId, targetSession).project_id) throw personError('This goal has no project', 403)
     if (origin?.stage) {
       const { stage } = assertPersonStage(userId,origin.stage,origin.sessionId)
       if (targetSession !== stage.session_id || ['adopt','advance'].includes(action)) throw personError('Stage workers must belong to the receiving role',403)

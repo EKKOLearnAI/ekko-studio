@@ -14,7 +14,7 @@ import { replyPersonQuestion } from '../services/person/runner'
 import { listPersonTasks, taskPersonExecutions, personEvents } from '../services/person/service'
 import { personExecutionModelCatalog } from '../services/person/agents'
 import { clearPerson } from '../services/person/history'
-import { personConversations, createPersonConversation, deletePersonConversation } from '../services/person/conversations'
+import { personConversations, createPersonConversation, deletePersonConversation, movePersonConversation } from '../services/person/conversations'
 import { requirePersonSession } from '../services/person/service'
 import { controlPersonFlow, createPersonFlow } from '../services/person/stage-flows'
 import { getPersonFlow, listPersonFlows } from '../services/person/service'
@@ -33,6 +33,7 @@ async function handle(ctx: Context, work: (id: number, body: Record<string, unkn
       ...(['PERSON_BOT_NAME_EXISTS', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
   }
 }
+export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => movePersonConversation(id, ctx.params.id, body))
 export const projectCreate = (ctx: Context) => handle(ctx, (id, body) => addPersonProject(id, body.name))
 export const snapshot = (ctx: Context) => handle(ctx, id => {
   if (ctx.query.include_flows !== undefined && !['true', 'false'].includes(String(ctx.query.include_flows))) throw personError('include_flows must be true or false')

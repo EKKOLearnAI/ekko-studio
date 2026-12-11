@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { acceptanceFixture, type AcceptanceFixture } from './fixtures/person-acceptance'
+import { acceptance, acceptanceFixture, type AcceptanceFixture } from './fixtures/person-acceptance'
 
 let f: AcceptanceFixture
 beforeEach(async () => { f = await acceptanceFixture() })
@@ -84,4 +84,57 @@ it('scopes prompt roles, indexed history, exact IDs, task queries and collaborat
   expect(await query(b.id, 'bot_schedules_query', {})).toEqual([])
   await expect(query(b.id, 'bot_schedule_apply', { action: 'delete', schedule_id: created.id, expected_revision: 1, idempotency_key: 'delete-foreign' })).rejects.toMatchObject({ status: 404 })
   expect(() => createPersonFlow(1,{session_id:a.id,title:'Review',goal:'Review',stages:[{session_id:b.id,goal:'Inspect',return_expectation:'Report'}],idempotency_key:'cross-project'})).toThrow(/project/i)
+})
+
+it('moves the same Bot, tasks and searchable history while retaining project memories and checking concurrent moves', async () => {
+  const { a, a2, b, alpha, beta } = await projects()
+  const { movePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { openPersonContextStore } = await import('../../packages/server/src/modules/studio/repositories/person-context-store')
+  const { listPersonTasks } = await import('../../packages/server/src/modules/studio/repositories/person-store')
+  const { personMemory } = await import('../../packages/server/src/modules/studio/services/person/memory')
+  const { addMessage } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  const { createPersonProject } = await import('../../packages/server/src/modules/studio/repositories/person-projects')
+  const { task } = await f.tasks.applyPersonTask(1, { action: 'create', title: 'Move me', goal: 'Keep the same task',
+    session_id: a.id, start: false, agent_id: 'reviewer', idempotency_key: 'move-project' })
+  const messageId = addMessage({ session_id: a.id, role: 'user', content: 'marigolds' })
+  const oldContext = openPersonContextStore(1, a2.id)
+  expect(oldContext.search('marigolds').evidence[0]?.id).toBe(messageId)
+  const move = (from: string | null, to: string | null) => movePersonConversation(1, a.id, { expected_project_id: from, project_id: to })
+  expect(() => movePersonConversation(1, a.id, { expected_project_id: alpha.id })).toThrow()
+  expect(() => move(alpha.id, createPersonProject(2, 'Other').id)).toThrow(/not found/i)
+  expect(() => movePersonConversation(2, a.id, { expected_project_id: alpha.id, project_id: null })).toThrow(/not found/i)
+  expect(move(alpha.id, beta.id)).toMatchObject({ id: a.id, project_id: beta.id, project_name: beta.name })
+  expect(move(alpha.id, beta.id).id).toBe(a.id)
+  expect(() => move(alpha.id, null)).toThrow(/changed/i)
+  expect(() => oldContext.search('marigolds')).toThrow(/changed/i)
+  expect(openPersonContextStore(1, a2.id).read(messageId)).toBeUndefined()
+  expect(openPersonContextStore(1, b.id).search('marigolds').evidence[0]?.id).toBe(messageId)
+  expect(personMemory(1, a.id).service).toBe(personMemory(1, b.id).service)
+  expect(personMemory(1, a.id).service).not.toBe(personMemory(1, a2.id).service)
+  expect(listPersonTasks(1, '', 0, { projectId: beta.id })).toEqual([expect.objectContaining({ id: task.id, session_id: a.id, workspace: task.workspace })])
+  expect(listPersonTasks(1, '', 0, { projectId: alpha.id })).toEqual([])
+  expect(move(beta.id, null).project_id).toBeNull()
+})
+
+it('keeps active collaboration together and rechecks project membership before resuming a stopped flow', async () => {
+  const { a, a2, alpha, beta } = await projects()
+  const { movePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { createPersonFlow, controlPersonFlow } = await import('../../packages/server/src/modules/studio/services/person/stage-flows')
+  const flow = createPersonFlow(1, { session_id: a.id, title: 'Review', goal: 'Review',
+    stages: [{session_id: a2.id, goal: 'Inspect', return_expectation: 'Report'}], idempotency_key: 'move-active' })
+  const move = () => movePersonConversation(1, a2.id, { expected_project_id: alpha.id, project_id: beta.id })
+  expect(move).toThrow(/active Bot work/)
+  const stopped = await controlPersonFlow(1, { action: 'stop', flow_id: flow.id, expected_revision: flow.revision, idempotency_key: 'stop-move' })
+  move()
+  const { personFlowTools } = await import('../../packages/server/src/modules/studio/services/person/stage-tools')
+  const query = personFlowTools(1, a2.id).find(tool => tool.name === 'bot_flows_query')!
+  expect(await query.execute({})).toMatchObject({ flows: [] })
+  await expect(controlPersonFlow(1, { action: 'resume', flow_id: flow.id, expected_revision: stopped.revision, idempotency_key: 'resume-move' })).rejects.toThrow(/project/i)
+})
+
+it('protects a designated reviewer before its verification task has been created', async () => {
+  const { a, a2, alpha, beta } = await projects()
+  const { movePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  await f.create({ session_id: a.id, acceptance: { ...acceptance, reviewer_session_id: a2.id } })
+  expect(() => movePersonConversation(1, a2.id, { expected_project_id: alpha.id, project_id: beta.id })).toThrow(/active Bot work/)
 })
