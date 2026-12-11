@@ -10,6 +10,7 @@ import {
   getUsageStatsFromDb,
   listSessionSummaries,
   listSessionSummaryGroups,
+  listSessionTitles,
 } from '../modules/hermes/services/history/sessions-db'
 import { deleteSessionForProfile, getSession } from '../modules/hermes/services/runtime/cli'
 import { getModelContextLength } from '../modules/hermes/services/models/context'
@@ -35,6 +36,7 @@ configureSessionAgentRuntime({
   getHermesUsageStats: getUsageStatsFromDb,
   listHermesSessionSummaries: listSessionSummaries,
   listHermesSessionSummaryGroups: listSessionSummaryGroups,
+  listHermesSessionTitles: listSessionTitles,
   notifyHermesSessionModelChanged: async (sessionId, model, provider, profile) => {
     const state = getAgentBridgeManager().getRuntimeState()
     if (!state.ready || !state.running) return

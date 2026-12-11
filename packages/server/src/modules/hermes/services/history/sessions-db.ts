@@ -1647,6 +1647,38 @@ export async function listSessionSummaries(source?: string, limit = 2000, profil
   }
 }
 
+/**
+ * Read the Agent-owned titles for the given session ids only. Used to refresh
+ * Studio's local snapshot without loading every session summary.
+ */
+export async function listSessionTitles(sessionIds: string[], profile?: string): Promise<Record<string, string>> {
+  if (!SQLITE_AVAILABLE) return {}
+  const ids = [...new Set(sessionIds.map(id => String(id || '').trim()).filter(Boolean))]
+  if (ids.length === 0) return {}
+
+  const dbPath = profile ? sessionDbPathForProfile(profile) : sessionDbPath()
+  if (!existsSync(dbPath)) return {}
+
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(dbPath, { open: true, readOnly: true })
+  const titles: Record<string, string> = {}
+  try {
+    for (let start = 0; start < ids.length; start += 400) {
+      const chunk = ids.slice(start, start + 400)
+      const rows = db.prepare(
+        `SELECT id, COALESCE(title, '') AS title FROM sessions WHERE id IN (${chunk.map(() => '?').join(', ')})`,
+      ).all(...chunk) as Array<{ id: string; title: string }>
+      for (const row of rows) {
+        const title = String(row.title || '').trim()
+        if (title) titles[String(row.id)] = title
+      }
+    }
+  } finally {
+    db.close()
+  }
+  return titles
+}
+
 export async function listSessionSummaryGroups(
   limitPerSource = 20,
   profile?: string,
