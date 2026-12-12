@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyToClipboard } from '@/utils/clipboard'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -133,6 +134,12 @@ function formatMobileVersion(version: string): string {
 const activeAuthorization = computed(() => connectionTab.value === 'lan'
   ? lanAuthorization.value
   : cloudAuthorization.value)
+async function copyStudioPairing() {
+  if (!cloudAuthorization.value || authorizationExpired.value) return
+  const ok = await copyToClipboard(cloudAuthorization.value.qr_payload)
+  if (ok) message.success(t('common.copied'))
+  else message.error(t('modelApi.copyFailed'))
+}
 const activeQrCodeDataUrl = computed(() => qrCodeDataUrls.value[connectionTab.value])
 const remainingSeconds = computed(() => Math.max(
   0,
@@ -966,6 +973,9 @@ onUnmounted(() => {
           <NSpin v-if="authorizationLoading.cloud && !cloudAuthorization" size="small" />
 
           <template v-else-if="cloudAuthorization">
+            <NButton size="small" :disabled="authorizationExpired || authorizationLoading.cloud" @click="copyStudioPairing">
+              {{ t('common.copy') }} · {{ t('sidebar.remoteCode') }}
+            </NButton>
             <div class="connection-qr" :class="{ 'connection-qr--expired': authorizationExpired }">
               <img :src="activeQrCodeDataUrl" :alt="t('connections.app.scanModalTitle')">
               <div v-if="authorizationExpired" class="connection-qr-expired">
