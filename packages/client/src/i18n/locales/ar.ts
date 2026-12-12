@@ -1126,6 +1126,14 @@ export default {
     createdBy: 'أنشأها',
     timestamp: 'الوقت',
     pinned: 'مثبّت',
+    layout: 'التخطيط',
+    layoutColumns: 'عمودان',
+    layoutVertical: 'الطبقات',
+    bandIsolatedMemories: 'ذكريات معزولة',
+    bandLinkedMemories: 'ذكريات مرتبطة',
+    bandSkillLayer: 'المهارات · الطبقة {depth}',
+    bandSkillLayerNoMemory: 'المهارات · الطبقة {depth} (بدون إدخال من الذاكرة)',
+    bandIsolatedSkills: 'مهارات معزولة',
   },
 
   // Drawer

@@ -1138,6 +1138,14 @@ export default {
     createdBy: '作成者',
     timestamp: '時刻',
     pinned: 'ピン留め',
+    layout: 'レイアウト',
+    layoutColumns: '2列',
+    layoutVertical: '縦方向レイヤー',
+    bandIsolatedMemories: '孤立したメモリ',
+    bandLinkedMemories: '関連メモリ',
+    bandSkillLayer: 'スキル · 第{depth}層',
+    bandSkillLayerNoMemory: 'スキル · 第{depth}層（メモリ入力なし）',
+    bandIsolatedSkills: '孤立したスキル',
   },
 
   // ドロワー

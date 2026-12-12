@@ -1138,6 +1138,14 @@ export default {
     createdBy: 'Cree par',
     timestamp: 'Heure',
     pinned: 'Epingle',
+    layout: 'Disposition',
+    layoutColumns: 'Deux colonnes',
+    layoutVertical: 'En couches',
+    bandIsolatedMemories: 'Memoires isolees',
+    bandLinkedMemories: 'Memoires liees',
+    bandSkillLayer: 'Competences · couche {depth}',
+    bandSkillLayerNoMemory: 'Competences · couche {depth} (sans entree memoire)',
+    bandIsolatedSkills: 'Competences isolees',
   },
 
   // Drawer

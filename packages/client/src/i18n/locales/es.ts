@@ -1138,6 +1138,14 @@ export default {
     createdBy: 'Creado por',
     timestamp: 'Hora',
     pinned: 'Fijado',
+    layout: 'Disposición',
+    layoutColumns: 'Dos columnas',
+    layoutVertical: 'Por capas',
+    bandIsolatedMemories: 'Memorias aisladas',
+    bandLinkedMemories: 'Memorias vinculadas',
+    bandSkillLayer: 'Habilidades · capa {depth}',
+    bandSkillLayerNoMemory: 'Habilidades · capa {depth} (sin entrada de memoria)',
+    bandIsolatedSkills: 'Habilidades aisladas',
   },
 
   // Drawer
