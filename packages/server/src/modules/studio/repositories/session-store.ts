@@ -576,6 +576,16 @@ export function renameSession(id: string, title: string): boolean {
   return result.changes > 0
 }
 
+/** Agent-owned titles never override a title the user renamed. */
+export function setSessionTitleFromAgent(id: string, title: string): boolean {
+  if (!isSqliteAvailable()) return false
+  const db = getDb()!
+  const result = db.prepare(
+    `UPDATE ${SESSIONS_TABLE} SET title = ? WHERE id = ? AND COALESCE(title_manually_set, 0) = 0`,
+  ).run(title, id)
+  return result.changes > 0
+}
+
 export function setSessionArchived(id: string, archived: boolean): boolean {
   if (!isSqliteAvailable()) return false
   const db = getDb()!

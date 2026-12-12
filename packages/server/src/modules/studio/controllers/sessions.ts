@@ -83,6 +83,7 @@ import {
   workspaceRelativePath,
 } from '../services/workspace/manager'
 import { getChatRunServer } from '../services/chat-run/server-registry'
+import { syncHermesSessionTitles } from '../services/sessions/hermes-title-sync'
 import { getMessageSelectionGroups } from '../public/sessions'
 import { isSensitivePath, MAX_EDIT_SIZE } from '../services/files/file-policy'
 import { fileContent, statIfPresent, renameWithoutOverwrite } from '../services/files/file-operations'
@@ -548,6 +549,8 @@ export async function list(ctx: any) {
       isRequestedSessionSource(source, s.source) &&
       (!knownProfiles || knownProfiles.has(s.profile || 'default')),
     )))
+  // Persisting here keeps snapshot readers (detail, search, notifications) in sync with the Agent title.
+  await syncHermesSessionTitles(sessions)
   ctx.body = {
     sessions: paginated ? sessions.slice(0, effectiveLimit) : sessions,
     ...(paginated ? {
