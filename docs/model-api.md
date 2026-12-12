@@ -247,6 +247,14 @@ a Readable, so plugins can attach a Transform without buffering the full stream.
 The response callback runs once before transmission, not when the stream ends;
 outgoing Provider requests are not a separate HTTP plugin interception point.
 
+Anthropic OAuth Providers (`claude-oauth`) speak as Claude Code upstream: before an
+Anthropic Messages request leaves the gateway, Studio places the Claude Code
+identity system block first and keeps the user's system text and prompt-cache
+breakpoints after it. The subscription endpoint rejects premium models with a
+bare `429 rate_limit_error` when that first block is missing, so existing system
+text is never rewritten or discarded. Native requests that already open with the
+identity pass through unchanged.
+
 Messages token counting forwards to Anthropic's native endpoint when available.
 For other upstream protocols it returns a conservative byte-based estimate,
 marked by `x-studio-token-count-estimated: true`. Counting does not record a model
