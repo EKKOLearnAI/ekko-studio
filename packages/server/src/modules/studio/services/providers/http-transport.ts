@@ -7,6 +7,7 @@ import { translatedPromptCacheBody } from './prompt-cache'
 import { withProviderAccount } from './account-store'
 import { copilotRequestHeaders } from './copilot-credentials'
 import { applyCodexAffinity, isOfficialCodexResponses, isCodexInferenceRequest, codexInferenceBody, withoutUnsupportedReasoning } from './codex-requests'
+import { claudeOauthAnthropicBody } from './claude-code-identity'
 
 interface ProviderHttpAuthorization {
   createFetch(input: { profile: string; provider: string; model?: string; accessToken?: string; credentialScope?: string }): typeof fetch
@@ -38,7 +39,8 @@ export function createProviderHttpTransport(authorization: ProviderHttpAuthoriza
       ...(promptCacheKey !== undefined ? { prompt_cache_key: promptCacheKey } : {}), ...requestBody }
     const capabilities = input.model && input.provider ? getModelRuntimeCapabilities({ profile: input.profile || 'default', provider: input.provider, model: input.model }) : undefined
     const compatibleBody = withoutUnsupportedReasoning(mergedBody, capabilities?.reasoning !== false)
-    const body = isCodexInferenceRequest(input) ? codexInferenceBody(compatibleBody) : compatibleBody
+    const providerBody = claudeOauthAnthropicBody(compatibleBody, authProvider, input)
+    const body = isCodexInferenceRequest(input) ? codexInferenceBody(providerBody) : providerBody
     const session = input.affinity?.sessionId
     const upstreamSession = session && JSON.stringify([input.ownerUserId, input.profile, input.affinity?.scope, session])
     const headers = {
