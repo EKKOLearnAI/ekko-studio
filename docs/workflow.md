@@ -312,6 +312,9 @@ Rules:
   workflow snapshot.
 - Node attachments belong to the current node. Upstream attachments are not
   inherited automatically in the first implementation.
+- Automatic skill routing uses only the current node task: hosts pass it as
+  `skill_routing_text`, so upstream results and selected skill bodies remain
+  model context but never select additional skills automatically.
 
 ### Workflow System Context
 

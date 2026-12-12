@@ -2967,6 +2967,7 @@ export interface AgentRuntimeRunInput {
   systemPrompt?: string
   toolExecutionGuidelinesEnabled?: boolean
   skills?: AgentSkill[]
+  skillRoutingText?: string
   maxSteps?: number
   maxModelRetries?: number
   toolFailureRecoveryThreshold?: number

@@ -1901,6 +1901,7 @@ export class ChatRunSocket {
       source?: string
       session_source?: 'global_agent' | 'workflow' | 'group_chat'
       memory_input?: string | ContentBlock[]
+      skill_routing_text?: string
       memory_messages?: EkkoAgentRunSocketData['memory_messages']
       memory_write_policy?: 'automatic' | 'explicit-only'
       memory_origin?: EkkoAgentRunSocketData['memory_origin']
@@ -3128,6 +3129,7 @@ export class ChatRunSocket {
       source?: string
       session_source?: 'global_agent' | 'workflow' | 'group_chat'
       memory_input?: string | ContentBlock[]
+      skill_routing_text?: string
       memory_messages?: EkkoAgentRunSocketData['memory_messages']
       memory_write_policy?: 'automatic' | 'explicit-only'
       memory_origin?: EkkoAgentRunSocketData['memory_origin']
