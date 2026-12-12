@@ -91,7 +91,7 @@ export async function configurePerson(userId: number, input: Record<string, unkn
   if (input.reasoning_effort && !effective.reasoning_efforts.includes(input.reasoning_effort as any)) throw personError('Model does not support this reasoning effort')
   settings.reasoningEffort = effective.settings.reasoningEffort
   if (input.timezone !== undefined) { settings.timezone = personText(input.timezone, 'timezone', 100); new Intl.DateTimeFormat('en-US', { timeZone: settings.timezone }) }
-  if (input.agents !== undefined) settings.agents = await validatePersonAgents(userId, input.agents)
+  if (input.agents !== undefined) settings.agents = await validatePersonAgents(userId, input.agents, old.settings.agents)
   if (input.default_agent_id !== undefined) {
     if (input.default_agent_id === null || input.default_agent_id === '') {
       settings.defaultAgentId = null

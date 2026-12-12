@@ -876,6 +876,10 @@ function saveSettings(patch: Record<string, unknown>) {
     } else if (!disposed) await refresh()
   }).catch(async e => {
     if (!disposed) {
+      if ((e as { code?: string }).code === 'PERSON_NATIVE_MODEL_TIMEOUT') {
+        error.value = t('codingAgents.nativeModelsFailed')
+        return // No write occurred. Keep the draft open for refresh and retry.
+      }
       error.value = String(e)
       if (!sessionId) newConversationDefaults.value = await personRequest<PersonSnapshot>('', undefined, 'GET', lifetime.signal).catch(() => newConversationDefaults.value)
       await refresh()

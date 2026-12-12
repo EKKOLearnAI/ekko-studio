@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import type { CodingAgentDefinition } from '../../contracts/definition'
 import type { CodingAgentModelCatalog, CodingAgentModelsResponse } from '../../contracts/models'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
+import { catalogForPreset, confirmsPreset, type NativeModelSelection } from '../../../studio/public/native-preset-models'
+import { catalogIdentity } from './identity'
 import { codexModels } from '../codex/models'
 import { claudeCodeModels } from '../claude-code/models'
 import { piModels } from '../pi/models'
@@ -41,8 +43,8 @@ export interface CodingAgentModelsHost {
 
 /** Native model discovery is global to this server's CLI homes, not Hermes Profiles. */
 export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
-  const cache = new Map<string, { result: CodingAgentModelCatalog; expires: number }>()
-  const pending = new Map<string, Promise<CodingAgentModelCatalog>>()
+  const cache = new Map<string, { result: CodingAgentModelCatalog; expires: number; recent?: CodingAgentModelCatalog }>()
+  const pending = new Map<string, { work: Promise<CodingAgentModelCatalog>; startedAt: number }>()
   const queue: Array<() => void> = []
   let active = 0
   async function slot<T>(operation: () => Promise<T>): Promise<T> {
@@ -82,26 +84,41 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
     }
   }
 
-  async function catalog(definition: CodingAgentDefinition, env: NodeJS.ProcessEnv, refresh: boolean) {
+  async function catalog(definition: CodingAgentDefinition, env: NodeJS.ProcessEnv, refresh: boolean, selection?: NativeModelSelection) {
     // Environment identities include native home overrides and credential changes;
     // only a digest is retained in memory, never a plaintext credential cache key.
-    const identity = createHash('sha256').update(JSON.stringify([host.home(), host.dataHome(), Object.entries(env).sort()])).digest('hex')
+    const files = await catalogIdentity(definition.id, env)
+    const identity = createHash('sha256').update(JSON.stringify([host.home(), host.dataHome(), Object.entries(env).sort(), files])).digest('hex')
     const key = `${definition.id}:${identity}`
-    const existing = pending.get(key)
-    if (existing) return structuredClone(await existing)
     const cached = cache.get(key)
-    if (!refresh && cached && cached.expires > Date.now()) return { ...structuredClone(cached.result), cached: true }
-    const work = slot(() => inspect(definition, env))
-    pending.set(key, work)
-    try {
-      const result = await work
-      if (cache.size >= 64) cache.delete(cache.keys().next().value!)
-      cache.set(key, { result, expires: Date.now() + (result.status === 'ready' || result.status === 'empty' ? 60_000 : 5000) })
-      return structuredClone(result)
-    } finally { pending.delete(key) }
+    const recent = cached?.recent
+    const confirmed = () => !!(files && recent && selection && confirmsPreset(recent, Date.parse(recent.checkedAt), selection))
+    const fallback = !refresh && confirmed() ? recent : undefined
+    let request = pending.get(key)
+    if (!request && !refresh && cached && cached.expires > Date.now()) {
+      // A retry after a cold timeout must be able to start discovery immediately.
+      if (cached.result.status !== 'timeout' || !selection || fallback) {
+        return { ...structuredClone(fallback && cached.result.status === 'timeout' ? fallback : cached.result), cached: true }
+      }
+    }
+    if (!request) {
+      const work = slot(() => inspect(definition, env)).then(result => {
+        // Only a timeout can retain the previous snapshot. Never renew its age.
+        const recent = files && result.status === 'ready' ? result : result.status === 'timeout' ? cached?.recent : undefined
+        if (cache.size >= 64 && !cache.has(key)) cache.delete(cache.keys().next().value!)
+        cache.set(key, { result, recent, expires: Date.now() + (result.status === 'ready' || result.status === 'empty' ? 60_000 : 5000) })
+        return result
+      }).finally(() => pending.delete(key))
+      request = { work, startedAt: Date.now() }
+      pending.set(key, request)
+    }
+    if (!fallback) return structuredClone(await request.work)
+    const result = await catalogForPreset(request, fallback, async () =>
+      await catalogIdentity(definition.id, env) === files && cache.get(key)?.recent === fallback && confirmed())
+    return { ...structuredClone(result), cached: result === fallback }
   }
 
-  return async function getModels(options: { agent?: string; refresh?: boolean } = {}): Promise<CodingAgentModelsResponse> {
+  return async function getModels(options: { agent?: string; refresh?: boolean; selection?: NativeModelSelection } = {}): Promise<CodingAgentModelsResponse> {
     if (options.agent !== undefined && !host.definitions.some(definition => definition.id === options.agent)) {
       throw Object.assign(new Error('Unknown coding agent'), { status: 400 })
     }
@@ -115,6 +132,6 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
       DSH_HOME: inheritedEnv.DSH_HOME || join(home, '.dsh'),
     }
     const definitions = host.definitions.filter(definition => !options.agent || definition.id === options.agent)
-    return { agents: await Promise.all(definitions.map(definition => catalog(definition, env, options.refresh === true))) }
+    return { agents: await Promise.all(definitions.map(definition => catalog(definition, env, options.refresh === true, options.selection))) }
   }
 }

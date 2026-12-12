@@ -144,6 +144,31 @@ after editing credentials or model files to bypass the TTL. No credentials,
 account objects, raw native configuration, CLI diagnostics, prompts or upstream
 provider error bodies are returned by the endpoint.
 
+### Bot preset saves
+
+The settings form sends all presets. The server checks access, installation
+and mode even for unchanged entries. For an existing ID whose global runtime,
+profile, provider, model and effort still match the stored selection, it skips
+model discovery. A fully native default needs no model lookup. New or changed
+choices are validated concurrently before a single revision-checked write.
+
+For CLI-backed agents and global plugins, a save can use a successful server
+catalog less than 15 minutes old if a refresh times out or is still pending
+one second after it started. The catalog must confirm the visible model (or
+native default for an effort-only choice) and the requested effort. Timeouts
+never renew that age. Completed results, including removals and authentication
+errors, supersede earlier results. Built-in catalogs are separated by runtime,
+CLI environment and known local auth/config metadata. Plugin snapshots belong
+to one registration, user and profile. External account changes can remain
+invisible until a refresh completes. ZCode reads local configuration directly.
+
+A browser cache cannot authorize a save. Without confirmation, validation
+allows one retry after a fast timeout within a five-second discovery budget.
+If still unverified, the API returns HTTP 409 with `PERSON_NATIVE_MODEL_TIMEOUT`
+and writes nothing. The picker can finish its probe and the user can retry or
+choose the native default. Manual refresh, execution and provider-scoped model
+checks do not use this fallback.
+
 The client API helper is `fetchCodingAgentModels({ agent?, refresh? })` in
 `packages/client/src/api/coding-agents.ts`.
 

@@ -1,6 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import type { AgentAccountInfo, AgentQuotaInfo, AgentDefinition, AgentEvent, AgentManagementContext, AgentMode, AgentPermissionMode, AgentRunContext, AgentRunInput, AgentRunResult, AgentScopedModel, AgentSession, PluginIdentity } from '../../contracts/plugins'
 import { DEFAULT_AGENT_PERMISSION_MODE, isAgentPermissionMode, normalizeAgentPermissionMode } from '../../contracts/agents/permission-mode'
+import { PluginModelCatalogs } from './agent-model-catalogs'
+import type { NativeModelSelection } from '../../public/native-preset-models'
 import { AgentTelemetryCache } from '../../public/agent-telemetry-cache'
 import { PluginEffects } from './effects'
 import { PluginError } from './errors'
@@ -61,6 +63,7 @@ async function closeEffects(effects: PluginEffects): Promise<void> {
 }
 export class PluginAgentRuntime {
   readonly id: `plugin:${string}/${string}`
+  private readonly catalogs = new PluginModelCatalogs()
   private readonly installGuideUrl?: string
   private sessions = new Map<string, Entry>()
   private readonly telemetryCache = new AgentTelemetryCache<Awaited<ReturnType<PluginAgentRuntime['readTelemetry']>>>()
@@ -110,14 +113,22 @@ export class PluginAgentRuntime {
   }
   status(identity: PluginIdentity, signal?: AbortSignal) {
     return this.manage(identity, signal, async ctx => {
-      return agentStatus(await this.definition.getStatus(ctx))
+      const status = agentStatus(await this.definition.getStatus(ctx))
+      if (!status.installed) this.catalogs.invalidate(identity)
+      return status
     })
   }
-  async models(identity: PluginIdentity, refresh = false, signal?: AbortSignal) {
-    return this.manage(identity, signal, async ctx => {
+  async models(identity: PluginIdentity, refresh = false, signal?: AbortSignal, selection?: NativeModelSelection) {
+    const collect = () => this.manage(identity, signal, async ctx => {
       if (!this.definition.modes.global) throw new PluginError('Agent does not support global mode')
       return agentModels(await this.definition.modes.global.listModels({ ...ctx, refresh }))
     })
+    if (signal || identity.surface !== 'ui' || identity.sessionId || identity.runId || identity.runtime || identity.workspace) {
+      const result = await collect()
+      if (result.status === 'auth_required' || result.status === 'not_installed') this.catalogs.invalidate(identity)
+      return result
+    }
+    return this.catalogs.read(identity, collect, refresh ? undefined : selection)
   }
   async settings(identity: PluginIdentity) {
     return this.manage(identity, undefined, async ctx => {
@@ -152,7 +163,7 @@ export class PluginAgentRuntime {
         if (!actual.installed || actual.version !== result.installedVersion || actual.version !== input.version) throw new PluginError('Agent upgrade did not install the requested version')
         return json(result)
       })
-    } finally { this.telemetryCache.invalidate(); this.updating = false }
+    } finally { this.telemetryCache.invalidate(); this.catalogs.invalidate(); this.updating = false }
   }
   async supportsAutoUpdate(identity: PluginIdentity): Promise<boolean> {
     if (!this.definition.management.supportsAutoUpdate) return false
@@ -177,12 +188,12 @@ export class PluginAgentRuntime {
         if (after.installed) throw new PluginError('Agent engine is still installed')
         return { removed: true }
       })
-    } finally { this.telemetryCache.invalidate(); this.updating = false }
+    } finally { this.telemetryCache.invalidate(); this.catalogs.invalidate(); this.updating = false }
   }
   async telemetry(identity: PluginIdentity, refresh: boolean | 'after-login' = false, signal?: AbortSignal) {
     return this.manage(identity, signal, ctx => {
       const key = JSON.stringify([identity.userId, identity.profile, identity.surface, identity.sessionId, identity.runId, identity.runtime, identity.workspace])
-      if (refresh === 'after-login') this.telemetryCache.invalidate(key)
+      if (refresh === 'after-login') { this.telemetryCache.invalidate(key); this.catalogs.invalidate() }
       const collect = () => this.readTelemetry(ctx, Boolean(refresh))
       // A caller-owned cancellation signal must not interrupt another reader's probe.
       return signal ? collect() : this.telemetryCache.read(key, collect)
@@ -203,6 +214,7 @@ export class PluginAgentRuntime {
 
     if (hasAccount) {
       const raw = agentAccount(await this.definition.management.getAccount!(ctx))
+      if (!raw.signedIn || raw.expired) this.catalogs.invalidate(ctx.identity)
       account = {
         supported: true,
         ...raw,
@@ -242,7 +254,7 @@ export class PluginAgentRuntime {
     const session = agentLoginSession(raw)
     flow.sessionId = session.id
     flow.waiting = session.state === 'waiting'
-    if (session.state === 'done') this.telemetryCache.invalidate()
+    if (session.state === 'done') { this.telemetryCache.invalidate(); this.catalogs.invalidate() }
     return session
   }
   private requireLoginOwner(identity: PluginIdentity, sessionId: string) {

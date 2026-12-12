@@ -5,7 +5,7 @@ import { getSessionAvailableModelGroups } from '../../public/session-agent-runti
 import { personProfiles, personSelectionApiMode, validatePersonSelection, PERSON_REASONING_EFFORTS } from './catalog'
 import { isGlobalOnlyCodingAgent } from '../../contracts/agents/native-coding-agents'
 
-export async function validatePersonAgents(userId: number, value: unknown): Promise<PersonAgentPreset[]> {
+export async function validatePersonAgents(userId: number, value: unknown, saved: readonly PersonAgentPreset[] = []): Promise<PersonAgentPreset[]> {
   if (!Array.isArray(value) || value.length > 20) throw personError('Use at most 20 execution agents')
   const ids = new Set<string>()
   const result: PersonAgentPreset[] = []
@@ -28,9 +28,13 @@ export async function validatePersonAgents(userId: number, value: unknown): Prom
       const efforts: readonly string[] = meta?.reasoning === false ? [] : meta?.reasoning_efforts || PERSON_REASONING_EFFORTS
       if (selection.reasoningEffort && !efforts.includes(selection.reasoningEffort)) throw personError('Model does not support this reasoning effort')
     }
-    await validatePersonSelection(userId, selection)
     result.push({ id, name: personText(raw.name, 'agent name', 100), description: personText(raw.description, 'agent purpose', 1000), selection })
   }
+  // Validate the entire list before the revision-checked write. Changed choices can share
+  // discovery rather than paying a separate timeout for each preset.
+  await Promise.all(result.map(agent => validatePersonSelection(userId, agent.selection, {
+    savingPreset: true, previous: saved.find(item => item.id === agent.id)?.selection,
+  })))
   return result
 }
 
