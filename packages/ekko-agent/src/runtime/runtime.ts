@@ -547,6 +547,7 @@ export class AgentRuntime {
           }
         }
       }
+      let remindedAfterToolBatch = false
       let finalReply: { instruction: string; finishReason?: string } | undefined
       for (let step = 1; step <= maxSteps || !!finalReply; step += 1) {
         throwIfAborted(input.signal)
@@ -624,6 +625,18 @@ export class AgentRuntime {
           continue
         }
         if (toolCalls.length === 0) {
+          if (!finalReply && request.tools?.length && request.toolChoice !== 'none'
+            && steps.some(entry => entry.type === 'tool') && promisesImmediateToolAction(assistantMessage.content)) {
+            throwIfAborted(input.signal)
+            if (step === maxSteps) break
+            if (remindedAfterToolBatch) throw new Error('The model repeated a pending action without a tool call.')
+            remindedAfterToolBatch = true
+            messages.push(createSystemMessage(
+              'Your last message described a next action. If it is still needed and authorized, take that step now. '
+              + 'If the task is complete, blocked, or needs user approval, give the result or explain what is needed.',
+            ))
+            continue
+          }
           const context = contextKey ? this.modelContexts.get(contextKey) : assistantMessage.context
           if (activeBoundaryRun) activeBoundaryRun.terminal = true
           emit({ type: 'run.completed', runId, output, steps: step, context, contextEstimate })
@@ -632,6 +645,7 @@ export class AgentRuntime {
           return { runId, messages, output, steps, events, context, contextEstimate, memoryContext }
         }
 
+        remindedAfterToolBatch = false
         const toolRecoveryPrompts: string[] = []
         for (const segment of this.planToolCallSegments(toolCalls)) {
           const executedCalls = await this.executeToolCallSegment(
@@ -1792,6 +1806,18 @@ function removeHistoricalSkillViews(
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError()
+}
+
+// A narrow fallback for a text-only promise after a tool batch. Match the
+// closing sentence only: examples, suggestions and conditional handoffs are
+// valid final answers. Other wording keeps the ordinary completion behavior.
+function promisesImmediateToolAction(content: string): boolean {
+  const text = content.trimEnd()
+  if (text.includes('```') || /[?？]$/.test(text)) return false
+  const sentence = text.replace(/[.!。！]+$/, '').split(/[.!?。！？\n]/u).at(-1)?.trim() ?? ''
+  if (/\b(if|once|unless|when|later|tomorrow|after)\b|如果|若|等到|稍后|明天|确认后|同意后|批准后/iu.test(sentence)) return false
+  return /^(?:(?:from here|now|next|first)[,\s]+)?(?:i(?:['’]ll| will)|let me) (?:now )?(?:generate|create|write|save|read|extract|check|verify|run|edit|build|continue (?:reading|writing|checking|building))\b/iu.test(sentence)
+    || /^(?:我(?:接下来|现在)|接下来|现在|下一步|然后)(?:[，,]\s*)?(?:我(?:会|将|来|要)?)?(?:直接|继续|先)?(?:生成|创建|写入|保存|读取|提取|核对|运行|执行|修改|制作|做)/u.test(sentence)
 }
 
 function normalizeToolCallPreamble(message: AgentOutputMessage): AgentOutputMessage {
