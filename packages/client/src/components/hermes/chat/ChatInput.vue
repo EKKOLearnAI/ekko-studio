@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DEFAULT_REASONING_EFFORTS, agentReasoningEffortOptions, agentReasoningEffortValue, modelReasoningEfforts } from '@/utils/model-reasoning-effort'
+import { agentReasoningEffortOptions, agentReasoningEffortValue, modelReasoningEfforts } from '@/utils/model-reasoning-effort'
 import type { NativeEffortChoice } from '@/utils/native-model-families'
 import { isBuiltinEkkoSession, isExternalCodingAgentSession, isHermesSession } from '@/utils/hermes/session-agent'
 import { agentSupportsSessionModelSwitching } from '@/utils/agent-catalog'
@@ -103,26 +103,23 @@ function selectPermissionMode(mode: AgentPermissionMode) {
 
 const reasoningSession = computed(() => props.draft ? props.draftConfig : composerSession.value)
 const defaultReasoningEffortLabel = computed(() => t(props.reasoningEffortDisabled && isHermesSession(reasoningSession.value)
-  ? 'chat.reasoningEffort.options.default' : 'chat.reasoningEffort.options.none'))
+  ? 'chat.reasoningEffort.configDefaultLabel' : 'chat.reasoningEffort.emptyLabel'))
 const isMoaSession = computed(() => reasoningSession.value?.provider === 'moa')
 const isGlobalCodingAgentSession = computed(() => reasoningSession.value?.codingAgentMode === 'global')
 const isReadOnlyCodingAgentEffort = computed(() =>
   !props.draft && isGlobalCodingAgentSession.value && isExternalCodingAgentSession(composerSession.value)
   && !agentSupportsSessionModelSwitching(composerSession.value?.codingAgentId || composerSession.value?.agent || ''),
 )
-function effortLabel(value: string) {
-  return DEFAULT_REASONING_EFFORTS.includes(value) || ['ultra', 'disabled', 'enabled'].includes(value) ? t(`chat.reasoningEffort.options.${value}`) : value
-}
 const showReasoningEffort = ref(false)
 const reasoningEffortOptions = computed(() => agentReasoningEffortOptions(isGlobalCodingAgentSession.value && props.nativeEffortChoices
   ? props.nativeEffortChoices.map(choice => ({ value: choice.effort,
-    label: choice.effort ? effortLabel(choice.effort) : defaultReasoningEffortLabel.value })) : [
+    label: choice.effort || defaultReasoningEffortLabel.value })) : [
   { label: defaultReasoningEffortLabel.value, value: '' },
   ...(isGlobalCodingAgentSession.value ? props.nativeReasoningEfforts || [] : props.scopedReasoningEfforts ?? modelReasoningEfforts(
     appStore.profileModelGroups?.find(entry => entry.profile === (reasoningSession.value?.profile || profilesStore.activeProfileName))?.groups || appStore.modelGroups || [],
     reasoningSession.value?.provider || appStore.selectedProvider || '',
     reasoningSession.value?.model || appStore.selectedModel || '',
-  )).map(value => ({ label: effortLabel(value), value })),
+  )).map(value => ({ label: value, value })),
 ]))
 const requestedReasoningEffort = computed<string>(() =>
   ((props.draft || props.managedReasoningEffort) ? props.reasoningEffort : composerSession.value?.reasoningEffort
@@ -155,12 +152,7 @@ const reasoningEffortAccentStyle = computed(() => ({
 const supportsNativeReasoning = computed(() => (props.nativeReasoningEfforts?.length || 0) > 0)
 const canEditReasoningEffort = computed(() => !props.reasoningEffortDisabled && !isReadOnlyCodingAgentEffort.value && (!isGlobalCodingAgentSession.value || (supportsNativeReasoning.value && reasoningEffortOptions.value.length > 1
   && (!currentReasoningEffort.value || reasoningEffortOptions.value.some(option => option.value === currentReasoningEffort.value)))))
-const reasoningEffortLabel = computed<string>(() => {
-  const v = currentReasoningEffort.value
-  if (!v) return defaultReasoningEffortLabel.value
-  const opt = reasoningEffortOptions.value.find(o => o.value === v)
-  return opt?.label || effortLabel(v)
-})
+const reasoningEffortLabel = computed(() => currentReasoningEffort.value || defaultReasoningEffortLabel.value)
 function onReasoningEffortChange(value: string | null | undefined) {
   if (!canEditReasoningEffort.value) return
   if (props.draft || props.managedReasoningEffort) {
@@ -2235,7 +2227,7 @@ function openAttachmentPreview(attachment: Attachment) {
   }
 
   .reasoning-effort-label {
-    max-width: 48px;
+    max-width: 6em;
   }
 
   .reasoning-effort-slider-popover {

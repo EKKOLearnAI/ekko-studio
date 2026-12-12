@@ -58,9 +58,15 @@ const existing: PersonAgentPreset = {
 
 test('reselecting a saved model preserves its explicit protocol, reasoning and other settings', async ({ page }) => {
   await openSettings(page, { api_mode: 'codex_responses' }, [existing])
+  const effort = page.locator('label').filter({ hasText: '推理强度' }).locator('.n-base-selection')
+  await expect(effort).toHaveText('high')
+  await effort.click()
+  await expect(page.locator('.n-base-select-option')).toHaveText(['low', 'high'])
+  await page.keyboard.press('Escape')
   await choose(page, 'model-a')
   await expect(page.getByRole('dialog', { name: '协议', exact: true })).toBeHidden()
   expect(await save(page)).toEqual(existing)
+  await expect(page.locator('.agent-reasoning')).toContainText('high')
 })
 
 test('changing models inherits the new protocol without carrying the old override or reasoning', async ({ page }) => {

@@ -63,12 +63,12 @@ const apiModeOptions = computed(() => [
   { label: t('codingAgents.protocolAnthropicMessages'), value: 'anthropic_messages' },
 ])
 const reasoningEffortOptions = computed(() => agentReasoningEffortOptions([
-  { label: t('chat.reasoningEffort.options.none'), value: 'default' },
+  { label: t('chat.reasoningEffort.emptyLabel'), value: 'default' },
   ...modelReasoningEfforts(
     props.data.modelGroups,
     props.data.provider,
     props.data.model,
-  ).map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value })),
+  ).map(value => ({ label: value, value })),
 ], 'default'))
 const reasoningEffortValue = computed(() => agentReasoningEffortValue(props.data.reasoningEffort, reasoningEffortOptions.value, 'default'))
 watch([reasoningEffortOptions, () => props.data.reasoningEffort], ([options, effort]) => {

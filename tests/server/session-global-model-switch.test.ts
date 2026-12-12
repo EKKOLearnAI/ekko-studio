@@ -142,6 +142,46 @@ it('switches global coding agent model and effort while preserving agent_native_
   })
 })
 
+it('stores Codex native efforts on a global model change and subsequent effort changes', async () => {
+  const id = 'global-codex-astra'
+  createSession({ id, source: 'coding_agent', agent: 'codex', agent_mode: 'global', provider: 'global', model: '' })
+  const ctx = {
+    method: 'POST', state: { user }, params: { id }, status: 200, body: {},
+    request: { body: { model: 'gpt-6.3-astra', reasoningEffort: 'ultra' } },
+  }
+  await setModel(ctx)
+  expect(getSession(id)).toMatchObject({ model: 'gpt-6.3-astra', reasoning_effort: 'ultra' })
+  await setReasoningEffort({ ...ctx, request: { body: { reasoning_effort: 'persistent' } } })
+  expect(getSession(id)?.reasoning_effort).toBe('persistent')
+  expect(emitSessionSettingsUpdated).toHaveBeenLastCalledWith(id, { reasoning_effort: 'persistent' })
+})
+
+it.each(['global', undefined] as const)('accepts the App effort-only request on an existing Codex thread (mode %s)', async agent_mode => {
+  const id = `app-astra-${agent_mode || 'legacy'}`
+  const model = 'gpt-6.3-astra'
+  createSession({ id, source: 'coding_agent', agent: 'codex', agent_mode, provider: 'global', model, reasoning_effort: 'high' })
+  updateSession(id, { agent_native_session_id: 'astra-thread' })
+  const ctx = {
+    method: 'POST', state: { user }, params: { id }, status: 200, body: {},
+    request: { body: { reasoningEffort: 'persistent' } },
+  }
+  await setReasoningEffort(ctx)
+  expect(ctx.status).toBe(200)
+  expect(ctx.body).toEqual({ ok: true, reasoning_effort: 'persistent' })
+  expect(getSession(id)).toMatchObject({ model, reasoning_effort: 'persistent', agent_native_session_id: 'astra-thread' })
+  expect(emitSessionSettingsUpdated).toHaveBeenCalledWith(id, { reasoning_effort: 'persistent' })
+})
+
+it('rejects persistent as a fixed provider reasoning effort', async () => {
+  const id = 'scoped-codex-astra'
+  createSession({ id, source: 'coding_agent', agent: 'codex', agent_mode: 'scoped', provider: 'openai', model: 'gpt-6.3-astra', reasoning_effort: 'high' })
+  const ctx = { method: 'POST', state: { user }, params: { id }, status: 200, body: {},
+    request: { body: { reasoningEffort: 'persistent' } } }
+  await setReasoningEffort(ctx)
+  expect(ctx.status).toBe(400)
+  expect(getSession(id)?.reasoning_effort).toBe('high')
+})
+
 it('still clears agent_native_session_id and requires non-empty model in scoped mode', async () => {
   createSession({
     id: 'scoped-codex',

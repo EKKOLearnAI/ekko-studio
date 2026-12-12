@@ -18,7 +18,7 @@ import NativeCodingAgentModelFields from '@/components/hermes/models/NativeCodin
 
 const props = defineProps<{ agents: PersonAgentPreset[]; saving: boolean; saveError?: string }>()
 const emit = defineEmits<{ save: [agents: PersonAgentPreset[]] }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 const draft = ref<PersonAgentPreset[]>([])
 const groups = ref<Array<AvailableModelGroup & { profile: string }>>([])
 const resourceProfiles = ref<string[]>([])
@@ -44,8 +44,8 @@ function groupsFor(agent: PersonAgentPreset) {
       || !['bedrock_converse', 'codex_app_server'].includes(group.api_mode_by_model?.[model] || group.api_mode || '')) }))
 }
 function efforts(agent: PersonAgentPreset) {
-  return agentReasoningEffortOptions([{ label: t('chat.reasoningEffort.options.none'), value: '' }, ...modelReasoningEfforts(groupsFor(agent), agent.selection.provider, agent.selection.model)
-    .map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value }))])
+  return agentReasoningEffortOptions([{ label: t('chat.reasoningEffort.emptyLabel'), value: '' }, ...modelReasoningEfforts(groupsFor(agent), agent.selection.provider, agent.selection.model)
+    .map(value => ({ label: value, value }))])
 }
 function resetModel(agent: PersonAgentPreset) { agent.selection.provider = ''; agent.selection.model = ''; agent.selection.apiMode = undefined; agent.selection.reasoningEffort = '' }
 function selectModel(agent: PersonAgentPreset, selection: Pick<PersonAgentPreset['selection'], 'provider' | 'model' | 'apiMode'>) {
@@ -71,10 +71,7 @@ function cancelEdit() {
 }
 function avatar(runtime: string) { return chatSessionAgentAvatar({ agent: runtime }) }
 function reasoningLabel(agent: PersonAgentPreset) {
-  const value = agent.selection.reasoningEffort?.trim()
-  if (!value) return t('chat.reasoningEffort.defaultLabel')
-  const key = `chat.reasoningEffort.options.${value}`
-  return te(key) ? t(key) : value
+  return agent.selection.reasoningEffort || t('chat.reasoningEffort.defaultLabel')
 }
 function save() {
   if (valid.value && !props.saving && !error.value) emit('save', draft.value.map(agent => ({ ...agent,

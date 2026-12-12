@@ -1,3 +1,4 @@
+import { isAgentReasoningEffort } from '../contracts/agents/reasoning-effort'
 import { isPluginAgentId, pluginAgentMode, pluginAgentIsGlobalOnly } from '../services/agents/registry'
 import { isGlobalOnlyCodingAgent } from '../contracts/agents/native-coding-agents'
 import { randomBytes } from 'node:crypto'
@@ -136,7 +137,6 @@ type RoomSummaryInput = {
     everyTurns?: number
 }
 
-const GROUP_AGENT_REASONING_EFFORTS = new Set(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'disabled', 'enabled', 'off', 'on'])
 const GROUP_AGENT_TYPES = new Set(['hermes', 'ekko', 'codex', 'claude', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'])
 const GROUP_AGENT_API_MODES = new Set(['chat_completions', 'codex_responses', 'anthropic_messages'])
 const GLOBAL_MODE_GROUP_AGENTS = new Set(['codex', 'claude', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'])
@@ -813,7 +813,7 @@ export async function addRoomAgent(ctx: any) {
         ctx.body = { error: 'Invalid apiMode' }
         return
     }
-    if (!GROUP_AGENT_REASONING_EFFORTS.has(normalizedReasoningEffort)) {
+    if (!isAgentReasoningEffort(normalizedReasoningEffort, normalizedAgent, normalizedAgentMode)) {
         ctx.status = 400
         ctx.body = { error: 'Invalid reasoningEffort' }
         return
@@ -934,7 +934,7 @@ export async function updateRoomAgent(ctx: any) {
         ctx.body = { error: 'Invalid apiMode' }
         return
     }
-    if (!GROUP_AGENT_REASONING_EFFORTS.has(normalizedReasoningEffort)) {
+    if (!isAgentReasoningEffort(normalizedReasoningEffort, normalizedAgent, normalizedAgentMode)) {
         ctx.status = 400
         ctx.body = { error: 'Invalid reasoningEffort' }
         return

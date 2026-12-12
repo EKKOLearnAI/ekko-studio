@@ -170,12 +170,12 @@ const agentApiModeOptions = computed(() => [
   { label: t('codingAgents.protocolAnthropicMessages'), value: 'anthropic_messages' },
 ])
 const agentReasoningEffortOptions = computed(() => reasoningOptions([
-  { label: t('chat.reasoningEffort.options.none'), value: '' },
+  { label: t('chat.reasoningEffort.emptyLabel'), value: '' },
   ...modelReasoningEfforts(
     getAgentModelGroups(selectedProfile.value),
     selectedAgentProvider.value,
     selectedAgentModel.value,
-  ).map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value })),
+  ).map(value => ({ label: value, value })),
 ]))
 const agentReasoningEffortValue = computed({
   get: () => reasoningValue(selectedAgentReasoningEffort.value, agentReasoningEffortOptions.value),
