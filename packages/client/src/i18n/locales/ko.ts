@@ -1138,6 +1138,14 @@ export default {
     createdBy: '생성자',
     timestamp: '시간',
     pinned: '고정됨',
+    layout: '레이아웃',
+    layoutColumns: '2열',
+    layoutVertical: '세로 레이어',
+    bandIsolatedMemories: '분리된 메모리',
+    bandLinkedMemories: '연결된 메모리',
+    bandSkillLayer: '스킬 · {depth}층',
+    bandSkillLayerNoMemory: '스킬 · {depth}층 (메모리 입력 없음)',
+    bandIsolatedSkills: '분리된 스킬',
   },
 
   // 서랍

@@ -1133,6 +1133,14 @@ export default {
     createdBy: '创建来源',
     timestamp: '时间',
     pinned: '已固定',
+    layout: '布局',
+    layoutColumns: '双列',
+    layoutVertical: '竖向分层',
+    bandIsolatedMemories: '孤立记忆',
+    bandLinkedMemories: '关联记忆',
+    bandSkillLayer: '技能 · 第 {depth} 层',
+    bandSkillLayerNoMemory: '技能 · 第 {depth} 层（无记忆输入）',
+    bandIsolatedSkills: '孤立技能',
   },
 
   // 抽屉

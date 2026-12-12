@@ -1126,6 +1126,14 @@ export default {
     createdBy: '建立來源',
     timestamp: '時間',
     pinned: '已固定',
+    layout: '佈局',
+    layoutColumns: '雙欄',
+    layoutVertical: '縱向分層',
+    bandIsolatedMemories: '孤立記憶',
+    bandLinkedMemories: '關聯記憶',
+    bandSkillLayer: '技能 · 第 {depth} 層',
+    bandSkillLayerNoMemory: '技能 · 第 {depth} 層（無記憶輸入）',
+    bandIsolatedSkills: '孤立技能',
   },
 
   // 抽屜

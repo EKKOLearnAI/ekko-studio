@@ -1138,6 +1138,14 @@ export default {
     createdBy: 'Erstellt von',
     timestamp: 'Zeit',
     pinned: 'Angeheftet',
+    layout: 'Layout',
+    layoutColumns: 'Zweispaltig',
+    layoutVertical: 'Geschichtet',
+    bandIsolatedMemories: 'Isolierte Erinnerungen',
+    bandLinkedMemories: 'Verknüpfte Erinnerungen',
+    bandSkillLayer: 'Skills · Ebene {depth}',
+    bandSkillLayerNoMemory: 'Skills · Ebene {depth} (kein Erinnerungs-Input)',
+    bandIsolatedSkills: 'Isolierte Skills',
   },
 
   // Drawer

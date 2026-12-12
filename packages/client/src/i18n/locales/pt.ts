@@ -1138,6 +1138,14 @@ export default {
     createdBy: 'Criado por',
     timestamp: 'Hora',
     pinned: 'Fixado',
+    layout: 'Layout',
+    layoutColumns: 'Duas colunas',
+    layoutVertical: 'Em camadas',
+    bandIsolatedMemories: 'Memórias isoladas',
+    bandLinkedMemories: 'Memórias vinculadas',
+    bandSkillLayer: 'Habilidades · camada {depth}',
+    bandSkillLayerNoMemory: 'Habilidades · camada {depth} (sem entrada de memória)',
+    bandIsolatedSkills: 'Habilidades isoladas',
   },
 
   // Gaveta
