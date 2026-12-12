@@ -122,6 +122,57 @@ def _set_bridge_session_vars(
     return set_session_vars(**supported)
 
 
+def _resolve_title_persistence(agent: Any, title_db: Any = None) -> Any:
+    """Resolve a writable Hermes persistence handle for the active session."""
+    if agent is not None and getattr(agent, "_persist_disabled", False):
+        return None
+    agent_interface = None
+    stand_in_interface = None
+    try:
+        from agent.agent_init_session import agent_interface, stand_in_interface
+    except ImportError:
+        pass
+
+    persistence = None
+    if agent is not None and callable(agent_interface):
+        try:
+            persistence = agent_interface(agent)
+        except Exception:
+            persistence = None
+
+    if persistence is None and agent is not None:
+        candidate = getattr(agent, "persistence", None)
+        if candidate is not None and not getattr(candidate, "read_only", False):
+            # Respect an explicit _session_db=None on real AIAgents while allowing test doubles exposing .persistence.
+            if not hasattr(agent, "_session_db") or getattr(agent, "_session_db", None) is not None:
+                persistence = candidate
+
+    if persistence is None and title_db is not None and callable(stand_in_interface):
+        try:
+            persistence = stand_in_interface(title_db)
+        except Exception:
+            persistence = None
+
+    if persistence is None and title_db is not None and not getattr(title_db, "read_only", False):
+        store = getattr(title_db, "_store", None)
+        if store is not None and not getattr(store, "read_only", False) and hasattr(store, "sessions"):
+            persistence = store
+
+    return persistence
+
+
+def _coerce_auto_title_source(source: Any) -> Any:
+    """Coerce string title provenance to Hermes TitleSource when available."""
+    if not isinstance(source, str):
+        return source
+    try:
+        from persistence.conversation.sessions import TitleSource
+
+        return TitleSource(source)
+    except Exception:
+        return source
+
+
 class SessionDbHolder:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -1932,6 +1983,31 @@ class AgentPool:
                 raise
         return record
 
+    def _make_session_title_callback(
+        self, session: AgentSession, record: RunRecord,
+    ) -> Callable[..., None]:
+        def title_callback(title: str, source: str | None = None) -> None:
+            cleaned = str(title or "").strip()
+            if not cleaned:
+                return
+            normalized_source = getattr(source, "value", source)
+            event: dict[str, Any] = {
+                "event": "session.title.updated",
+                "session_id": session.session_id,
+                "title": cleaned,
+            }
+            # Only known metadata is exposed; arbitrary provider payloads are not.
+            if normalized_source in ("derived", "llm", "user"):
+                event["source"] = normalized_source
+            with self._lock:
+                if self._sessions.get(session.session_id) is not session or session.title_generation != record.run_id:
+                    return
+                event["run_id"] = record.run_id
+                session.title_update = dict(event)
+                record.events.append(event)
+
+        return title_callback
+
     # Signature and deferred-thread compatibility adapted from PR #3467.
     def _maybe_auto_title(
         self, session: AgentSession, record: RunRecord, title_db: Any,
@@ -1948,6 +2024,39 @@ class AgentPool:
             if not current_generation():
                 return
         pool = self
+        raw_persistence = _resolve_title_persistence(session.agent, title_db)
+        raw_sessions = getattr(raw_persistence, "sessions", None) if raw_persistence is not None else None
+
+        class GenerationSessions:
+            __wrapped__ = raw_sessions
+
+            def __getattr__(self, name: str) -> Any:
+                target = getattr(raw_sessions, name)
+                if name == "set_title":
+                    # Auto-title writers must never pin titles with user provenance via set_title.
+                    return lambda *_args, **_kwargs: False
+                if name not in ("set_auto_title", "set_title_source"):
+                    return target
+
+                def write(*args: Any, **kwargs: Any) -> Any:
+                    if name == "set_auto_title":
+                        source = kwargs.get("source", args[2] if len(args) > 2 else None)
+                        if getattr(source, "value", source) == "user":
+                            return False
+                    with pool._lock:
+                        return target(*args, **kwargs) if current_generation() else False
+
+                return write
+
+        class GenerationPersistence:
+            __wrapped__ = raw_persistence
+            read_only = property(lambda _self: bool(getattr(raw_persistence, "read_only", False)))
+
+            def __getattr__(self, name: str) -> Any:
+                target = getattr(raw_persistence, name)
+                if name == "sessions" and target is not None:
+                    return GenerationSessions()
+                return target
 
         class GenerationDb:
             # Prevent deferred native title writers from changing a later turn
@@ -1955,13 +2064,54 @@ class AgentPool:
             __wrapped__ = title_db
 
             def __getattr__(self, name: str) -> Any:
-                target = getattr(title_db, name)
-                if name not in ("set_auto_title", "set_auto_title_if_empty", "set_session_title"):
+                if name == "set_session_title":
+                    getattr(title_db, name)
+                    # Block SessionDB shim fallback to set_session_title so auto-titles never gain user provenance.
+                    return lambda *_args, **_kwargs: False
+
+                try:
+                    target = getattr(title_db, name)
+                except AttributeError:
+                    if raw_sessions is None:
+                        raise
+                    # Bridge shim title_db calls to persistence.sessions for older maybe_auto_title signatures.
+                    if name == "set_auto_title" and callable(getattr(raw_sessions, "set_auto_title", None)):
+                        def write_via_persistence(
+                            sid: str, candidate: str, source: Any = "llm", *extra_args: Any, **kw: Any
+                        ) -> Any:
+                            effective_source = kw.pop("source") if "source" in kw else source
+                            if getattr(effective_source, "value", effective_source) == "user":
+                                return False
+                            coerced = _coerce_auto_title_source(effective_source)
+                            with pool._lock:
+                                if not current_generation():
+                                    return False
+                                return raw_sessions.set_auto_title(sid, candidate, *extra_args, source=coerced, **kw)
+
+                        return write_via_persistence
+                    if name == "get_session_title" and callable(getattr(raw_sessions, "get_title", None)):
+                        return raw_sessions.get_title
+                    if name == "get_session_title_source" and callable(getattr(raw_sessions, "get_title_source", None)):
+                        def read_source(sid: str) -> Any:
+                            raw_source = raw_sessions.get_title_source(sid)
+                            return getattr(raw_source, "value", raw_source)
+
+                        return read_source
+                    if name == "get_next_title_in_lineage" and callable(getattr(raw_sessions, "next_title_in_lineage", None)):
+                        return raw_sessions.next_title_in_lineage
+                    raise
+
+                if name not in ("set_auto_title", "set_auto_title_if_empty"):
                     return target
 
                 def write(*args: Any, **kwargs: Any) -> Any:
+                    if name == "set_auto_title":
+                        source = kwargs.get("source", args[2] if len(args) > 2 else None)
+                        if getattr(source, "value", source) == "user":
+                            return False
                     with pool._lock:
                         return target(*args, **kwargs) if current_generation() else False
+
                 return write
 
         def title_failure(*_args: Any, **_kwargs: Any) -> None:
@@ -1975,24 +2125,7 @@ class AgentPool:
                 })
             print("[hermes_bridge] auto-title failed", file=sys.stderr, flush=True)
 
-        def title_callback(title: str, source: str | None = None) -> None:
-            cleaned = str(title or "").strip()
-            if not cleaned:
-                return
-            event = {
-                "event": "session.title.updated",
-                "session_id": session.session_id,
-                "title": cleaned,
-            }
-            # Only known metadata is exposed; arbitrary provider payloads are not.
-            if source in ("derived", "llm", "user"):
-                event["source"] = source
-            with self._lock:
-                if not current_generation():
-                    return
-                event["run_id"] = record.run_id
-                session.title_update = dict(event)
-                record.events.append(event)
+        title_callback = self._make_session_title_callback(session, record)
 
         try:
             from agent import title_generator
@@ -2016,6 +2149,8 @@ class AgentPool:
                 },
                 "title_callback": title_callback,
             }
+            if raw_persistence is not None:
+                values["persistence"] = GenerationPersistence()
             # Older Hermes consumes the completed assistant response; newer
             # Hermes removed it. Never guess from a version or retry TypeError.
             if "assistant_response" in parameters:
@@ -2185,6 +2320,11 @@ class AgentPool:
                     except Exception:
                         # Non-fatal: fall through to default reasoning_config
                         pass
+                # Attach the active turn's title callback so native turn-start titles also stream to Studio.
+                try:
+                    session.agent._on_session_title = self._make_session_title_callback(session, record)
+                except Exception:
+                    pass
                 try:
                     result = session.agent.run_conversation(
                         agent_message,
@@ -2696,6 +2836,22 @@ class AgentPool:
                 title = db.get_session_title(session_id)
             except Exception:
                 title = None
+        elif db is not None:
+            # Support Hermes v0.23+ SessionDB shims where get_session_title was removed.
+            persistence = _resolve_title_persistence(session.agent if session is not None else None, db)
+            sessions_repo = getattr(persistence, "sessions", None) if persistence is not None else None
+            if callable(getattr(sessions_repo, "get_title", None)):
+                try:
+                    title = sessions_repo.get_title(session_id)
+                except Exception:
+                    title = None
+            elif hasattr(db, "get_session"):
+                try:
+                    row = db.get_session(session_id)
+                    if isinstance(row, dict):
+                        title = row.get("title")
+                except Exception:
+                    title = None
         return {"session_id": session_id, "title": str(title or "")}
 
     def dispatch_command(self, session_id: str, command: str, profile: str | None = None) -> dict[str, Any]:
