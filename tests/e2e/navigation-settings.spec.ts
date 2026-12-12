@@ -162,6 +162,14 @@ test('shows refreshed EkkoCloud entitlements without a remote control entry and 
   await expect(remote).toHaveCount(0)
   await expect(page.locator('.studio-remote-modal')).toHaveCount(0)
   expect(await rights.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const edges = await page.locator('.sidebar-account-menu').evaluate(menu => {
+    const bounds = (selector: string) => menu.querySelector(selector)!.getBoundingClientRect()
+    const controls = bounds('.language-row')
+    const benefits = bounds('.website-entitlements')
+    return [bounds('.local-account-row > :first-child').left - controls.left,
+      benefits.left - controls.left, benefits.right - controls.right]
+  })
+  expect(edges).toEqual([0, 0, 0])
   state = 'offline'
   await page.reload()
   await open.click()

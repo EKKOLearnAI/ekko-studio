@@ -212,7 +212,6 @@ async function focusMenu() {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--spacing-scale, 1));
-  padding-inline: calc(12px * var(--spacing-scale, 1));
   min-width: 0;
 }
 

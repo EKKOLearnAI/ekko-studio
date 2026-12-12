@@ -83,7 +83,6 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px calc(10px * var(--spacing-scale, 1));
-  padding-inline: calc(12px * var(--spacing-scale, 1));
   color: $text-secondary;
   font-size: calc(var(--font-size-base, 14px) * 13 / 14);
 }
@@ -111,7 +110,6 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
 .website-entitlements, .website-retry {
   grid-column: 1 / -1;
   margin: 5px 0 0;
-  margin-inline-start: calc(8px * var(--spacing-scale, 1));
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 }
 .website-entitlements {
