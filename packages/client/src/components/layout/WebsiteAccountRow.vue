@@ -110,10 +110,10 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
 .website-entitlements, .website-retry {
   grid-column: 1 / -1;
   margin: 5px 0 0;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 }
 .website-entitlements {
   display: grid;
+  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 4px 8px;
   align-items: baseline;
@@ -124,6 +124,7 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
 }
 .website-retry {
   justify-self: start;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
   padding: 3px 0;
   background: transparent;
   border: none;
