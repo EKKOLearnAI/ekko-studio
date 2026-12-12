@@ -13,7 +13,8 @@ export function validDisplayKey(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 }
 
-type Action = 'start' | 'status' | 'remove' | 'token' | 'remote/devices' | 'remote/connect' | 'remote/pair' | 'remote/remove'
+type CloudAction = 'entitlements' | 'remote/devices' | 'remote/connect' | 'remote/pair' | 'remote/remove'
+type Action = 'start' | 'status' | 'remove' | 'token' | CloudAction
 
 // Never forward the local account token, selected Profile or browser cookies.
 export async function websitePost(action: Action, payload: object) {
@@ -86,6 +87,43 @@ export async function getCloudAccess(force = false) {
   })
   renewing = { viewer, promise }
   return promise
+}
+
+export async function cloudPost(action: CloudAction, params: object = {}) {
+  const viewer = cloudViewer()
+  for (const retry of [false, true]) {
+    const accessToken = await getCloudAccess(retry)
+    if (viewer !== cloudViewer()) break
+    try {
+      const result = await websitePost(action, { ...params, accessToken })
+      if (viewer !== cloudViewer()) break
+      return result
+    } catch (error) {
+      // Only an authentication rejection is safe to retry for a mutation.
+      if (!(error instanceof Error) || error.message !== 'cloud_login_required' || retry) throw error
+    }
+  }
+  throw new Error('cloud_login_required')
+}
+
+export interface CloudEntitlements {
+  hstudio: { active: boolean; permanent: boolean; expiresAt: number | null }
+  cloud: { active: boolean; expiresAt: number | null }
+  mode: 'internal' | 'public_beta' | 'paid'
+}
+
+export async function getCloudEntitlements(): Promise<CloudEntitlements> {
+  const { access } = await cloudPost('entitlements')
+  if (!['internal', 'public_beta', 'paid'].includes(access?.mode) || typeof access.hstudio?.permanent !== 'boolean') {
+    throw new Error('invalid_website_response')
+  }
+  for (const item of [access.hstudio, access.cloud]) {
+    if (typeof item?.active !== 'boolean' || (item.expiresAt !== null &&
+      (!Number.isSafeInteger(item.expiresAt) || item.expiresAt <= 0 || !Number.isFinite(new Date(item.expiresAt).getTime())))) {
+      throw new Error('invalid_website_response')
+    }
+  }
+  return access
 }
 
 export function forgetCloudKey(viewer: string) {

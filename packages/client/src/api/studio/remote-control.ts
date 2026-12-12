@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client'
-import { cloudViewer, getCloudAccess, validDisplayKey, websitePost } from './website-account'
+import { cloudPost, validDisplayKey } from './website-account'
 
 const cloud = 'https://api.ekkostudio.xyz'
 type Pairing = { machineId: string; preconnectId: string; matchingCode: string }
@@ -18,41 +18,24 @@ export function readCloudPairing(text: string): Pairing | null {
 
 export type CloudDevice = { machineId: string; connectionId: string; name: string; online: boolean }
 
-async function action(name: 'devices' | 'pair' | 'connect' | 'remove', params: object = {}) {
-  const viewer = cloudViewer()
-  for (const retry of [false, true]) {
-    const accessToken = await getCloudAccess(retry)
-    if (viewer !== cloudViewer()) break
-    try {
-      const result = await websitePost(`remote/${name}`, { ...params, accessToken })
-      if (viewer !== cloudViewer()) break
-      return result
-    } catch (error) {
-      // Only an authentication rejection is safe to retry for a mutation.
-      if (!(error instanceof Error) || error.message !== 'cloud_login_required' || retry) throw error
-    }
-  }
-  throw new Error('cloud_login_required')
-}
-
 export async function listDevices(): Promise<CloudDevice[]> {
-  const { devices } = await action('devices')
+  const { devices } = await cloudPost('remote/devices')
   if (!Array.isArray(devices)) throw new Error('remote_unavailable')
   return devices
 }
 
 export async function pairDevice(pairing: Pairing): Promise<string> {
-  const { connectionId, machineId } = await action('pair', { pairing })
+  const { connectionId, machineId } = await cloudPost('remote/pair', { pairing })
   if (!connectionId || machineId !== pairing.machineId) throw new Error('remote_unavailable')
   return connectionId
 }
 
 export async function removeDevice(connectionId: string) {
-  await action('remove', { connectionId })
+  await cloudPost('remote/remove', { connectionId })
 }
 
 export async function connectDevice(device: CloudDevice) {
-  const { ticket, machineId, expiresAt } = await action('connect', { connectionId: device.connectionId })
+  const { ticket, machineId, expiresAt } = await cloudPost('remote/connect', { connectionId: device.connectionId })
   if (!validDisplayKey(ticket) || machineId !== device.machineId || !Number.isFinite(expiresAt)
     || expiresAt <= Date.now()) throw new Error('remote_unavailable')
   return { ticket, expiresAt: Number(expiresAt) }

@@ -1,15 +1,24 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { desktopBridge } from '@/utils/desktop-bridge'
-import { useRemoteControlStore } from '@/stores/remote-control'
 import { useWebsiteAccountStore } from '@/stores/website-account'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const account = useWebsiteAccountStore()
-const remote = useRemoteControlStore()
-const emit = defineEmits<{ remote: [] }>()
-const localView = !desktopBridge()?.remoteMode
+const appStatus = computed(() => {
+  const access = account.entitlements
+  if (!access?.hstudio.active) return t('sidebar.accessInactive')
+  if (access.hstudio.permanent) return t('sidebar.accessPermanent')
+  if (access.mode === 'internal') return t('sidebar.accessInternal')
+  if (access.mode === 'public_beta') return t('sidebar.accessBeta')
+  return t('sidebar.accessIncluded')
+})
+
+function formatExpiry(timestamp: number, showTime = false) {
+  return new Intl.DateTimeFormat(locale.value, showTime
+    ? { dateStyle: 'medium', timeStyle: 'short' }
+    : { year: 'numeric', month: 'numeric', day: 'numeric' }).format(timestamp)
+}
 
 onMounted(() => {
   void account.refresh()
@@ -42,9 +51,25 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
         <path d="m6 6 12 12M18 6 6 18" />
       </svg>
     </button>
-    <button v-if="localView && account.label && (!account.failed || remote.state !== 'idle')" type="button" class="website-remote"
-      @click="emit('remote')">
-      {{ t('sidebar.remoteControl') }}<span v-if="remote.state === 'connected'"> · {{ t('sidebar.connected') }}</span>
+    <dl v-if="account.entitlements" class="website-entitlements" :aria-label="t('sidebar.accountEntitlements')">
+      <dt>{{ t('sidebar.appAccess') }}</dt>
+      <dd :class="{ active: account.entitlements.hstudio.active }"
+        :title="account.entitlements.hstudio.expiresAt ? formatExpiry(account.entitlements.hstudio.expiresAt, true) : undefined">
+        {{ appStatus }}
+      </dd>
+      <dt>{{ t('sidebar.cloudAccess') }}</dt>
+      <dd :class="{ active: account.entitlements.cloud.active }">
+        <template v-if="!account.entitlements.cloud.active">{{ t('sidebar.accessInactive') }}</template>
+        <time v-else-if="account.entitlements.cloud.expiresAt"
+          :datetime="new Date(account.entitlements.cloud.expiresAt).toISOString()"
+          :title="formatExpiry(account.entitlements.cloud.expiresAt, true)">
+          {{ t('sidebar.accessUntil', { date: formatExpiry(account.entitlements.cloud.expiresAt) }) }}
+        </time>
+        <template v-else>{{ t('sidebar.accessActive') }}</template>
+      </dd>
+    </dl>
+    <button v-else-if="account.entitlementsFailed" type="button" class="website-retry" @click="account.refresh">
+      {{ t('sidebar.accessUnavailable') }} · {{ t('common.retry') }}
     </button>
     <span v-if="account.failed" class="website-error">{{ t('sidebar.websiteFailed') }}</span>
   </div>
@@ -82,19 +107,33 @@ onUnmounted(() => window.removeEventListener('focus', account.refresh))
 }
 .website-entry { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
 .website-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.website-label, .website-remote {
-  grid-column: 2 / -1;
+.website-label, .website-error { color: $text-muted; font-size: calc(var(--font-size-base, 14px) * 11 / 14); }
+.website-entitlements, .website-retry {
+  grid-column: 1 / -1;
+  margin: 5px 0 0;
+  margin-inline-start: calc(8px * var(--spacing-scale, 1));
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+}
+.website-entitlements {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  dd { margin: 0; text-align: end; color: $text-muted; font-variant-numeric: tabular-nums; }
+  .active { color: $success; }
+}
+.website-retry {
   justify-self: start;
   padding: 3px 0;
   background: transparent;
   border: none;
-  font: inherit;
   color: $accent-primary;
   text-align: start;
   cursor: pointer;
   &:hover { text-decoration: underline; }
 }
-.website-error { color: $text-muted; font-size: calc(var(--font-size-base, 14px) * 11 / 14); }
 .website-code { font-family: monospace; color: $accent-primary; }
 .website-forget { justify-content: center; width: 26px; color: $text-muted; }
 .website-error { grid-column: 2 / -1; color: $error; }

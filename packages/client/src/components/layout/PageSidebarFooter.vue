@@ -6,7 +6,6 @@ import { useRoute } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
 import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import SidebarAccountControls from './SidebarAccountControls.vue'
-import RemoteControlModal from './RemoteControlModal.vue'
 import WebsiteAccountRow from './WebsiteAccountRow.vue'
 import { useNavigationStore } from '@/stores/navigation'
 import { useMobileNavigation } from '@/composables/usePageSidebar'
@@ -19,7 +18,6 @@ const route = useRoute()
 const { t } = useI18n()
 const accountStore = useAccountStore()
 const showMenu = ref(false)
-const showRemoteControl = ref(false)
 const navigation = useNavigationStore()
 const mobileNavigation = useMobileNavigation()
 const footer = ref<HTMLElement | null>(null)
@@ -126,12 +124,11 @@ async function focusMenu() {
               <span class="account-label">{{ t('settings.tabs.account') }}</span>
             </div>
           </div>
-          <WebsiteAccountRow v-if="showMenu" @remote="closeMenu(); showRemoteControl = true" />
+          <WebsiteAccountRow v-if="showMenu" />
         </div>
         <SidebarAccountControls @open-modal="closeMenu" @open-navigation-settings="openNavigationSettings" />
       </section>
     </NPopover>
-    <RemoteControlModal v-model:show="showRemoteControl" />
   </div>
 </template>
 

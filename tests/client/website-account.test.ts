@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { useWebsiteAccountStore } from '../../packages/client/src/stores/website-account'
-import { viewerStorageKey } from '../../packages/client/src/api/studio/website-account'
+import { invalidateAuth } from '../../packages/client/src/api/auth-invalidation'
+import { cloudViewerKey, viewerStorageKey } from '../../packages/client/src/api/studio/website-account'
 
-vi.mock('@/api/client', () => ({ getBaseUrl: () => '', getStoredUserId: () => 1 }))
+let userId = 1
+vi.mock('@/api/client', () => ({ getBaseUrl: () => '', getStoredUserId: () => userId }))
+vi.mock('@/api/studio/cloud-key', () => ({ newCloudKey: async () => null, signCloudChallenge: async () => 'proof' }))
 
 const viewer = 'b'.repeat(64)
 const approval = 'a'.repeat(64)
@@ -16,6 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   pinia = createPinia()
   setActivePinia(pinia)
+  userId = 1
   storage.clear()
   storage.set('hermes_api_key', 'local-account')
   vi.stubGlobal('localStorage', {
@@ -96,4 +100,75 @@ it('does not open an invalid approval link and can retry after a network failure
   store.disconnect()
   await vi.advanceTimersByTimeAsync(6000)
   expect(api).toHaveBeenCalledTimes(4)
+})
+
+const access = {
+  mode: 'public_beta',
+  hstudio: { active: true, permanent: false, expiresAt: null },
+  cloud: { active: true, expiresAt: null, kind: 'preview' },
+}
+
+function cloudAccount() {
+  storage.set(cloudViewerKey(), viewer)
+  api.mockResolvedValueOnce(reply({ status: 'active', cloud: true, label: 'Ada' }))
+    .mockResolvedValueOnce(reply({ cloud: true, nonce: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(reply({ accessToken: 'd'.repeat(64), expiresAt: Date.now() + 3600000 }))
+  return useWebsiteAccountStore()
+}
+
+it('renews a rejected token once for account benefits and clears them when the grant is revoked', async () => {
+  const store = cloudAccount()
+  const denied = { ok: false, status: 401, json: async () => ({ ok: false }) }
+  const accessToken = 'e'.repeat(64)
+  api.mockResolvedValueOnce(denied)
+    .mockResolvedValueOnce(reply({ cloud: true, nonce: 'f'.repeat(64) }))
+    .mockResolvedValueOnce(reply({ accessToken, expiresAt: Date.now() + 3600000 }))
+    .mockResolvedValueOnce(reply({ access }))
+  await store.refresh()
+  expect(store.entitlements).toEqual(access)
+  expect(api.mock.calls.at(-1)?.[0]).toMatch(/\/entitlements$/)
+  expect(JSON.parse(api.mock.calls.at(-1)?.[1].body)).toEqual({ accessToken })
+  expect([...storage.values()]).not.toContain(accessToken)
+
+  api.mockResolvedValueOnce(reply({ status: 'active', cloud: true, label: 'Ada' }))
+    .mockResolvedValueOnce(denied)
+    .mockResolvedValueOnce(reply({ cloud: true, nonce: 'c'.repeat(64) }))
+    .mockResolvedValueOnce(reply({ accessToken: 'a'.repeat(64), expiresAt: Date.now() + 3600000 }))
+    .mockResolvedValueOnce(denied)
+  await store.refresh()
+  expect(store.hasViewer).toBe(false)
+  expect(store.entitlements).toBeNull()
+  expect(storage.get('hermes_api_key')).toBe('local-account')
+})
+
+it('ignores late entitlement results after a local account switch', async () => {
+  const store = cloudAccount()
+  let complete!: (value: unknown) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  const pending = store.refresh()
+  await vi.waitFor(() => expect(api.mock.calls.at(-1)?.[0]).toMatch(/\/entitlements$/))
+  expect(store.label).toBe('Ada')
+  userId = 2
+  invalidateAuth()
+  complete(reply({ access }))
+  await pending
+  expect(store.label).toBe('')
+  expect(store.entitlements).toBeNull()
+  expect(store.hasViewer).toBe(false)
+  expect(store.entitlementsFailed).toBe(false)
+})
+
+it('keeps the login and offers a retry instead of showing invalid benefits as inactive', async () => {
+  const store = cloudAccount()
+  api.mockResolvedValueOnce(reply({ access: { ...access, cloud: { active: true, expiresAt: 'invalid' } } }))
+  await store.refresh()
+  expect(store.label).toBe('Ada')
+  expect(store.entitlements).toBeNull()
+  expect(store.entitlementsFailed).toBe(true)
+  expect(store.failed).toBe(false)
+  api.mockResolvedValueOnce(reply({ status: 'active', cloud: true, label: 'Ada' }))
+    .mockResolvedValueOnce(reply({ access }))
+  await store.refresh()
+  expect(store.entitlements).toEqual(access)
+  expect(store.entitlementsFailed).toBe(false)
 })

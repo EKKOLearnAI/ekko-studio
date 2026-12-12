@@ -4,8 +4,8 @@ import { useRemoteControlStore } from './remote-control'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { desktopBridge } from '@/utils/desktop-bridge'
 import {
-  cloudViewerKey, forgetCloudKey, getCloudAccess, getWebsiteDisplay, removeWebsiteDisplay, startWebsiteSignIn, validDisplayKey,
-  viewerStorageKey, websiteAccountUrl, type WebsiteSignIn,
+  cloudViewerKey, forgetCloudKey, getCloudEntitlements, getWebsiteDisplay, removeWebsiteDisplay, startWebsiteSignIn, validDisplayKey,
+  viewerStorageKey, websiteAccountUrl, type CloudEntitlements, type WebsiteSignIn,
 } from '@/api/studio/website-account'
 
 function storedViewer() {
@@ -21,6 +21,8 @@ export const useWebsiteAccountStore = defineStore('website-account', () => {
   const pending = ref<WebsiteSignIn | null>(null)
   const label = ref('')
   const cloud = ref(false)
+  const entitlements = ref<CloudEntitlements | null>(null)
+  const entitlementsFailed = ref(false)
   const starting = ref(false)
   const failed = ref(false)
   const href = computed(() => pending.value
@@ -38,6 +40,8 @@ export const useWebsiteAccountStore = defineStore('website-account', () => {
     checking = false
     pending.value = null
     cloud.value = false
+    entitlements.value = null
+    entitlementsFailed.value = false
     label.value = ''
     viewer.value = ''
     failed.value = false
@@ -65,6 +69,7 @@ export const useWebsiteAccountStore = defineStore('website-account', () => {
     if (!key || checking) return
     const current = revision
     checking = true
+    let loadingEntitlements = false
     clearTimeout(timer)
     try {
       const display = await getWebsiteDisplay(key)
@@ -79,14 +84,24 @@ export const useWebsiteAccountStore = defineStore('website-account', () => {
         }
         cloud.value = display.cloud
         label.value = display.label
-        if (display.cloud) await getCloudAccess()
+        if (display.cloud) {
+          loadingEntitlements = true
+          const access = await getCloudEntitlements()
+          if (current !== revision) return
+          entitlements.value = access
+          entitlementsFailed.value = false
+        }
       } else if (display.status === 'expired' || !pending.value) {
         forget()
       }
     } catch (err) {
       if (current === revision) {
         if (err instanceof Error && err.message === 'cloud_login_required') forget()
-        else failed.value = true
+        else {
+          entitlements.value = null
+          entitlementsFailed.value = loadingEntitlements
+          failed.value = !loadingEntitlements
+        }
       }
     } finally {
       if (current === revision) {
@@ -149,5 +164,6 @@ export const useWebsiteAccountStore = defineStore('website-account', () => {
     reset()
     window.removeEventListener('storage', syncStorage)
   })
-  return { label, cloud, starting, failed, pending, hasViewer: computed(() => !!viewer.value), href, signIn, refresh, disconnect }
+  return { label, cloud, entitlements, entitlementsFailed, starting, failed, pending,
+    hasViewer: computed(() => !!viewer.value), href, signIn, refresh, disconnect }
 })

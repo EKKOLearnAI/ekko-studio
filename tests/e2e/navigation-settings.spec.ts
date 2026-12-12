@@ -77,6 +77,9 @@ test('shows the website account below the independent Studio account and support
   await page.bringToFront()
   await expect(page.locator('.website-name')).toHaveText('Ada')
   await expect(page.locator('.website-label')).toHaveText('EkkoCloud 账号')
+  await expect(page.locator('.website-entitlements')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '远程控制' })).toHaveCount(0)
+  expect(calls).not.toContain('entitlements')
   await expect(local).toContainText('Ekko')
   // The fixture signs back in locally on reload. Verify the website display survives
   // a local sign-out while unrelated local account state is actually cleared.
@@ -95,11 +98,11 @@ test('shows the website account below the independent Studio account and support
   expect(fixture.errors).toEqual([])
 })
 
-test('signs cloud challenges after reload, lists paired devices without another approval and signs out', async ({ page, context }) => {
+test('shows refreshed EkkoCloud entitlements without a remote control entry and clears them on sign-out', async ({ page, context }) => {
   const viewer = 'a'.repeat(64), approval = 'c'.repeat(64), accessToken = 'e'.repeat(64)
-  const machineId = 'hwui_abcdefghijklmnop'
-  const device = { connectionId: '1709c565-7d14-4e4b-9314-ce99cbc67d3d', machineId, name: 'Lab Mac', online: true }
-  let publicKey = '', nonce = '', approved = false, removed = false, loggedOut = false
+  const expiresAt = Date.UTC(2031, 3, 15, 10)
+  let publicKey = '', nonce = '', approved = false, loggedOut = false
+  let state: 'active' | 'offline' | 'inactive' = 'active'
   let signIns = 0, signatures = 0
   await context.route('https://ekkostudio.xyz/**', route => route.fulfill({ contentType: 'text/html', body: 'Approve' }))
   await context.route('https://api.ekkostudio.xyz/api/studio/website-account/**', route => {
@@ -126,14 +129,17 @@ test('signs cloud challenges after reload, lists paired devices without another 
       signatures++
       return reply({ accessToken, expiresAt: Date.now() + 3600000 })
     }
-    if (path.includes('/remote/')) {
-      expect(body.accessToken).toBe(accessToken)
-      if (path.endsWith('/remove')) {
-        expect(body.connectionId).toBe(device.connectionId)
-        removed = true
-      }
-      return reply({ devices: removed ? [] : [device] })
+    if (path.endsWith('/entitlements')) {
+      expect(body).toEqual({ accessToken })
+      if (state === 'offline') return route.fulfill({ status: 503, json: { ok: false } })
+      const active = state === 'active'
+      return reply({ access: {
+        mode: 'paid',
+        hstudio: { active, permanent: active, expiresAt: null },
+        cloud: { active, expiresAt: active ? expiresAt : null, kind: active ? 'subscription' : null },
+      } })
     }
+    expect(path).not.toContain('/remote/')
     loggedOut = path.endsWith('/remove') && body.viewer === viewer
     return reply({})
   })
@@ -148,24 +154,32 @@ test('signs cloud challenges after reload, lists paired devices without another 
   await website.close()
   await page.bringToFront()
   await expect.poll(() => signatures, { timeout: 9000 }).toBe(1)
+  const rights = page.locator('.website-entitlements')
+  const remote = page.getByRole('button', { name: '远程控制', exact: true })
+  await expect(rights).toContainText('永久有效')
+  await expect(rights.locator('time')).toHaveAttribute('datetime', new Date(expiresAt).toISOString())
+  await expect(rights.locator('time')).toContainText('有效至 2031/')
+  await expect(remote).toHaveCount(0)
+  await expect(page.locator('.studio-remote-modal')).toHaveCount(0)
+  expect(await rights.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  state = 'offline'
   await page.reload()
   await open.click()
-  await page.getByRole('button', { name: '远程控制', exact: true }).click()
-  const dialog = page.locator('.studio-remote-modal')
-  await expect(dialog).toContainText('Lab Mac')
-  await expect(dialog.getByText('连接', { exact: true })).toBeEnabled()
+  const retry = page.getByRole('button', { name: /权益暂不可用/ })
+  await expect(retry).toBeVisible()
+  await expect(page.locator('.website-name')).toHaveText('Cloud')
+  await expect(rights).toHaveCount(0)
+  state = 'inactive'
+  await retry.click()
+  await expect(rights.locator('dd')).toHaveText(['未开通', '未开通'])
+  await expect(remote).toHaveCount(0)
   expect(signIns).toBe(1)
   expect(signatures).toBe(2)
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(accessToken)
-  await dialog.getByText('移除', { exact: true }).click()
-  await page.locator('.n-popconfirm').getByText('移除', { exact: true }).click()
-  await expect(dialog.locator('.device')).toHaveCount(0)
-  expect(removed).toBe(true)
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
-  await open.click()
   await page.getByRole('button', { name: '在此设备退出 EkkoCloud' }).click()
   await expect.poll(() => loggedOut).toBe(true)
+  await expect(rights).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '登录EkkoCloud', exact: true })).toBeVisible()
   expect(fixture.errors).toEqual([])
 })
 
