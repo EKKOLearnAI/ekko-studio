@@ -65,6 +65,40 @@ test('can start an Ekko chat while Agent inventory is pending or fails', async (
   await expect.poll(() => page.evaluate(() => (window as any).credentialFixture.created[0]?.agent)).toBe('ekko-agent')
 })
 
+test('a native Codex chat displays and restores raw reasoning levels from the model catalog', async ({ page }) => {
+  await mountChat(page)
+  const model = 'gpt-6.3-astra'
+  const reasoningEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+  let saved = 'medium'
+  await page.route('**/api/coding-agents/models?*', route => route.fulfill({ json: {
+    agents: [{ agentId: 'codex', status: 'ready', models: [{ id: model, name: model, reasoningEfforts }] }],
+  } }))
+  await page.route(/\/api\/studio\/sessions(?:\?|$)/, route => {
+    const global = new URL(route.request().url()).searchParams.get('source') === 'global_agent'
+    return route.fulfill({ json: { sessions: global ? [] : [{
+      id: 'astra', source: 'coding_agent', agent: 'codex', agent_mode: 'global', provider: 'global',
+      profile: 'default', title: 'Astra', started_at: 1, model, message_count: 2, reasoning_effort: saved,
+    }] } })
+  })
+  await page.route('**/api/studio/sessions/astra/reasoning-effort', route => {
+    saved = route.request().postDataJSON().reasoningEffort
+    return route.fulfill({ json: { ok: true, reasoning_effort: saved } })
+  })
+  await page.goto('/__chat_credentials__?session=astra')
+  const label = page.locator('.reasoning-effort-label')
+  await expect(label).toHaveText('medium')
+  await page.locator('.reasoning-effort-button').click()
+  await expect(page.locator('.reasoning-effort-slider-range span')).toHaveText(['low', 'persistent'])
+  const rail = page.locator('.reasoning-effort-slider .n-slider-rail')
+  const box = (await rail.boundingBox())!
+  await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2)
+  await expect.poll(() => saved).toBe('persistent')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(label).toHaveText('persistent')
+  expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
 type PermissionSaveError = { status: number; json: Record<string, string> }
 async function mountPermissionChat(page: Page, checkSave: (route: Route) => PermissionSaveError | void) {
   await mountChat(page)

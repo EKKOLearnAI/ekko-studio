@@ -1,3 +1,4 @@
+import { isSessionReasoningEffort } from '../contracts/agents/reasoning-effort'
 import { personDisplayMessages, personDisplayPage, personDisplayMetadata, PERSON_DISPLAY_PROJECTION } from '../services/chat-run/person-display'
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
 import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../contracts/person-session'
@@ -1771,7 +1772,6 @@ export async function setCategory(ctx: any) {
 }
 
 type SessionProviderApiMode = 'chat_completions' | 'codex_responses' | 'anthropic_messages'
-const SESSION_REASONING_EFFORTS = new Set(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 
 function normalizeSessionApiMode(value: unknown): SessionProviderApiMode | undefined {
   const mode = typeof value === 'string' ? value.trim() : ''
@@ -1818,7 +1818,7 @@ export async function setModel(ctx: any) {
   }
   const rawEffort = reasoningEffort ?? reasoning_effort
   if (rawEffort !== undefined) {
-    if (typeof rawEffort !== 'string' || !SESSION_REASONING_EFFORTS.has(rawEffort.trim())) {
+    if (typeof rawEffort !== 'string' || !isSessionReasoningEffort(rawEffort.trim(), existing?.agent, isGlobalCodingAgent)) {
       ctx.status = 400
       ctx.body = { error: 'Invalid reasoningEffort' }
       return
@@ -1895,7 +1895,7 @@ export async function setReasoningEffort(ctx: any) {
     return
   }
   const reasoningEffort = rawEffort.trim()
-  if (!SESSION_REASONING_EFFORTS.has(reasoningEffort)) {
+  if (!isSessionReasoningEffort(reasoningEffort, existing.agent, isGlobalCodingAgentSession(existing))) {
     ctx.status = 400
     ctx.body = { error: 'Invalid reasoningEffort' }
     return

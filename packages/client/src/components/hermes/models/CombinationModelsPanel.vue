@@ -87,7 +87,7 @@ function clonePreset(preset: MoaPreset): MoaPreset {
 
 function reasoningEffortOptions(slot: MoaModelSlot) {
   return modelReasoningEfforts(modelsStore.providers, slot.provider, slot.model, [...DEFAULT_REASONING_EFFORTS, 'ultra'])
-    .map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value }))
+    .map(value => ({ label: value, value }))
 }
 watch(() => [formPreset.value, modelsStore.providers], () => {
   for (const slot of [...formPreset.value.reference_models, formPreset.value.aggregator]) {

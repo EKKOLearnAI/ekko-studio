@@ -79,7 +79,7 @@ const delegationModelOptions = computed(() => {
 })
 
 const reasoningEffortOptions = computed(() => modelReasoningEfforts(modelsStore.providers, delegationForm.value.provider, delegationForm.value.model, [...DEFAULT_REASONING_EFFORTS, 'ultra'])
-  .map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value })))
+  .map(value => ({ label: value, value })))
 watch([reasoningEffortOptions, () => delegationForm.value.reasoning_effort], ([options, effort]) => {
   if (effort && !options.some(option => option.value === effort)) delegationForm.value.reasoning_effort = null
 })
@@ -90,11 +90,7 @@ const delegationModelLabel = computed(() => {
     : delegation.value.model
 })
 
-const delegationReasoningLabel = computed(() => {
-  if (!delegation.value.reasoning_effort) return t('models.delegationInheritReasoning')
-  const option = reasoningEffortOptions.value.find(item => item.value === delegation.value.reasoning_effort)
-  return option?.label || delegation.value.reasoning_effort
-})
+const delegationReasoningLabel = computed(() => delegation.value.reasoning_effort || t('models.delegationInheritReasoning'))
 
 const hasDelegationOverride = computed(() => !!(
   delegation.value.provider || delegation.value.model || delegation.value.reasoning_effort

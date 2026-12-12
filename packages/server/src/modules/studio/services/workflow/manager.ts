@@ -1,3 +1,4 @@
+import { isAgentReasoningEffort } from '../../contracts/agents/reasoning-effort'
 import { isPluginAgentId, agentDescriptor } from '../agents/registry'
 import { isNativeCodingAgent, isGlobalOnlyCodingAgent } from '../../contracts/agents/native-coding-agents'
 import { bindRunPushTarget, pushRunTransaction, type PushActor } from '../../repositories/run-push-store'
@@ -314,7 +315,6 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : []
 }
 
-const WORKFLOW_REASONING_EFFORTS = new Set(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'disabled', 'enabled', 'off', 'on'])
 const WORKFLOW_API_MODES = new Set(['chat_completions', 'codex_responses', 'anthropic_messages'])
 export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null {
   const record = raw && typeof raw === 'object' ? raw as Record<string, any> : {}
@@ -366,7 +366,7 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
   const reasoningEffort = hasLegacyGlobalSelection ? 'default' : typeof data.reasoningEffort === 'string' && data.reasoningEffort.trim()
     ? data.reasoningEffort.trim()
     : 'default'
-  if (!WORKFLOW_REASONING_EFFORTS.has(reasoningEffort)) {
+  if (reasoningEffort !== 'default' && !isAgentReasoningEffort(reasoningEffort, agent, agentMode)) {
     throw new Error(`workflow node ${id} has invalid reasoningEffort`)
   }
   const rawPosition = record.position && typeof record.position === 'object' && !Array.isArray(record.position)

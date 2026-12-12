@@ -1,3 +1,4 @@
+import { isAgentReasoningEffort } from '../../contracts/agents/reasoning-effort'
 import { isPluginAgentId, pluginAgentMode, pluginAgentIsGlobalOnly } from '../agents/registry'
 import { isGlobalOnlyCodingAgent } from '../../contracts/agents/native-coding-agents'
 import type {
@@ -28,7 +29,6 @@ const ALLOWED_FIELDS = new Set([
 ])
 const AGENTS = new Set<GroupAgentPresetAgent>(['hermes', 'ekko', 'codex', 'claude', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'])
 const API_MODES = new Set(['chat_completions', 'codex_responses', 'anthropic_messages'])
-const REASONING_EFFORTS = new Set(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'disabled', 'enabled', 'off', 'on'])
 const AVATAR_MAX_LENGTH = 1_500_000
 const GLOBAL_MODE_AGENTS = new Set<GroupAgentPresetAgent>(['codex', 'claude', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'])
 
@@ -90,7 +90,7 @@ export function normalizeGroupAgentPresetInput(input: unknown): Omit<GroupAgentP
   const apiMode = agent === 'hermes' || agentMode === 'global' ? '' : requiredText(record.apiMode, 'apiMode', 40)
   if (apiMode && !API_MODES.has(apiMode)) throw Object.assign(new Error('Invalid apiMode'), { status: 400 })
   const reasoningEffort = globalOnlyAgent(agent) && record.agentMode !== 'global' ? '' : optionalText(record.reasoningEffort, 'reasoningEffort', 20)
-  if (!REASONING_EFFORTS.has(reasoningEffort)) throw Object.assign(new Error('Invalid reasoningEffort'), { status: 400 })
+  if (!isAgentReasoningEffort(reasoningEffort, agent, agentMode)) throw Object.assign(new Error('Invalid reasoningEffort'), { status: 400 })
   return {
     agent,
     agentMode,
