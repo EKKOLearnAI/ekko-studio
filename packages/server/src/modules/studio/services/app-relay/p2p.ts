@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { isIPv4 } from 'node:net'
 import { io, type Socket } from 'socket.io-client'
 import type { RTCPeerConnection, RTCDataChannel } from 'werift'
 import { inspectAppUserToken } from '../../middleware/auth'
@@ -18,17 +19,20 @@ export const P2P_STUN_URLS = [
 // the answer reaches the App over signaling, and each check times out after
 // ~1.55s (50+100+200+400+800ms). Re-trigger failed checks across the punch
 // window so NAT hole punching overlaps with the App's checks.
-const PUNCH_RETRY_DELAYS_MS = [800, 2000, 3800, 6200, 9200]
+const PUNCH_RETRY_DELAYS_MS = [1700, 3500, 5500, 7500, 10000, 13000]
 const NEGOTIATION_CONNECT_TIMEOUT_MS = 18_000
 const DISCONNECT_GRACE_MS = 5_000
 const CANDIDATE_PAIR_FAILED = 4
 
 type Session = {
+  attemptId: string
   pc: RTCPeerConnection
   socket: Socket
   timer: NodeJS.Timeout
   expires: number
   channel?: RTCDataChannel
+  readySent: boolean
+  unreadyLogged?: boolean
   queue: string[]
   queued: number
   serial: number
@@ -38,6 +42,80 @@ type Session = {
   connectTimer?: NodeJS.Timeout
   disconnectTimer?: NodeJS.Timeout
   punchTimers: NodeJS.Timeout[]
+}
+
+function summarizeIce(pc: RTCPeerConnection) {
+  let pairs = 0
+  let requestsSent = 0
+  let responsesReceived = 0
+  let requestsReceived = 0
+  let prflxRemote = 0
+  const states: Record<string, number> = {}
+  const stateNames = ['frozen', 'waiting', 'in_progress', 'succeeded', 'failed']
+  const localSrflxV4 = new Set<string>()
+  const localHostV4Subnets = new Set<string>()
+  const remoteSrflxV4 = new Set<string>()
+  const remoteSrflxEndpointsByOrigin = new Map<string, Set<string>>()
+  let remoteSrflxV4Count = 0
+  let sameLanSubnet = false
+  const validPort = (port: number | undefined) => port !== undefined && Number.isInteger(port) && port > 0 && port <= 65535
+  const subnet24 = (ip: string) => ip.split('.').slice(0, 3).join('.')
+  for (const transport of pc.iceTransports) {
+    const conn = transport.connection
+    if (!conn) continue
+    if (Array.isArray(conn.localCandidates)) {
+      for (const c of conn.localCandidates) {
+        if (!isIPv4(c?.host)) continue
+        if (c.type === 'srflx') localSrflxV4.add(c.host)
+        if (c.type === 'host') localHostV4Subnets.add(subnet24(c.host))
+      }
+    }
+    if (Array.isArray(conn.remoteCandidates)) {
+      for (const c of conn.remoteCandidates) {
+        if (c?.type === 'prflx') prflxRemote++
+        if (!isIPv4(c?.host)) continue
+        if (c.type === 'host' && localHostV4Subnets.has(subnet24(c.host))) sameLanSubnet = true
+        if (c.type === 'srflx') {
+          remoteSrflxV4Count++
+          remoteSrflxV4.add(c.host)
+          // RFC 8839 §9.1 allows unrelated sockets to share the redacted origin 0.0.0.0:9.
+          if (!c.relatedAddress || !isIPv4(c.relatedAddress) || c.relatedAddress === '0.0.0.0'
+            || !validPort(c.relatedPort) || !validPort(c.port)) continue
+          const originKey = `${c.relatedAddress}:${c.relatedPort}`
+          const endpoints = remoteSrflxEndpointsByOrigin.get(originKey) || new Set<string>()
+          endpoints.add(`${c.host}:${c.port}`)
+          remoteSrflxEndpointsByOrigin.set(originKey, endpoints)
+        }
+      }
+    }
+    if (Array.isArray(conn.checkList)) {
+      for (const pair of conn.checkList) {
+        pairs++
+        requestsSent += Number(pair?.requestsSent || 0)
+        responsesReceived += Number(pair?.responsesReceived || 0)
+        requestsReceived += Number(pair?.requestsReceived || 0)
+        const key = stateNames[Number(pair?.state)] || String(pair?.state)
+        states[key] = (states[key] || 0) + 1
+      }
+    }
+  }
+  const samePublicV4 = [...localSrflxV4].some(ip => remoteSrflxV4.has(ip))
+  const remoteSymmetricV4 = [...remoteSrflxEndpointsByOrigin.values()].some(endpoints => endpoints.size > 1)
+  return {
+    connState: pc.connectionState,
+    iceState: pc.iceConnectionState,
+    pairs,
+    requestsSent,
+    responsesReceived,
+    requestsReceived,
+    prflxRemote,
+    remoteSrflxV4Count,
+    remoteSrflxV4Ips: remoteSrflxV4.size,
+    remoteSymmetricV4,
+    samePublicV4,
+    sameLanSubnet,
+    states,
+  }
 }
 
 function candidateCounts(sdp: string) {
@@ -107,9 +185,10 @@ export class P2PRelaySessions {
     const pc = new PeerConnection({ iceServers: endpoints.urls.map(url => ({ urls: url })), ...network.peer })
     const socket = io(`${this.localBaseUrl}/app-relay`, { auth: localAuth, transports: ['websocket'], forceNew: true, autoConnect: false, reconnection: false, timeout: 8000 })
     const session: Session = {
+      attemptId,
       pc, socket,
       timer: setInterval(() => { if (this.sessions.get(owner) === session && Date.now() > session.expires) this.close(owner) }, 5000),
-      expires: Date.now() + 45_000, queue: [], queued: 0, serial: 0, assembler: new P2PAssembler(), inflight: 0, punchTimers: [],
+      expires: Date.now() + 45_000, readySent: false, queue: [], queued: 0, serial: 0, assembler: new P2PAssembler(), inflight: 0, punchTimers: [],
     }
     session.timer.unref()
     this.sessions.set(owner, session)
@@ -165,6 +244,7 @@ export class P2PRelaySessions {
               protocol: /^\S+ \d+ (\S+)/.exec(selected.local.candidate)?.[1]?.toLowerCase(),
             } : undefined,
           }, '[app-p2p] negotiation')
+          session.readySent = true
           this.send(owner, { kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false })
         }
         if (state === 'closed') close()
@@ -182,6 +262,11 @@ export class P2PRelaySessions {
       // Hold remoteCandidatesEnd open during the punch window so werift does
       // not fail ICE after its initial 1.55s check before the App receives the answer.
       await pc.setRemoteDescription({ type: 'offer', sdp: stripEndOfCandidates(input.sdp) })
+      // werift creates transports from the offer and defaults to Google STUN even
+      // with iceServers: []. Honor an explicitly empty STUN list before gathering.
+      if (!stun.length) {
+        for (const transport of pc.iceTransports) transport.connection.stunServer = undefined
+      }
       await pc.setLocalDescription(await pc.createAnswer())
       if (this.sessions.get(owner) !== session) throw new Error('p2p_cancelled')
       const sdp = addP2PAdvertiseCandidates(pc.localDescription!.sdp, network.advertiseAddresses)
@@ -202,9 +287,20 @@ export class P2PRelaySessions {
       let triggered = 0
       for (const transport of session.pc.iceTransports) {
         const conn = (transport as unknown as { connection?: any }).connection
-        if (!conn || conn.nominated || conn.state === 'connected' || conn.state === 'completed' || conn.state === 'closed') continue
+        // Note: werift's internal conn.state becomes 'completed' as soon as local
+        // candidate gathering finishes, before ICE connects. Check transport.state
+        // and conn.nominated instead so retries actually fire while checking.
+        if (
+          !conn
+          || conn.nominated
+          || conn.state === 'connected'
+          || conn.state === 'closed'
+          || transport.state === 'connected'
+          || transport.state === 'completed'
+          || transport.state === 'closed'
+        ) continue
         const failedPairs = Array.isArray(conn.checkList)
-          ? conn.checkList.filter((pair: any) => pair?.state === CANDIDATE_PAIR_FAILED)
+          ? conn.checkList.filter((pair: any) => pair?.state === CANDIDATE_PAIR_FAILED && pair?.localCandidate?.transport?.toLowerCase() !== 'tcp')
           : []
         failedPairs.forEach((pair: any, index: number) => {
           const paceTimer = setTimeout(() => {
@@ -228,7 +324,8 @@ export class P2PRelaySessions {
     session.connectTimer = setTimeout(() => {
       session.connectTimer = undefined
       if (current() && session.channel?.readyState !== 'open') {
-        logger.info({ attemptId, stage: 'connect_timeout' }, '[app-p2p] negotiation')
+        session.unreadyLogged = true
+        logger.info({ attemptId, stage: 'connect_timeout', ice: summarizeIce(session.pc) }, '[app-p2p] negotiation')
         this.close(owner)
       }
     }, NEGOTIATION_CONNECT_TIMEOUT_MS)
@@ -244,6 +341,10 @@ export class P2PRelaySessions {
     this.offers.delete(owner)
     const session = this.sessions.get(owner)
     if (session) {
+      if (!session.readySent && !session.unreadyLogged) {
+        session.unreadyLogged = true
+        logger.info({ attemptId: session.attemptId, stage: 'closed_unready', ice: summarizeIce(session.pc) }, '[app-p2p] negotiation')
+      }
       this.sessions.delete(owner)
       clearInterval(session.timer)
       clearTimeout(session.drain)
