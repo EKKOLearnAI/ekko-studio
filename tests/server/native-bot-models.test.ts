@@ -6,6 +6,12 @@ import { createCodingAgentModelDiscovery } from '../../packages/server/src/modul
 import { ModelDiscoveryError, type DiscoveredModels } from '../../packages/server/src/modules/coding-agents/services/models/types'
 import { CODEX_DEFINITION } from '../../packages/server/src/modules/coding-agents/services/codex/definition'
 import { codexModels } from '../../packages/server/src/modules/coding-agents/services/codex/models'
+import { CLAUDE_CODE_DEFINITION } from '../../packages/server/src/modules/coding-agents/services/claude-code/definition'
+import { claudeCodeModels } from '../../packages/server/src/modules/coding-agents/services/claude-code/models'
+import { QWEN_DEFINITION } from '../../packages/server/src/modules/coding-agents/services/qwen/definition'
+import { qwenModels } from '../../packages/server/src/modules/coding-agents/services/qwen/models'
+import { COPILOT_DEFINITION } from '../../packages/server/src/modules/coding-agents/services/copilot/definition'
+import { copilotModels } from '../../packages/server/src/modules/coding-agents/services/copilot/models'
 import { PI_DEFINITION } from '../../packages/server/src/modules/coding-agents/services/pi/definition'
 import { piModels } from '../../packages/server/src/modules/coding-agents/services/pi/models'
 
@@ -23,7 +29,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'codex-bot-models-'))
   env = { CODEX_HOME: root }
   discover = createCodingAgentModelDiscovery({
-    definitions: [CODEX_DEFINITION, PI_DEFINITION], home: () => root, dataHome: () => root,
+    definitions: [CODEX_DEFINITION, PI_DEFINITION, CLAUDE_CODE_DEFINITION, QWEN_DEFINITION, COPILOT_DEFINITION], home: () => root, dataHome: () => root,
     commandEnv: async () => env, resolveCommand: async () => ({ command: 'fixture' }),
     commandExecution: (command, args) => ({ command, args }),
   })
@@ -98,11 +104,48 @@ it.each(['logout', 'expiry'])('rechecks a Codex snapshot on %s during a pending 
   expect((await discover(validate)).agents[0].status).toBe('timeout')
 })
 
-it('preserves cold timeouts and never applies Codex recovery to another runtime', async () => {
-  vi.mocked(codexModels.discover).mockRejectedValueOnce(timeout)
-  expect((await discover(validate)).agents[0].status).toBe('timeout')
-  vi.spyOn(piModels, 'discover').mockResolvedValueOnce(ready).mockRejectedValueOnce(timeout)
-  expect((await discover({ agent: 'pi', selection })).agents[0].status).toBe('ready')
+it('does not validate a cold selection using a different CLI, and permits immediate retry after timeout', async () => {
+  await discover(validate)
+  const probe = vi.spyOn(piModels, 'discover').mockRejectedValueOnce(timeout).mockResolvedValueOnce(ready)
+  const pi = { agent: 'pi', selection }
+  expect((await discover(pi)).agents[0].status).toBe('timeout')
+  expect((await discover({ agent: 'pi' })).agents[0].status).toBe('timeout')
+  expect((await discover(pi)).agents[0].status).toBe('ready')
+  expect(probe).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['pi', piModels], ['claude-code', claudeCodeModels], ['qwen', qwenModels], ['copilot', copilotModels],
+] as const)('recovers a confirmed %s choice without covering up manual refresh or execution timeouts', async (agent, adapter) => {
+  const probe = vi.spyOn(adapter, 'discover').mockResolvedValueOnce(ready).mockRejectedValue(timeout)
+  const first = (await discover({ agent })).agents[0]
   vi.setSystemTime(Date.now() + 61_000)
+  expect((await discover({ agent, selection })).agents[0]).toEqual({ ...first, cached: true })
+  expect((await discover({ agent })).agents[0].status).toBe('timeout')
+  expect((await discover({ agent, selection, refresh: true })).agents[0].status).toBe('timeout')
+  expect((await discover({ agent, selection: { ...selection, reasoningEffort: 'bad' } })).agents[0].status).toBe('timeout')
+  probe.mockRejectedValueOnce(new ModelDiscoveryError('auth_required'))
+  expect((await discover({ agent, refresh: true })).agents[0].status).toBe('auth_required')
+  vi.setSystemTime(Date.now() + 10_000)
+  expect((await discover({ agent, selection })).agents[0].status).toBe('timeout')
+})
+
+it('confirms a default with a fixed effort only when that exact effort is supported', async () => {
+  vi.spyOn(claudeCodeModels, 'discover').mockResolvedValueOnce({ models: [
+    { id: 'alias', name: 'Default', isDefault: true, reasoningEffort: 'high', reasoningEfforts: ['low'] },
+  ] }).mockRejectedValue(timeout)
+  const agent = 'claude-code'
+  await discover({ agent })
+  vi.setSystemTime(Date.now() + 61_000)
+  const byEffort = (effort: string) => discover({ agent, selection: { model: '', reasoningEffort: effort } })
+  expect((await byEffort('high')).agents[0].status).toBe('ready')
+  expect((await byEffort('low')).agents[0].status).toBe('timeout')
+})
+
+it.each(['auth.json', 'models.json'])('isolates Pi catalogs after %s changes under a custom agent directory', async file => {
+  env.PI_CODING_AGENT_DIR = root
+  vi.spyOn(piModels, 'discover').mockResolvedValueOnce(ready).mockRejectedValue(timeout)
+  await discover({ agent: 'pi' })
+  await writeFile(join(root, file), '{}')
   expect((await discover({ agent: 'pi', selection })).agents[0].status).toBe('timeout')
 })

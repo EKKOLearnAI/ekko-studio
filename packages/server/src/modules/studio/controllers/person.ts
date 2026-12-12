@@ -30,7 +30,7 @@ async function handle(ctx: Context, work: (id: number, body: Record<string, unkn
   } catch (error) {
     const status = Number((error as { status?: number }).status) || 500
     ctx.status = status; ctx.body = { error: status < 500 && error instanceof Error ? error.message : 'Person operation failed',
-      ...(['PERSON_BOT_NAME_EXISTS', 'PERSON_PROJECT_NAME_EXISTS', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
+      ...(['PERSON_BOT_NAME_EXISTS', 'PERSON_PROJECT_NAME_EXISTS', 'PERSON_NATIVE_MODEL_TIMEOUT', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
   }
 }
 export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => movePersonConversation(id, ctx.params.id, body))

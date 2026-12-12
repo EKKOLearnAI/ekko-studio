@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.doMock('../../packages/server/src/modules/studio/public/chat-run', () => ({ getChatRunServer: () => ({ isSessionRunning: () => false, disposeSession: vi.fn(async () => {}), clearSessionHistory: vi.fn() }) }))
   vi.doMock('../../packages/server/src/modules/studio/repositories/users-store', () => ({ findUserById: (id: number) => ({ id, status: 'active', role: 'super_admin', username: `user-${id}` }), listUserProfiles: () => [{ profile_name: 'default' }], userCanAccessProfile: () => true }))
   vi.doMock('../../packages/server/src/modules/studio/public/profile-config', () => ({ listProfileNamesFromDisk: () => ['default'], getActiveProfileName: () => 'default', readConfigYamlForProfile: async () => ({}) }))
-  vi.doMock('../../packages/server/src/modules/studio/public/agent-status-registry', () => ({ getAgentAvailabilitySnapshot: () => ({ agents: [{ id: 'ekko-agent', installed: true }, { id: 'codex', installed: true }] }) }))
+  vi.doMock('../../packages/server/src/modules/studio/public/agent-status-registry', () => ({ getAgentAvailabilitySnapshot: () => ({ agents: [{ id: 'ekko-agent', installed: true }, { id: 'codex', installed: true }, { id: 'pi', installed: true }] }) }))
   vi.doMock('../../packages/server/src/modules/studio/public/session-agent-runtime', () => ({ getSessionAvailableModelGroups: async () => [{ provider: 'fixture', models: ['test-model'], api_mode: 'chat_completions' }], validateCodingAgentModelEffort: vi.fn(async () => {}) }))
   vi.doMock('../../packages/server/src/modules/studio/services/usage/usage-recorder', () => ({ recordSessionUsage: vi.fn() }))
   const schema = await import('../../packages/server/src/modules/studio/infrastructure/database/schemas')
@@ -86,9 +86,19 @@ it('passes the exact global Codex choice for validation and saves it alongside s
   const { selectPersonExecutionAgent } = await import('../../packages/server/src/modules/studio/services/person/agents')
   await expect(selectPersonExecutionAgent(1, AGENT_DOCS.id)).rejects.toMatchObject({ status: 409 })
   expect(runtime.nativeModels).toHaveBeenLastCalledWith('codex', identity)
-  await expect(service.configurePerson(1, { agents, expected_revision: saved.revision })).rejects.toMatchObject({ status: 409 })
-  expect(store.personSettings(1).revision).toBe(saved.revision)
-  expect(store.personSettings(1).settings.agents).toEqual(agents)
+  vi.mocked(runtime.nativeModels).mockClear()
+  const renamed = [{ ...AGENT_DOCS, name: 'Renamed', selection }, AGENT_CODE, { ...AGENT_CODE, id: 'new' }]
+  const updated = await service.configurePerson(1, { agents: renamed, expected_revision: saved.revision })
+  expect(runtime.nativeModels).not.toHaveBeenCalled()
+  expect(store.personSettings(1).settings.agents).toEqual(renamed)
+  await expect(service.configurePerson(1, { agents: renamed, expected_revision: saved.revision })).rejects.toMatchObject({ status: 409 })
+  for (const change of [{ id: 'copy', selection }, ...[{ model: 'unknown' }, { runtime: 'pi' }, { reasoningEffort: 'high' }, { provider: 'changed' }]
+    .map(patch => ({ selection: { ...selection, ...patch } }))]) {
+    const changed = [{ ...renamed[0], ...change }]
+    await expect(service.configurePerson(1, { agents: changed, expected_revision: updated.revision })).rejects.toThrow('timeout')
+  }
+  expect(store.personSettings(1).revision).toBe(updated.revision)
+  expect(store.personSettings(1).settings.agents).toEqual(renamed)
 })
 
 it('persists default_agent_id per BOT conversation, validates input, and resets when switched back or deleted', async () => {
@@ -169,4 +179,21 @@ it('routes tasks directly to the bound execution Agent without smart matching an
   await expect(tasks.applyPersonTask(1, {
     action: 'create', session_id: smartBot.id, title: '未指定', goal: '需要智能匹配', start: false, idempotency_key: 'k-smart-omit',
   })).rejects.toMatchObject({ status: 400 })
+})
+
+it('retries one transient Pi timeout, checks fixed efforts and keeps mixed saves atomic', async () => {
+  const selection = { runtime: 'pi', mode: 'global' as const, profile: 'default', provider: '', model: 'fixture/pi', reasoningEffort: 'high' }
+  const native = { ...AGENT_DOCS, selection }
+  const models = vi.mocked(runtime.nativeModels).mockResolvedValueOnce({ status: 'timeout', models: [] })
+    .mockResolvedValue({ status: 'ready', models: [{ id: selection.model, name: 'Pi', reasoningEffort: 'high' }] })
+  const saved = await service.configurePerson(1, { agents: [native], expected_revision: store.personSettings(1).revision })
+  expect(models).toHaveBeenCalledTimes(2)
+  expect(models).toHaveBeenCalledWith('pi', { userId: 1, profile: 'default' }, { model: 'fixture/pi', reasoningEffort: 'high' })
+  const bad = { ...native, id: 'other', selection: { ...selection, reasoningEffort: 'low' } }
+  await expect(service.configurePerson(1, { agents: [native, AGENT_CODE, bad], expected_revision: saved.revision })).rejects.toMatchObject({ status: 400 })
+  expect(store.personSettings(1).settings.agents).toEqual([native])
+  const defaults = { ...bad, selection: { ...selection, model: '', reasoningEffort: '' } }
+  models.mockClear()
+  await service.configurePerson(1, { agents: [native, defaults], expected_revision: saved.revision })
+  expect(models).not.toHaveBeenCalled()
 })

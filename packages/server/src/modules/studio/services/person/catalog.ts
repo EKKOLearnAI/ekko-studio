@@ -5,6 +5,7 @@ import { findUserById, listUserProfiles, userCanAccessProfile, getDefaultProfile
 import { getActiveProfileName, listProfileNamesFromDisk } from '../../public/profile-config'
 import { getAgentAvailabilitySnapshot } from '../../public/agent-status-registry'
 import { getSessionAvailableModelGroups } from '../../public/session-agent-runtime'
+import { nativeModel, supportsNativeEffort, waitForCatalog } from '../../public/native-preset-models'
 import { personRuntime } from '../../public/person-runtime'
 import { resolveProviderCatalogApiMode } from '../../contracts/providers'
 import { isAgentRuntime } from '../../contracts/agents/runtime'
@@ -26,14 +27,14 @@ export function personProfiles(userId: number) {
   const user = personUser(userId)
   return listProfileNamesFromDisk().filter(p => user.role === 'super_admin' || user.profiles.includes(p)).sort()
 }
-async function personCapabilitiesImpl(userId: number, profile = getDefaultProfileForUser(userId) || 'default') {
+async function personCapabilitiesImpl(userId: number, profile = getDefaultProfileForUser(userId) || 'default', onlyRuntime?: string) {
   personUser(userId)
   const builtins = getAgentAvailabilitySnapshot().agents.map(a => ({
     runtime: a.id === 'ekko-agent' ? 'ekko' : a.id,
     installed: a.installed, status: a.installed ? 'requires_model_selection' : 'not_installed',
     controls: ['start', 'cancel', 'checkpoint_resume'], interaction: 'person',
   }))
-  const plugins = await Promise.all(agentDescriptors().filter(a => a.origin === 'plugin' && a.surfaces.includes('chat')).map(async descriptor => {
+  const plugins = await Promise.all(agentDescriptors().filter(a => a.origin === 'plugin' && a.surfaces.includes('chat') && (!onlyRuntime || a.id === onlyRuntime)).map(async descriptor => {
     let installed = false
     try { installed = (await agentStatus(descriptor.id, { userId, profile, surface: 'ui' })).installed } catch { /* Unavailable plugins cannot receive tasks. */ }
     return { runtime: descriptor.id, installed, status: installed ? 'requires_model_selection' : 'not_installed',
@@ -122,26 +123,47 @@ async function personModelSelectionImpl(userId: number, input: Record<string, un
   if (!group || !personModelAllowed(group, model)) throw personError('Model unavailable or changed', 409)
   return { runtime: 'ekko', mode: 'scoped', profile, provider, model, apiMode: personSelectionApiMode(group, model, input.apiMode) }
 }
-async function validatePersonSelectionImpl(userId: number, selection: PersonSelection, options: { savingPreset?: boolean } = {}) {
+
+const PRESET_DISCOVERY_BUDGET_MS = 5000
+
+async function presetCatalog(userId: number, selection: PersonSelection) {
+  const { runtime, profile, model, reasoningEffort } = selection
+  const port = personRuntime()
+  const read = () => port.nativeModels(runtime, { userId, profile }, { model, reasoningEffort })
+  // One budget even for cold discovery. Retry a fast transient timeout once. A slow probe
+  // keeps running for the picker and the next save, without persisting an unverified choice.
+  const deadline = Date.now() + PRESET_DISCOVERY_BUDGET_MS
+  let result = await waitForCatalog(read(), PRESET_DISCOVERY_BUDGET_MS)
+  if (result?.status === 'timeout' && Date.now() < deadline) result = await waitForCatalog(read(), deadline - Date.now())
+  if (!result || result.status === 'timeout') {
+    throw Object.assign(personError(`Native model unavailable: timeout (${runtime}). Refresh models and retry.`, 409), { code: 'PERSON_NATIVE_MODEL_TIMEOUT' })
+  }
+  return result
+}
+
+async function validatePersonSelectionImpl(userId: number, selection: PersonSelection, options: { savingPreset?: boolean; previous?: PersonSelection } = {}) {
   const user = personUser(userId)
   if (!isAgentRuntime(selection.runtime) || !['global', 'scoped'].includes(selection.mode)) throw personError('Invalid runtime')
   if (!personProfiles(userId).includes(selection.profile) || (user.role !== 'super_admin' && !userCanAccessProfile(userId, selection.profile))) throw personError('Execution resource is unavailable', 403)
-  const available = (await personCapabilities(userId, selection.profile)).find(a => a.runtime === selection.runtime)
+  const available = (await personCapabilitiesImpl(userId, selection.profile, selection.runtime)).find(a => a.runtime === selection.runtime)
   if (!available?.installed) throw personError('Agent is not installed', 409)
   const plugin = isPluginAgentId(selection.runtime) ? agentDescriptor(selection.runtime) : undefined
   if (plugin && !plugin.modes.includes(selection.mode)) throw personError('Agent does not support this mode', 409)
   if (selection.mode === 'global') {
     if ((!plugin && user.role !== 'super_admin') || ['ekko', 'hermes'].includes(selection.runtime)) throw personError('Native machine credentials are not assigned to this account', 403)
     if (!selection.model && !selection.reasoningEffort) return // Delegate native defaults to the installed runtime.
-    const identity = { userId, profile: selection.profile }
-    const port = personRuntime()
-    const result = options.savingPreset && selection.runtime === 'codex' && selection.model
-      ? await port.nativeModels(selection.runtime, identity, { model: selection.model, reasoningEffort: selection.reasoningEffort })
-      : await port.nativeModels(selection.runtime, identity)
-    const model = result.models.find(m => selection.model ? m.id === selection.model : m.isDefault)
+    // Only an identical selection from this user's stored preset may skip rediscovery.
+    // Permissions, installation and mode above still apply. Execution always verifies live.
+    const previous = options.previous
+    if (options.savingPreset && previous?.mode === 'global' && previous.runtime === selection.runtime
+      && previous.profile === selection.profile && previous.provider === selection.provider && previous.model === selection.model
+      && (previous.reasoningEffort || '') === selection.reasoningEffort) return
+    const result = options.savingPreset
+      ? await presetCatalog(userId, selection)
+      : await personRuntime().nativeModels(selection.runtime, { userId, profile: selection.profile })
+    const model = nativeModel(result, selection)
     if (result.status !== 'ready' || !model) throw personError(`Native model unavailable: ${result.status}`, 409)
-    if (selection.reasoningEffort && (model.reasoningEffort ? model.reasoningEffort !== selection.reasoningEffort
-      : !model.reasoningEfforts?.includes(selection.reasoningEffort))) throw personError('Native model does not support this reasoning effort')
+    if (!supportsNativeEffort(model, selection.reasoningEffort)) throw personError('Native model does not support this reasoning effort')
     return
   }
   const groups = await getSessionAvailableModelGroups(selection.profile)

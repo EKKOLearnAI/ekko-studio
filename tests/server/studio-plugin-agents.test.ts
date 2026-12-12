@@ -6,7 +6,7 @@ import { PluginRuntime, type PluginPorts } from '../../packages/server/src/modul
 import { PluginStore } from '../../packages/server/src/modules/studio/services/plugins/store'
 import { PluginManager } from '../../packages/server/src/modules/studio/services/plugins/manager'
 import { isPluginAgentId } from '../../packages/server/src/modules/studio/services/plugins/agent-runtime'
-import type { AgentDefinition, AgentRunContext, AgentRunInput, PluginContext } from '../../packages/plugin-sdk/src'
+import type { AgentDefinition, AgentModelCatalog, AgentRunContext, AgentRunInput, PluginContext } from '../../packages/plugin-sdk/src'
 
 const directories: string[] = [], runtimes: PluginRuntime[] = []
 afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(runtimes.splice(0).map(runtime => runtime.close())); await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true }))) })
@@ -155,4 +155,77 @@ it('installs the shipped Agent example and sends scoped multimodal requests to t
     expect(body.messages.at(-1).content.map((part: any) => part.type)).toEqual(['text', 'image_url', 'file'])
     expect(args.attachments.read).toHaveBeenCalledTimes(2)
   } finally { await manager.close() }
+})
+
+const ui = { userId: 2, profile: 'work', surface: 'ui' }
+const choice = { model: 'local', reasoningEffort: 'high' }
+const ready: AgentModelCatalog = { status: 'ready', source: 'fixture', scope: 'available',
+  models: [{ id: 'local', name: 'Local', reasoningEfforts: ['high'] }, { id: 'secret', name: 'Secret', hidden: true }] }
+const timeout: AgentModelCatalog = { ...ready, status: 'timeout', models: [] }
+
+async function catalogFixture() {
+  const listModels = vi.fn(async () => timeout).mockResolvedValueOnce(ready)
+  const { agent } = await owner(ctx => ctx.extensions.agents.register(definition({ modes: { global: { listModels } } })))
+  const save = (identity = ui, selection = choice) => agent.models(identity, false, undefined, selection)
+  await agent.models(ui)
+  return { agent, listModels, save }
+}
+
+it('scopes plugin save recovery to one identity and confirmed choices, never execution or manual refresh', async () => {
+  const { save, agent, listModels } = await catalogFixture()
+  expect(await save()).toMatchObject(ready)
+  expect(await save({ ...ui, userId: 3 })).toMatchObject(timeout)
+  expect(await save({ ...ui, profile: 'other' })).toMatchObject(timeout)
+  expect(await save(ui, { ...choice, reasoningEffort: 'low' })).toMatchObject(timeout)
+  expect(await save(ui, { model: 'secret', reasoningEffort: '' })).toMatchObject(timeout)
+  expect(await agent.models(ui, true)).toMatchObject(timeout)
+  expect(await agent.models({ userId: 2, profile: 'work' })).toMatchObject(timeout)
+  listModels.mockRejectedValueOnce(Object.assign(new Error('transport'), { code: 'ETIMEDOUT' }))
+  expect(await save()).toMatchObject(ready)
+  listModels.mockResolvedValueOnce({ ...timeout, status: 'auth_required' })
+  expect((await save()).status).toBe('auth_required')
+  expect(await save()).toMatchObject(timeout)
+})
+
+it('joins a slow plugin picker, then respects its removal and does not renew a snapshot on timeout', async () => {
+  const { save, agent, listModels } = await catalogFixture()
+  const pending = Promise.withResolvers<AgentModelCatalog>()
+  listModels.mockReturnValueOnce(pending.promise)
+  const picker = agent.models(ui, true)
+  expect(await save()).toMatchObject(ready)
+  expect(listModels).toHaveBeenCalledTimes(2)
+  pending.resolve({ ...timeout, status: 'empty' })
+  expect((await picker).status).toBe('empty')
+  expect(await save()).toMatchObject(timeout)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    listModels.mockResolvedValueOnce(ready)
+    await agent.models(ui)
+    vi.setSystemTime(Date.now() + 14 * 60_000)
+    expect(await save()).toMatchObject(ready)
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(await save()).toMatchObject(timeout)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not mask plugin permission failures or carry a directory through login', async () => {
+  const { agent, save, listModels } = await catalogFixture()
+  await agent.telemetry(ui, 'after-login')
+  expect(await save()).toMatchObject(timeout)
+  listModels.mockResolvedValueOnce(ready)
+  await agent.models(ui)
+  listModels.mockRejectedValueOnce(Object.assign(new Error('timeout'), { status: 403 }))
+  await expect(save()).rejects.toMatchObject({ status: 403 })
+  expect(await save()).toMatchObject(timeout)
+})
+
+it('honors a known plugin logout during execution without clearing another profile', async () => {
+  const { agent, save, listModels } = await catalogFixture()
+  const other = { ...ui, profile: 'other' }
+  listModels.mockResolvedValueOnce(ready)
+  await agent.models(other)
+  listModels.mockResolvedValueOnce({ ...timeout, status: 'auth_required' })
+  await agent.models({ userId: ui.userId, profile: ui.profile })
+  expect(await save()).toMatchObject(timeout)
+  expect(await save(other)).toMatchObject(ready)
 })

@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import type { CodingAgentDefinition } from '../../contracts/definition'
 import type { CodingAgentModelCatalog, CodingAgentModelsResponse } from '../../contracts/models'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
-import { codexCatalogIdentity, codexCatalogForValidation, codexModels, recentCodexCatalog, type NativeModelSelection } from '../codex/models'
+import { catalogForPreset, confirmsPreset, type NativeModelSelection } from '../../../studio/public/native-preset-models'
+import { catalogIdentity } from './identity'
+import { codexModels } from '../codex/models'
 import { claudeCodeModels } from '../claude-code/models'
 import { piModels } from '../pi/models'
 import { grokModels } from '../grok/models'
@@ -85,21 +87,24 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
   async function catalog(definition: CodingAgentDefinition, env: NodeJS.ProcessEnv, refresh: boolean, selection?: NativeModelSelection) {
     // Environment identities include native home overrides and credential changes;
     // only a digest is retained in memory, never a plaintext credential cache key.
-    const codex = definition.id === 'codex'
-    const files = codex ? await codexCatalogIdentity(env.CODEX_HOME!) : undefined
+    const files = await catalogIdentity(definition.id, env)
     const identity = createHash('sha256').update(JSON.stringify([host.home(), host.dataHome(), Object.entries(env).sort(), files])).digest('hex')
     const key = `${definition.id}:${identity}`
     const cached = cache.get(key)
-    const fallback = !refresh && files ? recentCodexCatalog(cached?.recent, selection) : undefined
+    const recent = cached?.recent
+    const confirmed = () => !!(files && recent && selection && confirmsPreset(recent, Date.parse(recent.checkedAt), selection))
+    const fallback = !refresh && confirmed() ? recent : undefined
     let request = pending.get(key)
     if (!request && !refresh && cached && cached.expires > Date.now()) {
-      const result = cached.result.status === 'timeout' && fallback ? fallback : cached.result
-      return { ...structuredClone(result), cached: true }
+      // A retry after a cold timeout must be able to start discovery immediately.
+      if (cached.result.status !== 'timeout' || !selection || fallback) {
+        return { ...structuredClone(fallback && cached.result.status === 'timeout' ? fallback : cached.result), cached: true }
+      }
     }
     if (!request) {
       const work = slot(() => inspect(definition, env)).then(result => {
-        // Only a timeout can retain the previous Codex snapshot. Never renew its age.
-        const recent = codex && result.status === 'ready' ? result : result.status === 'timeout' ? cached?.recent : undefined
+        // Only a timeout can retain the previous snapshot. Never renew its age.
+        const recent = files && result.status === 'ready' ? result : result.status === 'timeout' ? cached?.recent : undefined
         if (cache.size >= 64 && !cache.has(key)) cache.delete(cache.keys().next().value!)
         cache.set(key, { result, recent, expires: Date.now() + (result.status === 'ready' || result.status === 'empty' ? 60_000 : 5000) })
         return result
@@ -107,9 +112,10 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
       request = { work, startedAt: Date.now() }
       pending.set(key, request)
     }
-    return structuredClone(await (fallback && files
-      ? codexCatalogForValidation(request.work, request.startedAt, fallback, env.CODEX_HOME!, files)
-      : request.work))
+    if (!fallback) return structuredClone(await request.work)
+    const result = await catalogForPreset(request, fallback, async () =>
+      await catalogIdentity(definition.id, env) === files && cache.get(key)?.recent === fallback && confirmed())
+    return { ...structuredClone(result), cached: result === fallback }
   }
 
   return async function getModels(options: { agent?: string; refresh?: boolean; selection?: NativeModelSelection } = {}): Promise<CodingAgentModelsResponse> {

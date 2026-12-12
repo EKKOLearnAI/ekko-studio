@@ -58,3 +58,46 @@ it('advertises gateway auth for Bot model choices without changing logical ident
     expect(group).not.toHaveProperty('api_key')
   }
 })
+
+it('checks current permissions, chat installation and mode even for an unchanged stored choice', async () => {
+  const agents = [{ id: 'saved', name: 'Saved', description: 'Existing', selection: selection() }]
+  const saved = { ...agents[0], name: 'Renamed' }
+  await validatePersonAgents(2, [saved], agents)
+  expect(state.models).not.toHaveBeenCalled()
+  state.modes = ['scoped']
+  await expect(validatePersonAgents(2, [saved], agents)).rejects.toThrow('does not support')
+  state.modes = ['global']
+  state.status.mockResolvedValue({ installed: false })
+  await expect(validatePersonAgents(2, [saved], agents)).rejects.toThrow('not installed')
+  const codex = [{ ...saved, selection: { ...selection(), runtime: 'codex' } }]
+  state.status.mockClear()
+  await expect(validatePersonAgents(2, codex, codex)).rejects.toMatchObject({ status: 403 })
+  expect(state.status).not.toHaveBeenCalled()
+  expect(state.models).not.toHaveBeenCalled()
+})
+
+it('checks a changed Profile, hidden models and the effort on an implicit native default', async () => {
+  const agents = [{ id: 'saved', name: 'Saved', description: 'Existing', selection: selection() }]
+  state.status.mockResolvedValue({ installed: true })
+  state.models.mockResolvedValue({ status: 'ready', models: [{ id: 'custom/fixture', name: 'Secret', hidden: true }] })
+  const changed = [{ ...agents[0], selection: { ...selection(), profile: 'other' } }]
+  await expect(validatePersonAgents(2, changed, agents)).rejects.toMatchObject({ status: 409 })
+  expect(state.models).toHaveBeenCalledWith(state.id, { userId: 2, profile: 'other' }, { model: 'custom/fixture', reasoningEffort: '' })
+  const implicit = [{ ...agents[0], selection: { ...selection(), model: '', reasoningEffort: 'high' } }]
+  state.models.mockResolvedValue({ status: 'ready', models: [{ id: 'a', name: 'A', isDefault: true, reasoningEfforts: ['low'] }] })
+  await expect(validatePersonAgents(2, implicit, agents)).rejects.toMatchObject({ status: 400 })
+})
+
+it('bounds a cold hung probe, with no retry storm or acceptance of an unconfirmed choice', async () => {
+  vi.useFakeTimers()
+  try {
+    const probe = Promise.withResolvers<unknown>()
+    state.models.mockReturnValue(probe.promise)
+    const agents = [{ id: 'new', name: 'New', description: 'New', selection: selection() }]
+    const checked = expect(validatePersonAgents(2, agents)).rejects.toThrow('timeout (plugin:omp/omp)')
+    await vi.advanceTimersByTimeAsync(5000)
+    await checked
+    expect(state.models).toHaveBeenCalledTimes(1)
+    probe.reject(new Error('late failure'))
+  } finally { vi.useRealTimers() }
+})
