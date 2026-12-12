@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
 import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import SidebarAccountControls from './SidebarAccountControls.vue'
+import WebsiteAccountRow from './WebsiteAccountRow.vue'
 import { useNavigationStore } from '@/stores/navigation'
 import { useMobileNavigation } from '@/composables/usePageSidebar'
 import { useNavigationRail } from '@/composables/useNavigationRail'
@@ -116,11 +117,14 @@ async function focusMenu() {
         @keydown.esc.stop.prevent="handleEscape"
       >
         <div class="account-menu-heading">
-          <ProfileAvatar :name="accountStore.username || 'default'" :avatar="accountStore.profileAvatar" :size="34" />
-          <div class="account-menu-identity">
-            <span class="account-name" :title="displayName">{{ displayName }}</span>
-            <span class="account-label">{{ t('settings.tabs.account') }}</span>
+          <div class="local-account-row">
+            <ProfileAvatar :name="accountStore.username || 'default'" :avatar="accountStore.profileAvatar" :size="34" />
+            <div class="account-menu-identity">
+              <span class="account-name" :title="displayName">{{ displayName }}</span>
+              <span class="account-label">{{ t('settings.tabs.account') }}</span>
+            </div>
           </div>
+          <WebsiteAccountRow v-if="showMenu" />
         </div>
         <SidebarAccountControls @open-modal="closeMenu" @open-navigation-settings="openNavigationSettings" />
       </section>
@@ -197,12 +201,18 @@ async function focusMenu() {
 }
 
 .account-menu-heading {
+  display: grid;
+  gap: calc(6px * var(--spacing-scale, 1));
+  padding-block: calc(8px * var(--spacing-scale, 1));
+  margin-bottom: 12px;
+  border-bottom: var(--border-width, 1px) solid $border-color;
+}
+
+.local-account-row {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--spacing-scale, 1));
-  padding: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1)) calc(14px * var(--spacing-scale, 1));
-  margin-bottom: 12px;
-  border-bottom: var(--border-width, 1px) solid $border-color;
+  min-width: 0;
 }
 
 .account-menu-identity { display: flex; flex-direction: column; min-width: 0; gap: calc(2px * var(--spacing-scale, 1)); }

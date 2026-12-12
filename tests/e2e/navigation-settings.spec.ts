@@ -1,8 +1,10 @@
+import { createPublicKey, randomBytes, verify } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { defaultNavigationSettings } from '../../packages/shared/navigation-settings'
 
 async function setup(page: Page) {
+  await page.addInitScript(() => { (window as any).__APP_VERSION__ = 'fixture' })
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   const selections = new Map<number, string[]>()
@@ -14,7 +16,7 @@ async function setup(page: Page) {
     wrap('settings-only', { views: [{ id: 'settings', title: '仅设置入口', slot: 'settings' }], navigation: { settings: [{ viewId: 'settings', icon: 'settings' }] } }),
     { ...wrap('disabled', { views: [{ id: 'home', title: '已停用入口', slot: 'page' }], navigation: { main: [{ viewId: 'home', icon: 'grid' }] } }), status: 'disabled' },
   ]
-  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+  await page.route(url => url.hostname === '127.0.0.1' && url.pathname.startsWith('/api/'), async route => {
     const path = new URL(route.request().url()).pathname
     const authorization = route.request().headers().authorization || ''
     const payload = authorization.split('.')[1]
@@ -46,6 +48,148 @@ async function openSettings(page: Page) {
   await expect(page.locator('.navigation-settings-modal')).toBeVisible()
   await expect(page.locator('.navigation-settings-footer')).toContainText('所有更改已保存')
 }
+
+test('shows the website account below the independent Studio account and supports disconnecting it', async ({ page, context }) => {
+  const approval = 'd'.repeat(64), viewer = 'a'.repeat(64)
+  let approved = false
+  const calls: string[] = []
+  await context.route('https://ekkostudio.xyz/**', route => route.fulfill({ contentType: 'text/html', body: 'Sign in' }))
+  await context.route('https://api.ekkostudio.xyz/api/studio/website-account/*', route => {
+    const action = new URL(route.request().url()).pathname.split('/').pop()!
+    calls.push(action)
+    const body = action === 'start' ? { viewer, approval, expiresAt: Date.now() + 300000 }
+      : approved ? { status: 'active', label: 'Ada' } : { status: 'pending' }
+    return route.fulfill({ json: { ok: true, ...body } })
+  })
+  const fixture = await setup(page)
+  const local = page.locator('.local-account-row')
+  await page.locator('.page-sidebar-account-btn').click()
+  await expect(local).toContainText('Ekko')
+  await expect(page.locator('.website-icon')).toBeVisible()
+  const localToken = await page.evaluate(() => localStorage.getItem('hermes_api_key'))
+  const popup = context.waitForEvent('page')
+  await page.getByRole('button', { name: '登录EkkoCloud', exact: true }).click()
+  const website = await popup
+  await expect(website).toHaveURL('https://ekkostudio.xyz/#studio-login=' + approval)
+  await expect(page.locator('.website-code')).toHaveText('DDDDDDDD')
+  approved = true
+  await website.close()
+  await page.bringToFront()
+  await expect(page.locator('.website-name')).toHaveText('Ada')
+  await expect(page.locator('.website-label')).toHaveText('EkkoCloud 账号')
+  await expect(page.locator('.website-entitlements')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '远程控制' })).toHaveCount(0)
+  expect(calls).not.toContain('entitlements')
+  await expect(local).toContainText('Ekko')
+  // The fixture signs back in locally on reload. Verify the website display survives
+  // a local sign-out while unrelated local account state is actually cleared.
+  await page.evaluate(() => localStorage.setItem('plugin_fixture_account', JSON.stringify({ sub: '1', role: 'super_admin' })))
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('button', { name: '退出登录', exact: true }).click(),
+  ])
+  expect(await page.evaluate(() => localStorage.getItem('plugin_fixture_account'))).toBeNull()
+  await page.locator('.page-sidebar-account-btn').click()
+  await expect(page.locator('.website-name')).toHaveText('Ada')
+  await page.getByRole('button', { name: '在此设备隐藏 EkkoCloud 账号' }).click()
+  await expect(page.getByRole('button', { name: '登录EkkoCloud', exact: true })).toBeVisible()
+  await expect.poll(() => calls).toContain('remove')
+  expect(await page.evaluate(() => localStorage.getItem('hermes_api_key'))).toBe(localToken)
+  expect(fixture.errors).toEqual([])
+})
+
+test('shows refreshed EkkoCloud entitlements without a remote control entry and clears them on sign-out', async ({ page, context }) => {
+  const viewer = 'a'.repeat(64), approval = 'c'.repeat(64), accessToken = 'e'.repeat(64)
+  const expiresAt = Date.UTC(2031, 3, 15, 10)
+  let publicKey = '', nonce = '', approved = false, loggedOut = false
+  let state: 'active' | 'offline' | 'inactive' = 'active'
+  let signIns = 0, signatures = 0
+  await context.route('https://ekkostudio.xyz/**', route => route.fulfill({ contentType: 'text/html', body: 'Approve' }))
+  await context.route('https://api.ekkostudio.xyz/api/studio/website-account/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON()
+    expect(route.request().headers().authorization).toBeUndefined()
+    const reply = (payload: object) => route.fulfill({ json: { ok: true, ...payload } })
+    if (path.endsWith('/start')) {
+      signIns++
+      publicKey = body.publicKey
+      return reply({ cloud: true, viewer, approval, expiresAt: Date.now() + 300000 })
+    }
+    if (path.endsWith('/status')) {
+      expect(body.viewer).toBe(viewer)
+      if (!approved) return reply({ status: 'pending' })
+      if (body.challenge) nonce = randomBytes(32).toString('hex')
+      return reply({ status: 'active', label: 'Cloud', cloud: true, nonce: body.challenge ? nonce : undefined })
+    }
+    if (path.endsWith('/token')) {
+      const key = createPublicKey({ key: Buffer.from(publicKey, 'base64url'), format: 'der', type: 'spki' })
+      expect(body.nonce).toBe(nonce)
+      expect(verify('sha256', Buffer.from('studio-cloud-v1.' + viewer + '.' + nonce),
+        { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(body.signature, 'base64url'))).toBe(true)
+      signatures++
+      return reply({ accessToken, expiresAt: Date.now() + 3600000 })
+    }
+    if (path.endsWith('/entitlements')) {
+      expect(body).toEqual({ accessToken })
+      if (state === 'offline') return route.fulfill({ status: 503, json: { ok: false } })
+      const active = state === 'active'
+      return reply({ access: {
+        mode: 'paid',
+        hstudio: { active, permanent: active, expiresAt: null },
+        cloud: { active, expiresAt: active ? expiresAt : null, kind: active ? 'subscription' : null },
+      } })
+    }
+    expect(path).not.toContain('/remote/')
+    loggedOut = path.endsWith('/remove') && body.viewer === viewer
+    return reply({})
+  })
+  const fixture = await setup(page)
+  const open = page.locator('.page-sidebar-account-btn')
+  await open.click()
+  const popup = context.waitForEvent('page')
+  await page.getByRole('button', { name: '登录EkkoCloud', exact: true }).click()
+  const website = await popup
+  await expect(website).toHaveURL('https://ekkostudio.xyz/#studio-login=cloud.' + approval)
+  approved = true
+  await website.close()
+  await page.bringToFront()
+  await expect.poll(() => signatures, { timeout: 9000 }).toBe(1)
+  const rights = page.locator('.website-entitlements')
+  const remote = page.getByRole('button', { name: '远程控制', exact: true })
+  await expect(rights).toContainText('永久有效')
+  await expect(rights.locator('time')).toHaveAttribute('datetime', new Date(expiresAt).toISOString())
+  await expect(rights.locator('time')).toContainText('有效至 2031/')
+  await expect(remote).toHaveCount(0)
+  await expect(page.locator('.studio-remote-modal')).toHaveCount(0)
+  expect(await rights.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const edges = await page.locator('.sidebar-account-menu').evaluate(menu => {
+    const bounds = (selector: string) => menu.querySelector(selector)!.getBoundingClientRect()
+    const controls = bounds('.language-row')
+    const benefits = bounds('.website-entitlements')
+    return [bounds('.local-account-row > :first-child').left - controls.left,
+      benefits.left - controls.left, benefits.right - controls.right]
+  })
+  expect(edges).toEqual([0, 0, 0])
+  state = 'offline'
+  await page.reload()
+  await open.click()
+  const retry = page.getByRole('button', { name: /权益暂不可用/ })
+  await expect(retry).toBeVisible()
+  await expect(page.locator('.website-name')).toHaveText('Cloud')
+  await expect(rights).toHaveCount(0)
+  state = 'inactive'
+  await retry.click()
+  await expect(rights.locator('dd')).toHaveText(['未开通', '未开通'])
+  await expect(remote).toHaveCount(0)
+  expect(signIns).toBe(1)
+  expect(signatures).toBe(2)
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(accessToken)
+  await page.getByRole('button', { name: '在此设备退出 EkkoCloud' }).click()
+  await expect.poll(() => loggedOut).toBe(true)
+  await expect(rights).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '登录EkkoCloud', exact: true })).toBeVisible()
+  expect(fixture.errors).toEqual([])
+})
 
 const selectedRows = (page: Page) => page.locator('.navigation-settings-added > li[data-navigation-id]')
 const displayedOrder = (page: Page) => selectedRows(page).evaluateAll(rows => rows.map(row => row.getAttribute('data-navigation-id')))
