@@ -784,6 +784,12 @@ async function resolveStoredProviderLaunchInput(
   }
 }
 
+function missingLaunchCredentialsError(): Error {
+  const err = new Error('Coding agent provider credentials are missing. Re-select the provider/model or update the provider API key before continuing this session.')
+  ;(err as any).status = 400
+  return err
+}
+
 function normalizeStoredLaunchApiMode(value: unknown): ApiMode | undefined {
   if (!value) return undefined
   try {
@@ -3421,7 +3427,6 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
   const scope = normalizeConfigScope({ profile: input.profile, provider })
   const model = String(input.model || '').trim()
   assertProviderAvailable(provider)
-  const apiKey = String(input.apiKey || '').trim()
   assertScopedCodingAgentProviderAllowed(mode, provider, true)
   if (!model) {
     const err = new Error('Model is required')
@@ -3429,7 +3434,19 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
     throw err
   }
 
-  const baseUrl = String(input.baseUrl || '').trim()
+  let baseUrl = String(input.baseUrl || '').trim()
+  let apiKey = String(input.apiKey || '').trim()
+  // launch/prepare and launch/native reach this function directly, so resolve
+  // the stored provider here instead of only in startCodingAgentRunInternal.
+  if (tool.id !== 'cursor' && (!baseUrl || !apiKey)) {
+    // The resolver keeps an explicit request value and drops one that belongs
+    // to a different provider, so adopt its pair as a whole.
+    const resolved = await resolveStoredProviderLaunchInput({ ...input, provider, model, sessionId: String(input.sessionId || '') }, null)
+    baseUrl = String(resolved.baseUrl || '').trim()
+    apiKey = String(resolved.apiKey || '').trim()
+    if (!baseUrl || !apiKey) throw missingLaunchCredentialsError()
+  }
+
   const preset = PROVIDER_PRESETS.find(item => item.value === provider)
   const apiMode = normalizeLaunchApiMode(input.apiMode, preset?.api_mode || 'chat_completions')
   const reasoningEffort = studioModelReasoningEffort({ provider, model, baseUrl, reasoningEffort: input.reasoningEffort }) || ''
@@ -3978,9 +3995,7 @@ async function startCodingAgentRunInternal(
   const requestedProvider = String(resolvedInput.provider || '').trim().toLowerCase()
   assertScopedCodingAgentProviderAllowed(requestedMode, requestedProvider, true)
   if (id !== 'cursor' && requestedMode !== 'global' && (!String(resolvedInput.baseUrl || '').trim() || !String(resolvedInput.apiKey || '').trim())) {
-    const err = new Error('Coding agent provider credentials are missing. Re-select the provider/model or update the provider API key before continuing this session.')
-    ;(err as any).status = 400
-    throw err
+    throw missingLaunchCredentialsError()
   }
   const agentSessionId = resolvedInput.agentSessionId || existingAgentSessionId || makeAgentSessionId()
   const canResumeNativeSession = existingSession
