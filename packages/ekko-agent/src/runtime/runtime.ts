@@ -20,7 +20,7 @@ import type { AgentSkill } from '../skills/types'
 import { RunTaskPlan } from '../tools/plan'
 import { AgentToolRegistry, createDefaultToolRegistry } from '../tools/registry'
 import { sanitizeAgentToolResult } from '../tools/tool-result-sanitizer'
-import type { AgentTaskRequest, AgentToolContext, AgentToolResult } from '../tools/types'
+import { AgentToolError, type AgentTaskRequest, type AgentToolContext, type AgentToolResult } from '../tools/types'
 import {
   inspectLocalSkillValidationIssues,
   resolveSkillRouting,
@@ -159,6 +159,15 @@ function foregroundOnlyDelegateTaskDefinition(definition: AgentToolDefinition): 
 
 function cloneAgentMessages(messages: AgentMessage[]): AgentMessage[] {
   return structuredClone(messages)
+}
+
+const MCP_SCOPE_ENDED = 'MCP_SCOPE_ENDED'
+
+function isMcpScopeEndedResult(result: AgentToolResult): boolean {
+  if (result.ok) return false
+  const data = result.data
+  return !!data && typeof data === 'object' && !Array.isArray(data)
+    && (data as { code?: unknown }).code === MCP_SCOPE_ENDED
 }
 
 export class AgentRuntime {
@@ -1308,6 +1317,18 @@ export class AgentRuntime {
       } finally {
         skillDirectoryChanged = await skillChangeProbe?.stop() ?? false
       }
+      if (isMcpScopeEndedResult(rawResult)) {
+        emit({
+          type: 'tool.failed',
+          runId,
+          step,
+          toolCallId: toolCall.id,
+          toolName: toolCall.name,
+          result: rawResult,
+          durationMs: Date.now() - startedAt,
+        })
+        throw new AgentToolError(rawResult.error || 'The MCP connection scope for this turn has ended.', MCP_SCOPE_ENDED)
+      }
       const shouldInspectSkills = toolCall.name === 'skill_manage'
         || skillDirectoryChanged
         || (toolCall.name === 'terminal_exec'
@@ -1333,6 +1354,7 @@ export class AgentRuntime {
       })
       return result
     } catch (error) {
+      if (error instanceof AgentToolError && error.code === MCP_SCOPE_ENDED) throw error
       const message = error instanceof Error ? error.message : String(error)
       const result: AgentToolResult = {
         ok: false,
