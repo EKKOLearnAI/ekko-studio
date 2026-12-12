@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { isIPv4 } from 'node:net'
 import { io, type Socket } from 'socket.io-client'
 import type { RTCPeerConnection, RTCDataChannel } from 'werift'
 import { inspectAppUserToken } from '../../middleware/auth'
@@ -57,14 +58,14 @@ function summarizeIce(pc: RTCPeerConnection) {
   const remoteSrflxEndpointsByOrigin = new Map<string, Set<string>>()
   let remoteSrflxV4Count = 0
   let sameLanSubnet = false
-  const isV4 = (ip: unknown): ip is string => typeof ip === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(ip)
+  const validPort = (port: number | undefined) => port !== undefined && Number.isInteger(port) && port > 0 && port <= 65535
   const subnet24 = (ip: string) => ip.split('.').slice(0, 3).join('.')
   for (const transport of pc.iceTransports) {
-    const conn = (transport as unknown as { connection?: any }).connection
+    const conn = transport.connection
     if (!conn) continue
     if (Array.isArray(conn.localCandidates)) {
       for (const c of conn.localCandidates) {
-        if (!isV4(c?.host)) continue
+        if (!isIPv4(c?.host)) continue
         if (c.type === 'srflx') localSrflxV4.add(c.host)
         if (c.type === 'host') localHostV4Subnets.add(subnet24(c.host))
       }
@@ -72,14 +73,17 @@ function summarizeIce(pc: RTCPeerConnection) {
     if (Array.isArray(conn.remoteCandidates)) {
       for (const c of conn.remoteCandidates) {
         if (c?.type === 'prflx') prflxRemote++
-        if (!isV4(c?.host)) continue
+        if (!isIPv4(c?.host)) continue
         if (c.type === 'host' && localHostV4Subnets.has(subnet24(c.host))) sameLanSubnet = true
         if (c.type === 'srflx') {
           remoteSrflxV4Count++
           remoteSrflxV4.add(c.host)
-          const originKey = `${c.relatedAddress || ''}:${c.relatedPort || ''}`
+          // RFC 8839 §9.1 allows unrelated sockets to share the redacted origin 0.0.0.0:9.
+          if (!c.relatedAddress || !isIPv4(c.relatedAddress) || c.relatedAddress === '0.0.0.0'
+            || !validPort(c.relatedPort) || !validPort(c.port)) continue
+          const originKey = `${c.relatedAddress}:${c.relatedPort}`
           const endpoints = remoteSrflxEndpointsByOrigin.get(originKey) || new Set<string>()
-          if (typeof c.port === 'number') endpoints.add(`${c.host}:${c.port}`)
+          endpoints.add(`${c.host}:${c.port}`)
           remoteSrflxEndpointsByOrigin.set(originKey, endpoints)
         }
       }
@@ -258,6 +262,11 @@ export class P2PRelaySessions {
       // Hold remoteCandidatesEnd open during the punch window so werift does
       // not fail ICE after its initial 1.55s check before the App receives the answer.
       await pc.setRemoteDescription({ type: 'offer', sdp: stripEndOfCandidates(input.sdp) })
+      // werift creates transports from the offer and defaults to Google STUN even
+      // with iceServers: []. Honor an explicitly empty STUN list before gathering.
+      if (!stun.length) {
+        for (const transport of pc.iceTransports) transport.connection.stunServer = undefined
+      }
       await pc.setLocalDescription(await pc.createAnswer())
       if (this.sessions.get(owner) !== session) throw new Error('p2p_cancelled')
       const sdp = addP2PAdvertiseCandidates(pc.localDescription!.sdp, network.advertiseAddresses)
