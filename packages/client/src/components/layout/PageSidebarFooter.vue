@@ -202,9 +202,9 @@ async function focusMenu() {
 
 .account-menu-heading {
   display: grid;
-  gap: calc(6px * var(--spacing-scale, 1));
-  padding-block: calc(8px * var(--spacing-scale, 1));
-  margin-bottom: 12px;
+  gap: calc(10px * var(--spacing-scale, 1));
+  padding-block: calc(6px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
+  margin-bottom: 10px;
   border-bottom: var(--border-width, 1px) solid $border-color;
 }
 

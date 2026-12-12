@@ -165,11 +165,16 @@ test('shows refreshed EkkoCloud entitlements without a remote control entry and 
   const edges = await page.locator('.sidebar-account-menu').evaluate(menu => {
     const bounds = (selector: string) => menu.querySelector(selector)!.getBoundingClientRect()
     const controls = bounds('.language-row')
+    const card = bounds('.website-row')
     const benefits = bounds('.website-entitlements')
-    return [bounds('.local-account-row > :first-child').left - controls.left,
-      benefits.left - controls.left, benefits.right - controls.right]
+    return {
+      aligned: [bounds('.local-account-row > :first-child').left - controls.left,
+        card.left - controls.left, card.right - controls.right],
+      contained: benefits.left >= card.left && benefits.right <= card.right,
+    }
   })
-  expect(edges).toEqual([0, 0, 0])
+  expect(edges.aligned).toEqual([0, 0, 0])
+  expect(edges.contained).toBe(true)
   state = 'offline'
   await page.reload()
   await open.click()
