@@ -32,6 +32,7 @@ export interface CodingAgentRunSocketData {
   studio_mcp_capabilities?: StudioMcpCapabilities
   interaction_context_id?: string
   task_plan_context_id?: string
+  onEvent?: (event: string, payload: Record<string, unknown>) => void
   input: string | ContentBlock[]
   display_input?: string | ContentBlock[] | null
   storage_message?: string
