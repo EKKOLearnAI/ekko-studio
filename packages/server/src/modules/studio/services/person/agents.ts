@@ -28,7 +28,7 @@ export async function validatePersonAgents(userId: number, value: unknown): Prom
       const efforts: readonly string[] = meta?.reasoning === false ? [] : meta?.reasoning_efforts || PERSON_REASONING_EFFORTS
       if (selection.reasoningEffort && !efforts.includes(selection.reasoningEffort)) throw personError('Model does not support this reasoning effort')
     }
-    await validatePersonSelection(userId, selection)
+    await validatePersonSelection(userId, selection, { savingPreset: true })
     result.push({ id, name: personText(raw.name, 'agent name', 100), description: personText(raw.description, 'agent purpose', 1000), selection })
   }
   return result

@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.doMock('../../packages/server/src/modules/studio/public/chat-run', () => ({ getChatRunServer: () => ({ isSessionRunning: () => false, disposeSession: vi.fn(async () => {}), clearSessionHistory: vi.fn() }) }))
   vi.doMock('../../packages/server/src/modules/studio/repositories/users-store', () => ({ findUserById: (id: number) => ({ id, status: 'active', role: 'super_admin', username: `user-${id}` }), listUserProfiles: () => [{ profile_name: 'default' }], userCanAccessProfile: () => true }))
   vi.doMock('../../packages/server/src/modules/studio/public/profile-config', () => ({ listProfileNamesFromDisk: () => ['default'], getActiveProfileName: () => 'default', readConfigYamlForProfile: async () => ({}) }))
-  vi.doMock('../../packages/server/src/modules/studio/public/agent-status-registry', () => ({ getAgentAvailabilitySnapshot: () => ({ agents: [{ id: 'ekko-agent', installed: true }] }) }))
+  vi.doMock('../../packages/server/src/modules/studio/public/agent-status-registry', () => ({ getAgentAvailabilitySnapshot: () => ({ agents: [{ id: 'ekko-agent', installed: true }, { id: 'codex', installed: true }] }) }))
   vi.doMock('../../packages/server/src/modules/studio/public/session-agent-runtime', () => ({ getSessionAvailableModelGroups: async () => [{ provider: 'fixture', models: ['test-model'], api_mode: 'chat_completions' }], validateCodingAgentModelEffort: vi.fn(async () => {}) }))
   vi.doMock('../../packages/server/src/modules/studio/services/usage/usage-recorder', () => ({ recordSessionUsage: vi.fn() }))
   const schema = await import('../../packages/server/src/modules/studio/infrastructure/database/schemas')
@@ -68,6 +68,27 @@ afterEach(async () => {
   db.close()
   rmSync(root, { recursive: true, force: true })
   vi.restoreAllMocks()
+})
+
+it('passes the exact global Codex choice for validation and saves it alongside scoped presets', async () => {
+  const selection = { runtime: 'codex', mode: 'global' as const, profile: 'default', provider: '', model: 'gpt-6.1-sol', reasoningEffort: 'ultra' }
+  const agents = [AGENT_CODE, { ...AGENT_DOCS, selection }]
+  vi.mocked(runtime.nativeModels).mockResolvedValue({ status: 'ready', models: [
+    { id: selection.model, name: 'GPT-6.1-Sol', reasoningEfforts: ['high', 'ultra'] },
+  ] })
+  const saved = await service.configurePerson(1, { agents, expected_revision: store.personSettings(1).revision })
+  const identity = { userId: 1, profile: 'default' }
+  expect(runtime.nativeModels).toHaveBeenCalledWith('codex', identity, { model: selection.model, reasoningEffort: 'ultra' })
+  expect(store.personSettings(1).settings.agents).toEqual(agents)
+  const invalid = [{ ...AGENT_DOCS, selection: { ...selection, reasoningEffort: 'invented' } }]
+  await expect(service.configurePerson(1, { agents: invalid, expected_revision: saved.revision })).rejects.toMatchObject({ status: 400 })
+  vi.mocked(runtime.nativeModels).mockResolvedValue({ status: 'timeout', models: [] })
+  const { selectPersonExecutionAgent } = await import('../../packages/server/src/modules/studio/services/person/agents')
+  await expect(selectPersonExecutionAgent(1, AGENT_DOCS.id)).rejects.toMatchObject({ status: 409 })
+  expect(runtime.nativeModels).toHaveBeenLastCalledWith('codex', identity)
+  await expect(service.configurePerson(1, { agents, expected_revision: saved.revision })).rejects.toMatchObject({ status: 409 })
+  expect(store.personSettings(1).revision).toBe(saved.revision)
+  expect(store.personSettings(1).settings.agents).toEqual(agents)
 })
 
 it('persists default_agent_id per BOT conversation, validates input, and resets when switched back or deleted', async () => {

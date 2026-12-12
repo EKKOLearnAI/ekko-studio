@@ -122,7 +122,7 @@ async function personModelSelectionImpl(userId: number, input: Record<string, un
   if (!group || !personModelAllowed(group, model)) throw personError('Model unavailable or changed', 409)
   return { runtime: 'ekko', mode: 'scoped', profile, provider, model, apiMode: personSelectionApiMode(group, model, input.apiMode) }
 }
-async function validatePersonSelectionImpl(userId: number, selection: PersonSelection) {
+async function validatePersonSelectionImpl(userId: number, selection: PersonSelection, options: { savingPreset?: boolean } = {}) {
   const user = personUser(userId)
   if (!isAgentRuntime(selection.runtime) || !['global', 'scoped'].includes(selection.mode)) throw personError('Invalid runtime')
   if (!personProfiles(userId).includes(selection.profile) || (user.role !== 'super_admin' && !userCanAccessProfile(userId, selection.profile))) throw personError('Execution resource is unavailable', 403)
@@ -133,7 +133,11 @@ async function validatePersonSelectionImpl(userId: number, selection: PersonSele
   if (selection.mode === 'global') {
     if ((!plugin && user.role !== 'super_admin') || ['ekko', 'hermes'].includes(selection.runtime)) throw personError('Native machine credentials are not assigned to this account', 403)
     if (!selection.model && !selection.reasoningEffort) return // Delegate native defaults to the installed runtime.
-    const result = await personRuntime().nativeModels(selection.runtime, { userId, profile: selection.profile })
+    const identity = { userId, profile: selection.profile }
+    const port = personRuntime()
+    const result = options.savingPreset && selection.runtime === 'codex' && selection.model
+      ? await port.nativeModels(selection.runtime, identity, { model: selection.model, reasoningEffort: selection.reasoningEffort })
+      : await port.nativeModels(selection.runtime, identity)
     const model = result.models.find(m => selection.model ? m.id === selection.model : m.isDefault)
     if (result.status !== 'ready' || !model) throw personError(`Native model unavailable: ${result.status}`, 409)
     if (selection.reasoningEffort && (model.reasoningEffort ? model.reasoningEffort !== selection.reasoningEffort

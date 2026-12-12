@@ -144,6 +144,15 @@ after editing credentials or model files to bypass the TTL. No credentials,
 account objects, raw native configuration, CLI diagnostics, prompts or upstream
 provider error bodies are returned by the endpoint.
 
+Saving a Bot preset with an explicit global Codex model gives a shared refresh
+one second from its start. If it is still pending or timed out, validation can use
+the last successful server discovery for up to 15 minutes from its original
+check. The same visible model and requested effort must be present. Changes to
+the CLI environment, Codex home, auth file or configuration separate the cache
+entries. Other failures and completed directories replace the previous result.
+The picker and task execution checks still get the actual refresh status.
+A browser cache alone cannot authorize a selection.
+
 The client API helper is `fetchCodingAgentModels({ agent?, refresh? })` in
 `packages/client/src/api/coding-agents.ts`.
 
