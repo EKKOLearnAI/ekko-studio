@@ -3594,6 +3594,13 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_42_1: "In der Person-Seitenleiste lassen sich leere Projekte anlegen sowie Projekte umbenennen oder löschen. Sobald alle Bots ihre Arbeit beendet haben, verschiebt das Löschen sie nach „Nicht zugeordnet“ und entfernt den gemeinsamen Projektspeicher dauerhaft. (#4005)",
+    new_0_8_42_2: "Die Auswahl für den Denkaufwand zeigt jetzt die Stufennamen des Modells. Bestehende globale Codex-Sitzungen können ultra oder persistent speichern, sofern das Modell die Stufe unterstützt, und denselben Chat fortsetzen. (#4016)",
+    new_0_8_42_3: "Workflow-Knoten wählen Skills jetzt anhand ihrer aktuellen Aufgabe aus. Schlüsselwörter in vorgelagerten Ergebnissen oder in Anleitungen bereits ausgewählter Skills lösen keine unpassenden Skills mehr aus. (#4008)",
+    new_0_8_42_4: "Ein Wechsel des Hermes-Profils in den Einstellungen wechselt auch den Chatverlauf. Nach dem Neuladen bleiben die Sitzungen des neuen Profils sichtbar. (#4014)",
+    new_0_8_42_5: "Unter Windows konnte die Versionsangabe einer installierten Hermes CLI leer bleiben. Studio unterscheidet den Python-Interpreter jetzt von gleichnamigen Verzeichnissen. (#4013)",
+    new_0_8_42_6: "Bei einer Direktverbindung der mobilen App zu Studio über das Internet folgen auf einen fehlgeschlagenen ersten UDP-Versuch weitere Versuche. Fehlerprotokolle enthalten Verbindungsstatistiken ohne vollständige IP-Adressen. (#4009)",
+    new_0_8_42_7: "Beim Speichern von Konfigurationen und Zugangsdaten behält Studio die Zugriffsrechte bestehender Dateien bei. Neue Dateien sind standardmäßig nur für den aktuellen Benutzer lesbar und beschreibbar. (#4010)",
     new_0_8_41_1: "Die Person-Seitenleiste gruppiert Bots nach Projekt. Gruppen lassen sich einklappen und Projekte direkt beim Anlegen eines Bots erstellen. Jedes Projekt hat eigene Gespräche, Aufgaben, Zeitpläne und gemeinsame Erinnerungen. (#3998)",
     new_0_8_41_2: "Ein inaktiver Bot lässt sich in ein anderes Projekt oder zurück in die Gruppe ohne Zuordnung verschieben. Aufgaben und Chatverlauf ziehen mit. Gemeinsame Erinnerungen bleiben im ursprünglichen Projekt. (#4002)",
     new_0_8_41_3: "Mobile Apps mit automatischer Verlängerung können sich nach Ablauf der Zugangsdaten über LAN oder die Cloud neu verbinden, ohne den Kopplungscode erneut zu scannen. (#3994)",

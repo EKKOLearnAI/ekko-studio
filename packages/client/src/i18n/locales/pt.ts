@@ -3594,6 +3594,13 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_42_1: "Na barra lateral do Person, você pode criar projetos vazios, renomeá-los ou excluí-los. Quando os Bots terminarem o trabalho, excluir o projeto os moverá para “Sem projeto” e apagará permanentemente a memória compartilhada do projeto. (#4005)",
+    new_0_8_42_2: "As opções de raciocínio mostram os nomes dos níveis fornecidos pelo modelo. Sessões globais existentes do Codex podem salvar ultra ou persistent quando o modelo oferecer suporte e continuar na mesma conversa. (#4016)",
+    new_0_8_42_3: "Cada nó do fluxo de trabalho seleciona habilidades automaticamente com base na tarefa atual. Palavras-chave de resultados anteriores ou das instruções de habilidades já selecionadas deixaram de acionar habilidades sem relação com a tarefa. (#4008)",
+    new_0_8_42_4: "Ao trocar o perfil do Hermes nas configurações, o histórico de conversas também muda. As sessões do novo perfil continuam visíveis depois que a página é recarregada. (#4014)",
+    new_0_8_42_5: "Corrigimos um problema que deixava em branco a versão de algumas instalações do Hermes CLI no Windows. O Studio agora distingue o interpretador Python de uma pasta com o mesmo nome. (#4013)",
+    new_0_8_42_6: "Quando o aplicativo móvel se conecta diretamente ao Studio pela internet, ele tenta de novo se a primeira conexão UDP falhar. Os registros de falha incluem estatísticas de conexão sem os endereços IP completos. (#4009)",
+    new_0_8_42_7: "O Studio mantém as permissões dos arquivos existentes ao salvar configurações e credenciais. Por padrão, apenas o usuário atual pode ler e gravar os arquivos novos. (#4010)",
     new_0_8_41_1: "A barra lateral do Person agrupa Bots por projeto. Você pode recolher os grupos e criar um projeto ao adicionar um Bot. Cada projeto tem suas próprias conversas, tarefas, agendas e memórias compartilhadas. (#3998)",
     new_0_8_41_2: "Você pode mover um Bot ocioso para outro projeto ou devolvê-lo ao grupo sem projeto. As tarefas e o histórico de conversa acompanham o Bot. As memórias compartilhadas ficam no projeto original. (#4002)",
     new_0_8_41_3: "Aplicativos móveis com renovação automática podem se reconectar pela rede local ou pela nuvem após o vencimento das credenciais, sem precisar ler o código de pareamento novamente. (#3994)",

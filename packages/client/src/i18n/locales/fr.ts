@@ -3594,6 +3594,13 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_42_1: "La barre latérale de Person permet de créer un projet vide, de le renommer ou de le supprimer. Une fois le travail de ses Bots terminé, la suppression les déplace vers « Sans projet » et efface définitivement la mémoire partagée du projet. (#4005)",
+    new_0_8_42_2: "Les options de raisonnement affichent les noms des niveaux fournis par le modèle. Dans une session globale Codex existante, vous pouvez enregistrer ultra ou persistent si le modèle le permet et poursuivre la même conversation. (#4016)",
+    new_0_8_42_3: "Les nœuds de workflow choisissent automatiquement les compétences selon leur tâche en cours. Les mots-clés des résultats en amont ou des instructions des compétences déjà sélectionnées ne déclenchent plus de compétences sans rapport. (#4008)",
+    new_0_8_42_4: "Changer de profil Hermes dans les paramètres change aussi l’historique des conversations. Les sessions du nouveau profil restent affichées après le rechargement de la page. (#4014)",
+    new_0_8_42_5: "Correction d’un problème qui laissait vide la version de certaines installations de Hermes CLI sous Windows. Studio distingue désormais l’interpréteur Python d’un dossier du même nom. (#4013)",
+    new_0_8_42_6: "Lorsque l’application mobile se connecte directement à Studio par Internet, elle réessaie après un premier échec en UDP. Le journal des échecs contient des statistiques de connexion sans adresses IP en clair. (#4009)",
+    new_0_8_42_7: "Studio conserve les droits d’accès des fichiers existants lors de l’enregistrement des paramètres et des identifiants. Par défaut, seul l’utilisateur courant peut lire et modifier les nouveaux fichiers. (#4010)",
     new_0_8_41_1: "La barre latérale de Person regroupe les Bots par projet. Vous pouvez replier un groupe ou créer un projet en ajoutant un Bot. Chaque projet dispose de ses propres conversations, tâches, planifications et souvenirs partagés. (#3998)",
     new_0_8_41_2: "Un Bot inactif peut être déplacé vers un autre projet ou replacé dans le groupe sans affectation. Ses tâches et son historique le suivent. Les souvenirs partagés restent dans le projet d’origine. (#4002)",
     new_0_8_41_3: "Les applications mobiles compatibles avec le renouvellement automatique peuvent se reconnecter sur le réseau local ou via le cloud après expiration de leurs identifiants, sans rescanner le code d’association. (#3994)",
