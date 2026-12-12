@@ -173,6 +173,13 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_42_1: "Person kenar çubuğunda boş proje oluşturabilir, projeleri yeniden adlandırabilir veya silebilirsiniz. Botlar işlerini bitirdikten sonra projeyi silerseniz Botlar “Projesiz” grubuna taşınır ve projenin ortak belleği kalıcı olarak silinir. (#4005)",
+    new_0_8_42_2: "Akıl yürütme seçeneklerinde artık modelin kendi seviye adları gösterilir. Mevcut genel Codex oturumlarında, model destekliyorsa ultra veya persistent kaydedilebilir ve aynı konuşmaya devam edilebilir. (#4016)",
+    new_0_8_42_3: "İş akışı düğümleri becerileri kendi güncel görevlerine göre otomatik seçer. Önceki düğümlerin sonuçlarındaki veya seçilmiş becerilerin yönergelerindeki anahtar kelimeler ilgisiz becerileri tetiklemez. (#4008)",
+    new_0_8_42_4: "Ayarlar sayfasında Hermes profili değiştirildiğinde konuşma geçmişi de değişir. Sayfayı yenilediğinizde yeni profilin oturumları görünmeye devam eder. (#4014)",
+    new_0_8_42_5: "Windows’ta bazı Hermes CLI kurulumlarının sürümünün boş görünmesine neden olan sorun düzeltildi. Studio artık Python yorumlayıcısını aynı adlı klasörden ayırt eder. (#4013)",
+    new_0_8_42_6: "Mobil uygulama internet üzerinden doğrudan Studio’ya bağlanırken ilk UDP denemesi başarısız olursa yeniden dener. Hata günlüklerine ham IP adresleri yerine bağlantı istatistikleri yazılır. (#4009)",
+    new_0_8_42_7: "Studio, yapılandırmayı ve kimlik bilgilerini kaydederken mevcut dosyaların erişim izinlerini korur. Yeni dosyaları varsayılan olarak yalnızca geçerli kullanıcı okuyup yazabilir. (#4010)",
     new_0_8_41_1: "Person kenar çubuğu Botları projeye göre gruplar. Grupları daraltabilir ve Bot eklerken proje oluşturabilirsiniz. Her projenin konuşmaları, görevleri, zamanlamaları ve paylaşılan belleği ayrı tutulur. (#3998)",
     new_0_8_41_2: "Boştaki bir Botu başka bir projeye veya atanmamış Botlar grubuna taşıyabilirsiniz. Görevleri ve sohbet geçmişi Botla birlikte taşınır. Paylaşılan bellek ilk projede kalır. (#4002)",
     new_0_8_41_3: "Otomatik yenilemeyi destekleyen mobil uygulamalar, bağlantı kimlik bilgilerinin süresi dolduğunda eşleştirme kodunu yeniden taramadan yerel ağ veya bulut üzerinden tekrar bağlanabilir. (#3994)",

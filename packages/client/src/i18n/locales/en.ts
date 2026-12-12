@@ -4011,6 +4011,13 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_42_1: "Create empty projects, rename them or delete them from the Person sidebar. Once the project’s Bots are idle, deleting it moves them to Unassigned and permanently clears the project’s shared memory. (#4005)",
+    new_0_8_42_2: "Reasoning options now show the model’s own level names. Existing global Codex sessions can save ultra or persistent when the model supports it and continue on the same thread. (#4016)",
+    new_0_8_42_3: "Workflow nodes now choose skills automatically from their current task. Keywords in upstream results or the instructions for selected skills no longer trigger unrelated skills. (#4008)",
+    new_0_8_42_4: "Switching Hermes profiles on the settings page also switches the conversation history. Reloading the page keeps the new profile’s sessions in view. (#4014)",
+    new_0_8_42_5: "Fixed a blank version for some Hermes CLI installations on Windows. Studio now distinguishes the Python interpreter from a directory with the same name. (#4013)",
+    new_0_8_42_6: "When the mobile app connects directly to Studio over the internet, it retries after the first UDP attempt fails. Failure logs include connection statistics without raw IP addresses. (#4009)",
+    new_0_8_42_7: "Studio preserves existing file permissions when saving configuration and credentials. New files are readable and writable only by the current user by default. (#4010)",
     new_0_8_41_1: "The Person sidebar groups Bots by project. You can collapse a group or create a project while adding a Bot. Each project has its own conversations, tasks, schedules and shared memories. (#3998)",
     new_0_8_41_2: "Move an idle Bot to another project or back to Unassigned. Its tasks and chat history move with it. Shared memories stay in the original project. (#4002)",
     new_0_8_41_3: "Mobile apps that support automatic renewal can reconnect over LAN or the cloud after their connection credentials expire, without scanning the pairing code again. (#3994)",

@@ -3594,6 +3594,13 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_42_1: "Desde la barra lateral de Person puedes crear proyectos vacíos, cambiarles el nombre o eliminarlos. Cuando los Bots hayan terminado su trabajo, eliminar el proyecto los moverá a «Sin proyecto» y borrará permanentemente la memoria compartida del proyecto. (#4005)",
+    new_0_8_42_2: "Las opciones de razonamiento muestran los nombres de los niveles que ofrece el modelo. Las sesiones globales de Codex existentes pueden guardar ultra o persistent si el modelo lo admite y continuar en la misma conversación. (#4016)",
+    new_0_8_42_3: "Cada nodo del flujo de trabajo selecciona las habilidades automáticamente según su tarea actual. Las palabras clave de los resultados anteriores o de las instrucciones de habilidades ya seleccionadas ya no activan habilidades ajenas a la tarea. (#4008)",
+    new_0_8_42_4: "Al cambiar de perfil de Hermes en los ajustes, también cambia el historial de conversaciones. Al recargar la página se siguen mostrando las sesiones del nuevo perfil. (#4014)",
+    new_0_8_42_5: "Se corrigió un problema que dejaba en blanco la versión de algunas instalaciones de Hermes CLI en Windows. Studio distingue el intérprete de Python de una carpeta con el mismo nombre. (#4013)",
+    new_0_8_42_6: "Cuando la aplicación móvil se conecta directamente a Studio por internet, vuelve a intentarlo si falla el primer intento por UDP. El registro de fallos incluye estadísticas de conexión sin direcciones IP completas. (#4009)",
+    new_0_8_42_7: "Studio conserva los permisos de los archivos existentes al guardar la configuración y las credenciales. De forma predeterminada, solo el usuario actual puede leer y escribir los archivos nuevos. (#4010)",
     new_0_8_41_1: "La barra lateral de Person agrupa los Bots por proyecto. Puedes contraer los grupos y crear un proyecto al añadir un Bot. Cada proyecto tiene sus propias conversaciones, tareas, programaciones y memorias compartidas. (#3998)",
     new_0_8_41_2: "Puedes mover un Bot inactivo a otro proyecto o devolverlo al grupo sin asignar. Sus tareas y su historial de chat se mueven con él. Las memorias compartidas permanecen en el proyecto original. (#4002)",
     new_0_8_41_3: "Las aplicaciones móviles con renovación automática pueden volver a conectarse por LAN o por la nube cuando caducan sus credenciales, sin volver a escanear el código de vinculación. (#3994)",
