@@ -208,6 +208,7 @@ export async function* openAiChatSseToResponsesEvents(
   let text = ''
   let reasoning = ''
   let usage: Record<string, unknown> | undefined
+  let toolCallsAnnounced = false
   const toolCalls = new Map<number, { id: string; name: string; arguments: string; added: boolean; outputIndex: number }>()
 
   yield {
@@ -245,6 +246,7 @@ export async function* openAiChatSseToResponsesEvents(
         }
         const choice = data?.choices?.[0]
         if (!choice) continue
+        if (choice.finish_reason === 'tool_calls') toolCallsAnnounced = true
 
         const delta = choice.delta || {}
         const reasoningDelta = openAiChatReasoningDelta(delta, reasoning)
@@ -369,6 +371,11 @@ export async function* openAiChatSseToResponsesEvents(
     }
   }
 
+  // Calls can arrive before the finish frame. Without any call, the client
+  // needs an incomplete response to recover instead of accepting the text as final.
+  const missingToolCalls = toolCallsAnnounced && toolCalls.size === 0
+  const status = missingToolCalls ? 'incomplete' : 'completed'
+  const terminalType = `response.${status}`
   const indexedOutput: Array<{ outputIndex: number; item: any }> = []
   if (reasoningStarted) {
     const reasoningItem = {
@@ -391,7 +398,7 @@ export async function* openAiChatSseToResponsesEvents(
     const messageItem = {
       type: 'message',
       id: messageId,
-      status: 'completed',
+      status,
       role: 'assistant',
       content: [{ type: 'output_text', text, annotations: [] }],
     }
@@ -442,13 +449,14 @@ export async function* openAiChatSseToResponsesEvents(
     .sort((left, right) => left.outputIndex - right.outputIndex)
     .map(entry => entry.item)
   yield {
-    type: 'response.completed',
+    type: terminalType,
     data: {
-      type: 'response.completed',
+      type: terminalType,
       response: {
         id,
         object: 'response',
-        status: 'completed',
+        status,
+        ...(missingToolCalls ? { incomplete_details: null } : {}),
         model: target.model,
         output,
         ...(usage ? { usage: openAiChatUsageToResponsesUsage(usage) } : {}),

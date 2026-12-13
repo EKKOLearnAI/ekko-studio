@@ -366,6 +366,32 @@ it('captures incremental Anthropic thinking signatures in the terminal reasoning
   expect(codec.decode(reasoning.encrypted_content)?.native?.data).toEqual([{ type: 'thinking', thinking: 'plan', signature: 'signed' }])
 })
 
+it.each([
+  { finish: 'tool_calls', delta: { content: 'I will check the logs.' }, status: 'incomplete' },
+  { finish: 'tool_calls', delta: { tool_calls: [] }, status: 'incomplete' },
+  { finish: 'stop', delta: { content: 'I will check the logs.' }, status: 'completed' },
+])('reports $status for a Chat stream ending with $finish and no calls ($delta)', async ({ finish, delta, status }) => {
+  const frames = [
+    { choices: [{ delta }] },
+    { choices: [{ delta: {}, finish_reason: finish }] },
+    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } },
+  ]
+  const upstream = frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+  fixtures.respond = () => new Response(upstream, { headers: { 'content-type': 'text/event-stream' } })
+  const request = context({ model: 'deepseek/family/model', input: 'hi', stream: true })
+  await serveModelGateway(request, 'codex_responses', ['default'])
+  const wire = await readGatewayBody(request)
+  const events = wire.split('\n').filter(line => line.startsWith('data:')).map(line => JSON.parse(line.slice(5)))
+  const output = delta.content
+    ? [{ type: 'message', status, content: [{ type: 'output_text', text: delta.content }] }]
+    : []
+  expect(wire).toContain(`event: response.${status}\n`)
+  expect(events.filter(e => e.type === 'response.output_item.done').map(e => e.item)).toMatchObject(output)
+  expect(events.filter(e => ['response.completed', 'response.incomplete', 'response.failed'].includes(e.type)))
+    .toMatchObject([{ type: `response.${status}`, response: { status, output, usage: { input_tokens: 5, output_tokens: 2 } } }])
+  if (status === 'incomplete') expect(events.at(-1).response.incomplete_details).toBeNull()
+})
+
 it.each([false, true])('preserves DeepSeek reasoning through a Responses client tool continuation (stream=%s)', async stream => {
   const reasoning = '先读取文件，再判断结果。'
   const call = { id: 'call-1', type: 'function', function: { name: 'read', arguments: '{"path":"a"}' } }
