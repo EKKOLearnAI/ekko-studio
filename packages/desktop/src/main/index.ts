@@ -1,5 +1,5 @@
 import './desktop-storage-bootstrap'
-import { activateDeviceWindow } from './device-window-activation'
+import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
 import { InstallationCoordinator } from './installation-coordinator'
 import { deviceWindowEndpoint, focusDeviceWindow, ownDeviceWindow } from './device-window-owner'
 import { spawn } from 'node:child_process'
@@ -196,8 +196,7 @@ function showMainWindow() {
   }
   if (!mainWindow) return
   showWindowWithFade(true)
-  // Cross-process focus requests can precede the sender closing its owned
-  // confirmation dialog. Activate again after that native focus transfer.
+  // Retry after native focus transfer from the other process.
   const requestedWindow = mainWindow
   const timer = setTimeout(() => {
     if (mainWindow === requestedWindow && !requestedWindow.isDestroyed()) activateDeviceWindow(requestedWindow)
@@ -217,13 +216,11 @@ function desktopRemoteDevices(): DesktopRemoteDevices {
   return remoteDevices ??= new DesktopRemoteDevices({
     home: webUiHome(),
     activeServerUrl: activeRemoteServerUrl,
-    env: process.env,
     checkReady: url => waitForRemoteServerReady(url, remoteReadyTimeoutMs()),
-    restart: () => scheduleAppRestart(250),
-    immutableDevice: Boolean(process.env[DEVICE_INSTANCE_ENV]),
     focusInstance: url => focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), url)),
     openInstance: async (serverUrl, devices) => {
-      if (await focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), serverUrl))) return
+      // A different window may have opened this device during the health check.
+      if (serverUrl && await focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), serverUrl))) return
       const launch = deviceInstanceLaunch({ home: webUiHome(), userData: app.getPath('userData'),
         serverUrl, devices, env: process.env, argv: process.argv, packaged: app.isPackaged })
       // Let the child HTTP server bind port zero itself (no probe/close race).
@@ -544,14 +541,14 @@ function updateTrayMenu() {
       },
     },
     {
-      label: t('desktop.returnLocal'),
+      label: t('desktop.openLocal'),
       visible: !!activeRemoteServerUrl,
       enabled: !isBootstrapping && !appLifecycle.isQuitting,
       click: async () => {
         try {
-          await desktopRemoteDevices().switchTo(null)
+          await desktopRemoteDevices().openInNewInstance(null)
         } catch {
-          dialog.showErrorBox('Ekko Studio', t('desktop.switchDeviceFailed'))
+          dialog.showErrorBox('Ekko Studio', t('desktop.openDeviceFailed'))
         }
       },
     },
@@ -642,7 +639,15 @@ async function createWindow(): Promise<void> {
     },
   })
 
-  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices, process.platform, () => appLifecycle.isQuitting)
+  if (activeRemoteServerUrl) {
+    let name: string | undefined
+    try {
+      const { devices, activeDeviceId } = desktopRemoteDevices().state()
+      name = devices.find(device => device.id === activeDeviceId)?.name
+    } catch { /* A damaged address book must not prevent recovery. */ }
+    labelDeviceWindow(mainWindow, name || new URL(activeRemoteServerUrl).host)
+  }
+  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices)
 
   mainWindow.once('ready-to-show', () => {
     if (!START_HIDDEN) showWindowWithFade(true)
@@ -1169,19 +1174,19 @@ async function loadServiceFailurePage(error: unknown, title = t('desktop.failedS
       <h2>${escapeHtml(title)}</h2>
       <pre style="white-space:pre-wrap;color:#f88">${msg}</pre>
       <button id="retry">Retry</button>
-      ${activeRemoteServerUrl ? `<button id="return-local">${escapeHtml(t('desktop.returnLocal'))}</button><p id="switch-error"></p>` : ''}
+      ${activeRemoteServerUrl ? `<button id="open-local">${escapeHtml(t('desktop.openLocal'))}</button><p id="open-error"></p>` : ''}
       <script>
         document.getElementById('retry').addEventListener('click', async function () {
           this.disabled = true
           try { await window.hermesDesktop.retryBootstrap() } finally { this.disabled = false }
         })
-        document.getElementById('return-local')?.addEventListener('click', async function () {
+        document.getElementById('open-local')?.addEventListener('click', async function () {
           this.disabled = true
-          try { await window.hermesDesktop.remoteDevices.returnLocal() }
+          document.getElementById('open-error').textContent = ''
+          try { await window.hermesDesktop.remoteDevices.open(null) }
           catch {
-            document.getElementById('switch-error').textContent = ${JSON.stringify(t('desktop.switchDeviceFailed'))}
-            this.disabled = false
-          }
+            document.getElementById('open-error').textContent = ${JSON.stringify(t('desktop.openDeviceFailed'))}
+          } finally { this.disabled = false }
         })
       </script>
     </main>

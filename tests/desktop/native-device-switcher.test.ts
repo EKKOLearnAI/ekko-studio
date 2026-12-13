@@ -29,7 +29,8 @@ function mockElectron() {
     focus = vi.fn()
     setTitle() {}
     isDestroyed() { return this.destroyed }
-    close() { /* Simulate a hidden modal whose close request emits no event. */ }
+    close() { this.destroy() }
+    isVisible() { return !this.destroyed }
     destroy() {
       this.destroyed = true
       this.emit('closed')
@@ -77,59 +78,64 @@ function setup(devices: Partial<DesktopRemoteDevices>) {
     webContents: new EventEmitter(),
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
     getContentSize: () => [960, 800],
-    setProgressBar: vi.fn(),
     isDestroyed: () => false,
   })
   const backend = {
     state: () => ({ devices: [{ id: 'remote', name: 'Example', serverUrl: 'https://example.invalid' }], activeDeviceId: null, activeServerUrl: null }),
+    openingIds: [],
     ...devices,
   } as unknown as DesktopRemoteDevices
   const ui = switcher = new NativeDeviceSwitcher(host as never, () => backend, 'darwin')
   const toolbar = ui.view.webContents
-  invoke('switch', toolbar, 'remote')
-  const action = windows[0]
-  const state = () => invoke('state', toolbar) as { busy: boolean; operation: { token: string; stage: string } | null }
-  const confirm = (mode: 'new' | 'current') => invoke('confirm', action.webContents, state().operation!.token, mode)
-  return { host, toolbar, action, state, confirm }
+  const state = () => invoke('state', toolbar) as { opening: string[]; operation: { token: string; error: string | null } | null }
+  return { toolbar, state }
 }
 
-describe('native device switching', () => {
-  it.each(['new', 'current'] as const)('restores the source toolbar after a successful %s window handoff', async (mode) => {
-    const openInNewInstance = vi.fn(async () => {})
-    const switchTo = vi.fn(async () => 'focused' as const)
-    const { host, toolbar, state, confirm, action } = setup({ openInNewInstance, switchTo })
-    let published: { busy: boolean; stage: string | null } | undefined
-    vi.mocked(toolbar.send).mockImplementation(() => {
-      const snapshot = state()
-      published = { busy: snapshot.busy, stage: snapshot.operation?.stage ?? null }
-    })
-
-    const completion = confirm(mode)
-    expect(state().busy).toBe(true)
-    await completion
-
-    expect(mode === 'new' ? openInNewInstance : switchTo).toHaveBeenCalledWith('remote')
-    expect(published).toEqual({ busy: false, stage: null })
+describe('native Studio windows', () => {
+  it('opens directly from the toolbar or manager and keeps the other devices available', async () => {
+    let finish!: () => void
+    const slow = new Promise<void>(resolve => { finish = resolve })
+    const openInNewInstance = vi.fn((id: unknown) => id === 'remote' ? slow : Promise.resolve())
+    const { toolbar, state } = setup({ openInNewInstance })
+    const pending = invoke('open', toolbar, 'remote')
+    expect(windows).toHaveLength(0)
     expect(state().operation).toBeNull()
-    expect(host.setProgressBar).toHaveBeenLastCalledWith(-1)
+    invoke('manage', toolbar)
+    await invoke('open', windows[0].webContents, null)
+    expect(openInNewInstance.mock.calls).toEqual([['remote'], [null]])
+    expect(windows).toHaveLength(1)
+    finish()
+    await pending
+    expect(state().operation).toBeNull()
+  })
+
+  it('keeps a failed open retryable without spawning a confirmation window', async () => {
+    const openInNewInstance = vi.fn().mockRejectedValueOnce(Error('REMOTE_DEVICE_UNREACHABLE')).mockResolvedValue(undefined)
+    const { toolbar, state } = setup({ openInNewInstance })
+    invoke('manage', toolbar)
+    const manager = windows[0].webContents
+    await expect(invoke('open', manager, 'remote')).rejects.toThrow('REMOTE_DEVICE_UNREACHABLE')
+    await invoke('open', manager, 'remote')
+    expect(openInNewInstance).toHaveBeenCalledTimes(2)
+    expect(state().operation).toBeNull()
+    expect(windows).toHaveLength(1)
+  })
+
+  it('still requires the correct local confirmation window and token for deletion', async () => {
+    const remove = vi.fn()
+    const { toolbar, state } = setup({ remove })
+    invoke('manage', toolbar)
+    const manager = windows[0].webContents
+    invoke('remove', manager, 'remote')
+    const action = windows[1]
+    const token = state().operation!.token
+    expect(() => invoke('confirm', manager, token)).toThrow()
+    expect(() => invoke('confirm', action.webContents, 'wrong')).toThrow()
+    await expect(invoke('open', action.webContents, 'remote')).rejects.toThrow()
+    expect(remove).not.toHaveBeenCalled()
+    invoke('confirm', action.webContents, token)
+    expect(remove).toHaveBeenCalledWith('remote')
     expect(action.isDestroyed()).toBe(true)
-    invoke('switch', toolbar, 'remote')
-    expect(windows).toHaveLength(2)
-  })
-
-  it('keeps the switch pending when the source window is restarting', async () => {
-    const { confirm, state, action } = setup({ switchTo: vi.fn(async () => {}) })
-    await confirm('current')
-    expect(state()).toMatchObject({ busy: true, operation: { stage: 'restarting' } })
-    expect(action.isDestroyed()).toBe(false)
-  })
-
-  it('keeps the modal and error available for a retry when opening fails', async () => {
-    const { confirm, state, action } = setup({
-      openInNewInstance: vi.fn(async () => { throw new Error('REMOTE_DEVICE_FAILED') }),
-    })
-    await confirm('new')
-    expect(state()).toMatchObject({ busy: false, operation: { stage: 'error' } })
-    expect(action.isDestroyed()).toBe(false)
+    expect(state().operation).toBeNull()
   })
 })

@@ -15,3 +15,14 @@ export function activateDeviceWindow(window: BrowserWindow, platform: NodeJS.Pla
     if (!pinned && !window.isDestroyed()) window.setAlwaysOnTop(false)
   }
 }
+
+/** Keep the device identifiable in the OS window picker when the page title changes. */
+export function labelDeviceWindow(window: BrowserWindow, deviceName: string) {
+  const name = deviceName.replace(/[\r\n\t]/g, ' ').trim()
+  const update = (title: string) => window.setTitle(`${name} · ${title.trim() || 'Ekko Studio'}`)
+  update('')
+  window.on('page-title-updated', (event, title) => {
+    event.preventDefault()
+    update(title)
+  })
+}

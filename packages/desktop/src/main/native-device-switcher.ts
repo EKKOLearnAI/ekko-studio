@@ -1,7 +1,7 @@
-import { BrowserWindow, WebContentsView, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { DesktopRemoteDevices, DesktopRemoteDevicesState } from './remote-devices'
+import type { DesktopRemoteDevice, DesktopRemoteDevices, DesktopRemoteDevicesState } from './remote-devices'
 import { nativeDeviceLabels, defaultNativeDeviceLocale, normalizeNativeDeviceLocale } from './native-device-messages'
 import { nativeDeviceHtml } from './native-device-html'
 import { readNativeDeviceAppearance } from './native-device-appearance'
@@ -9,7 +9,7 @@ import { readNativeDeviceAppearance } from './native-device-appearance'
 const WIDTH = 120
 const HEIGHT = 40
 const GAP = 8
-const CHANNELS = ['state', 'menu', 'dismiss', 'manage', 'add', 'remove', 'switch', 'confirm', 'cancel'] as const
+const CHANNELS = ['state', 'menu', 'dismiss', 'manage', 'add', 'remove', 'open', 'confirm', 'cancel'] as const
 const channel = (name: typeof CHANNELS[number]) => `studio-native-devices:${name}`
 
 export function nativeDeviceSwitcherLayout(width: number, platform: NodeJS.Platform) {
@@ -20,12 +20,9 @@ export function nativeDeviceSwitcherLayout(width: number, platform: NodeJS.Platf
   }
 }
 
-interface DeviceOperation {
+interface DeleteConfirmation {
   token: string
-  kind: 'switch' | 'remove'
-  target: { id: string | null; name: string; serverUrl: string | null }
-  stage: 'confirm' | 'checking' | 'restarting' | 'error'
-  startedAt: number | null
+  target: DesktopRemoteDevice
   error: string | null
 }
 
@@ -33,7 +30,7 @@ export class NativeDeviceSwitcher {
   readonly view: WebContentsView
   private manager: BrowserWindow | null = null
   private actionWindow: BrowserWindow | null = null
-  private operation: DeviceOperation | null = null
+  private operation: DeleteConfirmation | null = null
   private readonly documents = new Map<WebContents, string>()
   private locale = defaultNativeDeviceLocale()
   private visible = false
@@ -53,7 +50,6 @@ export class NativeDeviceSwitcher {
     if (!/^https?:/.test(url)) this.setVisible(false)
   }
   private readonly ready = () => { this.loading = false;void this.syncAppearance() }
-  private busy = false
   private disposed = false
   private readonly mainContents: WebContents
   private readonly resize = () => { this.closeMenu();this.layout() }
@@ -64,7 +60,7 @@ export class NativeDeviceSwitcher {
     void this.window.webContents.insertCSS(`#app .studio-page-header { padding-right: ${inset}px; --studio-header-controls-gap: 8px; box-sizing: border-box; } #app .studio-page-header > header { padding-right: 8px; } #app .studio-page-header::after { content: ''; position: fixed; top: 0; right: ${this.platform === 'darwin' ? GAP : 138 + GAP}px; width: ${WIDTH}px; height: ${HEIGHT}px; -webkit-app-region: no-drag; }`).catch(() => undefined)
   }
 
-  constructor(private readonly window: BrowserWindow, private readonly devices: () => DesktopRemoteDevices, private readonly platform: NodeJS.Platform = process.platform, private readonly quitting: () => boolean = () => false) {
+  constructor(private readonly window: BrowserWindow, private readonly devices: () => DesktopRemoteDevices, private readonly platform: NodeJS.Platform = process.platform) {
     this.mainContents = window.webContents
     const preferences = this.preferences()
     this.view = new WebContentsView({ webPreferences: preferences })
@@ -86,9 +82,17 @@ export class NativeDeviceSwitcher {
     ipcMain.handle(channel('state'), event => {
       this.authorize(event)
       let state: DesktopRemoteDevicesState
+      let opening: (string | null)[] = []
       let failed = false
-      try { state = this.devices().state() } catch { state = { devices: [], activeDeviceId: null, activeServerUrl: null };failed = true }
-      return { state, labels: nativeDeviceLabels(this.locale), locale: this.locale, busy: this.busy, failed, menuOpen: this.menuOpen, appearance: this.appearance, operation: this.operation }
+      try {
+        const devices = this.devices()
+        state = devices.state()
+        opening = devices.openingIds
+      } catch {
+        state = { devices: [], activeDeviceId: null, activeServerUrl: null }
+        failed = true
+      }
+      return { state, labels: nativeDeviceLabels(this.locale), locale: this.locale, opening, failed, menuOpen: this.menuOpen, appearance: this.appearance, operation: this.operation }
     })
     ipcMain.handle(channel('menu'), event => {
       this.authorize(event, true)
@@ -98,27 +102,42 @@ export class NativeDeviceSwitcher {
     ipcMain.handle(channel('manage'), event => { this.authorize(event, true);this.openManager() })
     ipcMain.handle(channel('add'), (event, input: unknown) => {
       this.authorizeManager(event)
-      if (this.busy) throw new Error('REMOTE_DEVICE_BUSY')
       const state = this.devices().add(input)
       this.refresh()
       return state
     })
     ipcMain.handle(channel('remove'), (event, id: unknown) => {
       this.authorizeManager(event)
-      this.requestOperation('remove', id)
+      this.requestRemoval(id)
     })
-    ipcMain.handle(channel('switch'), (event, id: unknown) => {
+    ipcMain.handle(channel('open'), async (event, id: unknown) => {
       this.authorize(event)
-      this.requestOperation('switch', id)
+      const fromMenu = event.sender === this.view.webContents
+      if (!fromMenu) this.authorizeManager(event)
+      this.closeMenu()
+      try {
+        const pending = this.devices().openInNewInstance(id)
+        this.refresh()
+        await pending
+      } catch (error) {
+        if (!fromMenu) throw error
+        if (this.disposed) return
+        const labels = nativeDeviceLabels(this.locale)
+        const message = this.errorCode(error) === 'REMOTE_DEVICE_UNREACHABLE' ? labels.unreachable : labels.failed
+        void dialog.showMessageBox(this.window, { type: 'error', title: labels.manageTitle, message })
+      } finally { this.refresh() }
     })
-    ipcMain.handle(channel('confirm'), (event, token: unknown, mode: unknown) => {
+    ipcMain.handle(channel('confirm'), (event, token: unknown) => {
       this.authorizeAction(event, token)
-      if (mode !== undefined && mode !== 'current' && mode !== 'new') throw new Error('Invalid device open mode')
-      return this.confirmOperation(mode === 'new')
+      const operation = this.operation!
+      try {
+        this.devices().remove(operation.target.id)
+        this.actionWindow?.close()
+      } catch (error) { operation.error = this.errorCode(error) }
+      this.refresh()
     })
     ipcMain.handle(channel('cancel'), (event, token: unknown) => {
       this.authorizeAction(event, token)
-      if (this.busy) throw new Error('REMOTE_DEVICE_BUSY')
       this.actionWindow?.close()
     })
   }
@@ -199,12 +218,12 @@ export class NativeDeviceSwitcher {
     if (this.disposed) return
     const labels = nativeDeviceLabels(this.locale)
     if (this.manager && !this.manager.isDestroyed()) this.manager.setTitle(labels.manageTitle)
-    if (this.actionWindow && !this.actionWindow.isDestroyed()) this.actionWindow.setTitle(this.operation?.kind === 'remove' ? labels.deleteTitle : labels.switchTitle)
+    if (this.actionWindow && !this.actionWindow.isDestroyed()) this.actionWindow.setTitle(labels.deleteTitle)
     for (const contents of this.documents.keys()) if (!contents.isDestroyed()) contents.send('studio-native-devices:changed')
   }
 
   openMenu() {
-    if (!this.visible || this.busy) return
+    if (!this.visible) return
     this.menuOpen = !this.menuOpen
     this.layout();this.refresh()
     this.view.webContents.focus()
@@ -222,90 +241,33 @@ export class NativeDeviceSwitcher {
   private prepareWindow(window: BrowserWindow, kind: 'manager' | 'action') {
     const contents = window.webContents
     window.once('ready-to-show', () => { if (!window.isDestroyed()) window.show() })
-    window.on('close', event => {
-      if (!this.disposed && this.operation?.stage === 'checking' && !this.quitting()) event.preventDefault()
-    })
     window.once('closed', () => this.documents.delete(contents))
     this.load(contents, kind)
   }
 
   private authorizeAction(event: IpcMainInvokeEvent, token: unknown) {
     this.authorize(event)
-    if (event.sender !== this.actionWindow?.webContents || token !== this.operation?.token) throw new Error('Device confirmation requires the current local action window')
+    if (!this.operation || event.sender !== this.actionWindow?.webContents || token !== this.operation.token) throw new Error('Device confirmation requires the current local action window')
   }
 
-  private requestOperation(kind: 'switch' | 'remove', id: unknown) {
-    if (this.busy) throw new Error('REMOTE_DEVICE_BUSY')
+  private requestRemoval(id: unknown) {
     if (this.actionWindow && !this.actionWindow.isDestroyed()) { this.actionWindow.show();this.actionWindow.focus();return }
     const state = this.devices().state()
-    const target = id === null && kind === 'switch' ? { id: null, name: nativeDeviceLabels(this.locale).local, serverUrl: null } : state.devices.find(device => device.id === id)
+    const target = state.devices.find(device => device.id === id)
     if (!target) throw new Error('REMOTE_DEVICE_NOT_FOUND')
-    const active = target.id === null ? state.activeServerUrl === null : state.activeDeviceId === target.id
-    if (active) { if (kind === 'remove') throw new Error('REMOTE_DEVICE_ACTIVE');return }
+    if (state.activeDeviceId === target.id) throw new Error('REMOTE_DEVICE_ACTIVE')
     this.closeMenu()
-    this.operation = { token: randomUUID(), kind, target, stage: 'confirm', startedAt: null, error: null }
+    this.operation = { token: randomUUID(), target, error: null }
     const parent = this.manager && !this.manager.isDestroyed() && this.manager.isVisible() ? this.manager : this.window
-    const action = new BrowserWindow({ width: 480, height: 420, useContentSize: true, resizable: false, minimizable: false, maximizable: false, parent, modal: true, autoHideMenuBar: true, title: kind === 'switch' ? nativeDeviceLabels(this.locale).switchTitle : nativeDeviceLabels(this.locale).deleteTitle, show: false, webPreferences: this.preferences() })
+    const action = new BrowserWindow({ width: 480, height: 420, useContentSize: true, resizable: false, minimizable: false, maximizable: false, parent, modal: true, autoHideMenuBar: true, title: nativeDeviceLabels(this.locale).deleteTitle, show: false, webPreferences: this.preferences() })
     this.actionWindow = action
     this.prepareWindow(action, 'action')
     action.once('closed', () => {
       if (this.actionWindow !== action) return
       this.actionWindow = null
-      if (!this.busy) this.operation = null
+      this.operation = null
       this.refresh()
     })
-    this.refresh()
-  }
-
-  private async confirmOperation(newInstance = false) {
-    if (this.busy) throw new Error('REMOTE_DEVICE_BUSY')
-    const operation = this.operation!
-    if (!['confirm', 'error'].includes(operation.stage)) throw new Error('REMOTE_DEVICE_BUSY')
-    if (operation.kind === 'remove') {
-      try { this.devices().remove(operation.target.id);this.actionWindow?.close() }
-      catch (error) { operation.stage = 'error';operation.error = this.errorCode(error) }
-      this.refresh();return
-    }
-    this.busy = true
-    operation.stage = 'checking';operation.startedAt = Date.now();operation.error = null
-    this.window.setProgressBar(2)
-    this.refresh()
-    // The confirmation dialog must relinquish focus before another process is
-    // activated. Closing it afterwards would reactivate its parent over the target.
-    this.actionWindow?.hide()
-    try {
-      if (newInstance) {
-        await this.devices().openInNewInstance(operation.target.id)
-        if (this.disposed) return
-        this.finishWindowHandoff()
-        return
-      }
-      const outcome = await this.devices().switchTo(operation.target.id)
-      if (outcome === 'focused' && !this.disposed) {
-        this.finishWindowHandoff()
-        return
-      }
-      if (this.disposed) return
-      operation.stage = 'restarting'
-    } catch (error) {
-      if (this.disposed) return
-      operation.stage = 'error';operation.error = this.errorCode(error)
-      this.actionWindow?.show();this.actionWindow?.focus()
-      this.busy = false
-      this.window.setProgressBar(-1)
-    }
-    this.refresh()
-  }
-
-  private finishWindowHandoff() {
-    const action = this.actionWindow
-    this.actionWindow = null
-    this.operation = null
-    this.busy = false
-    this.window.setProgressBar(-1)
-    // The modal is hidden during the handoff. Complete the operation without
-    // waiting for a close event from that hidden window.
-    if (action && !action.isDestroyed()) action.destroy()
     this.refresh()
   }
 
@@ -324,7 +286,6 @@ export class NativeDeviceSwitcher {
     this.mainContents.off('before-mouse-event', this.outsideClick)
     this.window.off('blur', this.closeMenu)
     for (const name of CHANNELS) ipcMain.removeHandler(channel(name))
-    if (!this.window.isDestroyed()) this.window.setProgressBar(-1)
     if (this.actionWindow && !this.actionWindow.isDestroyed()) this.actionWindow.destroy()
     if (this.manager && !this.manager.isDestroyed()) this.manager.destroy()
     if (!this.window.isDestroyed()) this.window.contentView.removeChildView(this.view)

@@ -186,9 +186,7 @@ export interface DesktopRemoteDevicesBridge {
   list: () => Promise<DesktopRemoteDevicesState>
   add: (input: { name: string; serverUrl: string }) => Promise<DesktopRemoteDevicesState>
   remove: (id: string) => Promise<DesktopRemoteDevicesState>
-  open?: (id: string) => Promise<void>
-  switchTo: (id: string | null) => Promise<void>
-  returnLocal: () => Promise<void>
+  open?: (id: string | null) => Promise<void>
 }
 
 export interface StudioNetworkDevice {

@@ -30,9 +30,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     list: (): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-list'),
     add: (input: { name: string; serverUrl: string }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
     remove: (id: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-remove', id),
-    open: (id: string): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-open', id),
-    switchTo: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-switch', id),
-    returnLocal: (): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-return-local'),
+    open: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-open', id),
   } } : {}),
   ...(!REMOTE_SERVER_MODE && process.platform === 'darwin' ? { computerUsePermissions: {
     claimReminder: (): Promise<ComputerUsePermissions | null> => ipcRenderer.invoke('hermes-desktop:computer-use-claim-reminder'),

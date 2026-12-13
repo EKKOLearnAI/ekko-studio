@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
 import { StudioNetwork } from './studio-network'
 import { isTrustedDesktopAppUrl } from './window-open-policy'
 
@@ -89,14 +90,14 @@ export function registerStudioNetwork(home: string, context: () => Context) {
     if (typeof peer !== 'string' || !peer || peer.length > 128) throw new Error('NETWORK_UNAVAILABLE')
     const existing = windows.get(peer)
     if (existing && !existing.isDestroyed()) {
-      if (existing.isMinimized()) existing.restore()
-      existing.show()
-      existing.focus()
+      activateDeviceWindow(existing)
       return
     }
     if (opening.has(peer)) return
     opening.add(peer)
     try {
+      const device = (await network.state()).peers.find(item => item.id === peer)
+      if (!device?.online || current !== generation) throw new Error('NETWORK_UNAVAILABLE')
       const { url, key } = await network.open(peer)
       const ready = await fetch(url + '/health/ready', {
         headers: { 'X-Ekko-Window': key }, redirect: 'error', signal: AbortSignal.timeout(15_000),
@@ -104,6 +105,7 @@ export function registerStudioNetwork(home: string, context: () => Context) {
       if (!ready.ok || (await ready.json() as { status?: string }).status !== 'ready'
         || current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_UNAVAILABLE')
       const window = createPeerWindow(url, key)
+      labelDeviceWindow(window, device.name || device.ip)
       windows.set(peer, window)
       window.once('closed', () => {
         if (windows.get(peer) !== window) return

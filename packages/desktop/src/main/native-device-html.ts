@@ -38,15 +38,11 @@ export function nativeDeviceHtml(kind: 'button' | 'manager' | 'action'): string 
       <footer class="manager-footer">${icons.shield}<span id="storage-note"></span></footer>
     </main>` : `
     <main class="action-shell" id="action-shell">
-      <header class="action-header"><span id="action-icon" class="hero-icon">${icons.arrow}</span><p class="eyebrow">STUDIO</p><h1 id="action-title"></h1></header>
+      <header class="action-header"><span class="hero-icon">${icons.trash}</span><p class="eyebrow">STUDIO</p><h1 id="action-title"></h1></header>
       <section class="target-device surface-card"><span id="target-icon" class="device-icon"></span><div class="info"><p id="target-caption" class="eyebrow"></p><strong id="target-name"></strong><p id="target-address" class="address"></p></div></section>
       <p id="action-hint" class="muted action-hint"></p>
-      <section id="progress" hidden aria-label="Studio" role="status" aria-live="polite">
-        <div class="progress-status"><span class="spinner" aria-hidden="true"></span><strong id="progress-title" tabindex="-1"></strong><span id="elapsed" class="muted" aria-live="off"></span></div>
-        <ol class="progress-steps"><li id="step-check"><span class="step-mark"></span><span id="check-label"></span></li><li id="step-restart"><span class="step-mark"></span><span id="restart-label"></span></li></ol>
-      </section>
       <div id="action-error" class="notice error" role="alert" hidden></div>
-      <footer class="action-footer"><button id="action-cancel"></button><button id="action-new"></button><button id="action-confirm" class="primary"></button></footer>
+      <footer class="action-footer"><button id="action-cancel"></button><button id="action-confirm" class="danger"></button></footer>
     </main>`
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
@@ -133,15 +129,7 @@ input::placeholder { color:var(--device-secondary); }
 .action-hint { margin-bottom:18px; }
 .action-footer { margin-top:auto; padding-top:20px; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .action-footer button { min-width:80px; }
-.progress-status { display:flex; align-items:center; gap:8px; font-size:13px; }
-#elapsed { margin-inline-start:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .spinner { display:inline-block; width:16px; height:16px; flex-shrink:0; border:2px solid color-mix(in srgb,var(--device-accent) 20%,transparent); border-top-color:var(--device-accent); border-radius:50%; animation:device-spin .75s linear infinite; }
-.progress-steps { display:flex; padding:0; margin:18px 0 0; list-style:none; font-size:11px; color:var(--device-secondary); gap:16px; }
-.progress-steps li { display:flex; align-items:center; gap:6px; flex:1; }
-.step-mark { display:grid; place-items:center; width:18px; height:18px; border:1px solid var(--device-border); border-radius:50%; font-size:10px; }
-.progress-steps .active { color:var(--device-text); }
-.progress-steps .active .step-mark,.progress-steps .done .step-mark { color:var(--device-accent); border-color:var(--device-accent); background:color-mix(in srgb,var(--device-accent) 10%,transparent); }
-.step-mark svg { width:12px; height:12px; }
 #action-error { margin:0; }
 :dir(rtl) .icon-arrow { transform:scaleX(-1); }
 @keyframes device-spin { to { transform:rotate(360deg); } }
@@ -175,7 +163,7 @@ function status(value, error = false) {
  if (!notice) { el.hidden = true;el.textContent = ''; } else paintStatus();
 }
 function makeButton(label, action, iconName) {
- const el = document.createElement('button');el.type = 'button';el.disabled = working || latest.busy;
+ const el = document.createElement('button');el.type = 'button';el.disabled = working;
  if (iconName) el.append(icon(iconName));
  if (label) { const span = document.createElement('span');span.textContent = label;el.append(span); }
  el.addEventListener('click', () => perform(action));return el;
@@ -189,24 +177,37 @@ function applyAppearance(appearance) {
   if (typeof value === 'string' && value.length <= 256 && !/url|var[(]|[{};<>]/i.test(value) && CSS.supports(property,value)) document.documentElement.style.setProperty('--device-'+key,value);
  }
 }
+function openButton(device, label, iconName) {
+ // Start opening independently of the short add/remove form actions.
+ const button = makeButton(label, () => {
+  void api.open(device.id).catch(error => status(error, true));
+ }, iconName);
+ button.dataset.action = 'open';
+ if (latest.opening.includes(device.id)) {
+  button.disabled = true;
+  button.setAttribute('aria-busy','true');
+  button.firstElementChild.replaceWith(Object.assign(document.createElement('span'),{className:'spinner'}));
+  if (label) button.lastElementChild.textContent = labels.busy;
+ }
+ return button;
+}
 function renderToolbar(data) {
  const current = data.state.devices.find(device => device.id === data.state.activeDeviceId);
  const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || labels.local;
- const phase = data.operation?.stage === 'restarting' ? labels.restarting : labels.busy;
- text('device-label', data.busy ? phase : name);$('device-label').dir = 'auto';
- $('toolbar-icon').replaceChildren(data.busy ? Object.assign(document.createElement('span'),{className:'spinner'}) : icon(data.state.activeServerUrl ? 'server' : 'monitor'));
- $('device-button').title = data.busy ? phase : name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
- $('device-button').setAttribute('aria-label', labels.title + ': ' + (data.busy ? phase : name));
- $('device-button').setAttribute('aria-busy', String(data.busy));$('device-button').disabled = data.busy;
+ text('device-label', name);$('device-label').dir = 'auto';
+ $('toolbar-icon').replaceChildren(icon(data.state.activeServerUrl ? 'server' : 'monitor'));
+ $('device-button').title = name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
+ $('device-button').setAttribute('aria-label', labels.title + ': ' + name);
  $('device-button').setAttribute('aria-expanded', String(data.menuOpen));
  const menu = $('device-menu');menu.hidden = !data.menuOpen;menu.replaceChildren();
  for (const device of [{id:null,name:labels.local}, ...data.state.devices]) {
   const active = device.id === null ? data.state.activeServerUrl === null : data.state.activeDeviceId === device.id;
-  const item = makeButton('', () => active ? api.dismiss() : api.switchTo(device.id), device.id === null ? 'monitor' : 'server');
-  item.className = 'menu-item';item.setAttribute('role','menuitemradio');item.setAttribute('aria-checked',String(active));item.dataset.deviceId = device.id || 'local';
-  item.title = device.name + (device.serverUrl ? '\\n' + device.serverUrl : '');
+  const symbol = device.id === null ? 'monitor' : 'server';
+  const item = active ? makeButton('', () => api.dismiss(), symbol) : openButton(device, '', symbol);
+  item.className = 'menu-item';item.setAttribute('role','menuitem');if (active) item.setAttribute('aria-current','true');item.dataset.deviceId = device.id || 'local';
+  item.title = (active ? labels.current : labels.open) + ' · ' + device.name + (device.serverUrl ? '\\n' + device.serverUrl : '');
   const name = document.createElement('span');name.className = 'menu-name';name.dir = 'auto';name.textContent = device.name;
-  const check = document.createElement('span');check.className = 'menu-check';if (active) check.append(icon('check'));
+  const check = document.createElement('span');check.className = 'menu-check';check.append(icon(active ? 'check' : 'arrow'));
   item.append(name,check);menu.append(item);
  }
  menu.append(document.createElement('hr'));
@@ -216,7 +217,7 @@ function renderManager(data) {
  text('title', labels.manageTitle);text('description', labels.description);text('list-title',labels.savedDevices + ' · ' + number(data.state.devices.length+1));
  text('toggle-add-label',labels.add);text('add-title',labels.add);text('name-label',labels.name);text('address-label',labels.address);text('add',labels.add);text('add-hint',labels.addHint);text('storage-note',labels.storedLocally);
  $('hide-add').title = labels.close;$('hide-add').setAttribute('aria-label', labels.close);
- const signature = JSON.stringify([data.state,data.busy,working,data.failed,labels]);
+ const signature = JSON.stringify([data.state,data.opening,working,data.failed,labels]);
  if (signature !== listSignature) {
   listSignature = signature;const list = $('devices');list.replaceChildren();
   for (const device of data.failed ? [] : [{id:null,name:labels.local,serverUrl:''}, ...data.state.devices]) {
@@ -228,46 +229,27 @@ function renderManager(data) {
    const address = document.createElement('div');address.className = 'address';address.dir = device.serverUrl ? 'ltr' : 'auto';address.textContent = device.serverUrl || labels.localHint;info.append(address);
    const actions = document.createElement('div');actions.className = 'actions';
    if (active) { const tag = document.createElement('span');tag.className = 'current';tag.append(icon('check'), document.createTextNode(labels.current));actions.append(tag); }
-   else { const connect = makeButton(labels.switch, () => api.switchTo(device.id), 'arrow');connect.dataset.action = 'switch';actions.append(connect); }
-   if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active;actions.append(remove); }
+   else actions.append(openButton(device, labels.open, 'arrow'));
+   if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active || data.opening.includes(device.id);actions.append(remove); }
    card.append(badge,info,actions);list.append(card);
   }
  }
- for (const el of document.querySelectorAll('input,form button,#toggle-add')) el.disabled = working || data.busy || data.failed;
+ for (const el of document.querySelectorAll('input,form button,#toggle-add')) el.disabled = working || data.failed;
  $('toggle-add').setAttribute('aria-expanded',String(!$('add-form').hidden));
  if (data.failed) status('REMOTE_DEVICE_FAILED',true);
 }
 function renderAction(data) {
  const operation = data.operation;if (!operation) return;
- const switching = operation.kind === 'switch';const pending = operation.stage === 'confirm';const checking = operation.stage === 'checking';const restarting = operation.stage === 'restarting';const failed = operation.stage === 'error';
- $('action-shell').setAttribute('aria-busy',String(data.busy));
- $('action-icon').replaceChildren(icon(switching ? 'arrow' : 'trash'));
- text('action-title',switching ? labels.switchTitle : labels.deleteTitle);
+ const failed = !!operation.error;
+ text('action-title',labels.deleteTitle);
  text('target-caption',labels.target);text('target-name',operation.target.name);$('target-name').title = operation.target.name;$('target-name').dir = 'auto';
- text('target-address',operation.target.serverUrl || labels.localHint);$('target-address').title = operation.target.serverUrl || labels.localHint;$('target-address').dir = operation.target.serverUrl ? 'ltr' : 'auto';
- $('target-icon').replaceChildren(icon(operation.target.serverUrl ? 'server' : 'monitor'));
- text('action-hint',pending ? (switching ? labels.hint : labels.deleteConfirm) : failed ? '' : restarting ? labels.restartHint : labels.checkingHint);
- $('action-hint').hidden = failed;
- $('progress').hidden = !data.busy;
- text('progress-title',restarting ? labels.restarting : operation.target.serverUrl ? labels.busy : labels.preparing);
- text('check-label',labels.checkConnection);text('restart-label',labels.restartStudio);
- $('step-check').className = restarting ? 'done' : 'active';$('step-restart').className = restarting ? 'active' : '';
- $('step-check').firstElementChild.replaceChildren(restarting ? icon('check') : document.createTextNode(number(1)));$('step-restart').firstElementChild.textContent = number(2);
+ text('target-address',operation.target.serverUrl);$('target-address').title = operation.target.serverUrl;$('target-address').dir = 'ltr';
+ $('target-icon').replaceChildren(icon('server'));
+ text('action-hint',labels.deleteConfirm);
  text('action-error',failed ? errorText(operation.error) : '');$('action-error').hidden = !failed;
  $('action-cancel').textContent = failed ? labels.close : labels.cancel;
- $('action-cancel').hidden = data.busy;$('action-confirm').hidden = data.busy;
- $('action-new').textContent = labels.openNew;
- $('action-new').hidden = !switching || data.busy;
- $('action-new').disabled = working || data.busy;
- $('action-confirm').textContent = failed ? labels.retry : switching ? labels.openCurrent : labels.remove;
- $('action-confirm').className = switching ? 'primary' : 'danger';
- $('action-confirm').disabled = working || data.busy;$('action-cancel').disabled = working || data.busy;
- updateElapsed();
-}
-function updateElapsed() {
- const op = latest?.operation;if (!$('elapsed') || !op?.startedAt) return;
- const seconds = Math.max(0,Math.floor((Date.now()-op.startedAt)/1000));
- text('elapsed', labels.elapsed.replace('{seconds}',number(seconds)));
+ $('action-confirm').textContent = failed ? labels.retry : labels.remove;
+ $('action-confirm').disabled = working;$('action-cancel').disabled = working;
 }
 function render(data) {
  latest = data;labels = data.labels;document.documentElement.lang = data.locale;document.documentElement.dir = data.locale === 'ar' ? 'rtl' : 'ltr';applyAppearance(data.appearance);
@@ -276,7 +258,7 @@ function render(data) {
 }
 async function refresh() { try { render(await api.state()); } catch { if (labels) status('REMOTE_DEVICE_FAILED',true); } }
 async function perform(action) {
- if (working || latest.busy) return;
+ if (working) return;
  working = true;render(latest);status('');
  try { await action(); } catch (error) { status(error,true); }
  finally { working = false;await refresh(); }
@@ -299,11 +281,9 @@ if ($('add-form')) {
  $('add-form').addEventListener('submit', event => { event.preventDefault();void perform(async () => { await api.add({name:$('name').value,serverUrl:$('address').value});$('add-form').reset();setAddOpen(false);status('saved'); }); });
 }
 if ($('action-confirm')) {
- $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'current')));
- $('action-new').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'new')));
+ $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token)));
  $('action-cancel').addEventListener('click', () => api.cancel(latest.operation.token));
- document.addEventListener('keydown', event => { if (event.key === 'Escape' && !latest.busy) void api.cancel(latest.operation.token); });
- setInterval(updateElapsed,1000);
+ document.addEventListener('keydown', event => { if (event.key === 'Escape') void api.cancel(latest.operation.token); });
 }
 api.onChange(refresh);void refresh();
 </script></body></html>`

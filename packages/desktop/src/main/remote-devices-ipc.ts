@@ -38,16 +38,11 @@ export function registerRemoteDevicesIpc(
     context().onChanged?.()
     return state
   })
-  ipcMain.handle('hermes-desktop:remote-devices-open', (event, id: unknown) => {
-    authorize(event)
-    return devices().openInNewInstance(id)
-  })
-  ipcMain.handle('hermes-desktop:remote-devices-switch', (event, id: unknown) => {
-    authorize(event)
-    return devices().switchTo(id)
-  })
-  ipcMain.handle('hermes-desktop:remote-devices-return-local', event => {
-    authorize(event, true)
-    return devices().switchTo(null)
+  ipcMain.handle('hermes-desktop:remote-devices-open', async (event, id: unknown) => {
+    // The recovery document can only open the local Studio.
+    authorize(event, id === null)
+    const opening = devices().openInNewInstance(id)
+    context().onChanged?.()
+    try { await opening } finally { context().onChanged?.() }
   })
 }

@@ -16,19 +16,19 @@ const network = isStoredSuperAdmin() ? desktopBridge()?.studioNetwork : undefine
 const net = ref<StudioNetworkState>({ phase: 'off', peers: [] })
 const netError = ref('')
 const netBusy = ref(false)
-const opening = ref('')
+const opening = ref(new Set<string>())
+const openErrors = ref(new Map<string, string>())
 const rows = computed(() => studioDevices(state.value?.devices ?? [], net.value.peers))
 const running = computed(() => !['off', 'failed'].includes(net.value.phase))
 let revision = 0
 let poll: ReturnType<typeof setTimeout> | undefined
 const loading = ref(true)
 const busy = ref(false)
-const switching = ref(false)
 const showAdd = ref(false)
 const error = ref('')
 const formError = ref('')
 const form = ref({ name: '', serverUrl: '' })
-const disabled = computed(() => loading.value || busy.value || switching.value)
+const disabled = computed(() => loading.value || busy.value)
 usePageLoadingTask(() => loading.value)
 
 function errorMessage(cause: unknown): string {
@@ -85,15 +85,17 @@ function stopNetwork() {
   })
 }
 
-async function openWindow(row: StudioDeviceRow) {
-  opening.value = row.key
-  error.value = ''
+async function openWindow(row?: StudioDeviceRow) {
+  const key = row?.key ?? 'local'
+  if (opening.value.has(key)) return
+  opening.value.add(key)
+  openErrors.value.delete(key)
   try {
-    if (row.peer && network) await network.open(row.peer.id)
-    else if (row.saved && bridge.open) await bridge.open(row.saved.id)
+    if (row?.peer && network) await network.open(row.peer.id)
+    else if (bridge.open) await bridge.open(row?.saved?.id ?? null)
   } catch (cause) {
-    error.value = row.peer ? t('remoteDevices.unreachable') : errorMessage(cause)
-  } finally { opening.value = '' }
+    openErrors.value.set(key, row?.peer ? t('remoteDevices.unreachable') : errorMessage(cause))
+  } finally { opening.value.delete(key) }
 }
 
 function openAdd() {
@@ -125,26 +127,6 @@ function remove(device: DesktopRemoteDevice) {
       try { state.value = await bridge.remove(device.id) }
       catch (cause) { error.value = errorMessage(cause) }
       finally { busy.value = false }
-    },
-  })
-}
-
-function switchTo(device: DesktopRemoteDevice | null) {
-  dialog.create({
-    title: t('remoteDevices.switchTitle', { name: device?.name || t('studioNetwork.local') }),
-    content: t('remoteDevices.switchHint'),
-    positiveText: t('remoteDevices.restart'), negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      switching.value = true
-      error.value = ''
-      try {
-        await bridge.switchTo(device?.id ?? null)
-        switching.value = false
-      }
-      catch (cause) {
-        error.value = errorMessage(cause)
-        switching.value = false
-      }
     },
   })
 }
@@ -192,7 +174,6 @@ onUnmounted(() => {
 
     <NAlert v-if="netError" type="warning" role="alert">{{ netError }}</NAlert>
     <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
-    <NAlert v-if="switching" type="info" role="status">{{ t('remoteDevices.switching') }}</NAlert>
 
     <div v-if="state || rows.length" class="device-list" data-theme-surface="card">
       <article v-if="state" class="remote-device" data-testid="remote-device-local">
@@ -200,9 +181,10 @@ onUnmounted(() => {
           <strong>{{ net.self?.name || t('studioNetwork.local') }}</strong>
           <p v-if="net.self" class="remote-url" dir="ltr">{{ net.self.ip }} · Tailscale</p>
           <p v-else class="remote-hint">{{ t('remoteDevices.localHint') }}</p>
+          <p v-if="openErrors.has('local')" role="alert" class="open-error">{{ openErrors.get('local') }}</p>
         </div>
         <NTag v-if="!state.activeServerUrl" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
-        <NButton v-else :disabled="disabled" @click="switchTo(null)">{{ t('remoteDevices.connect') }}</NButton>
+        <NButton v-else-if="bridge.open" :loading="opening.has('local')" :disabled="disabled" @click="openWindow()">{{ t('studioNetwork.open') }}</NButton>
       </article>
 
       <article v-for="row in rows" :key="row.key" class="remote-device" :data-testid="row.saved ? 'remote-device-' + row.saved.id : row.key">
@@ -215,17 +197,15 @@ onUnmounted(() => {
             </NTag>
           </div>
           <p class="remote-url" dir="ltr">{{ row.address }}</p>
+          <p v-if="openErrors.has(row.key)" role="alert" class="open-error">{{ openErrors.get(row.key) }}</p>
           <p v-if="row.saved && state?.activeDeviceId === row.saved.id" class="remote-hint">{{ t('remoteDevices.activeHint') }}</p>
         </div>
         <div class="remote-actions">
           <NTag v-if="row.saved && state?.activeDeviceId === row.saved.id" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
-          <template v-else>
-            <NButton v-if="row.peer || bridge.open" :loading="opening === row.key" :disabled="disabled || !!opening || row.peer?.online === false" @click="openWindow(row)">
-              {{ t('studioNetwork.open') }}
-            </NButton>
-            <NButton v-if="row.saved && !row.peer" :disabled="disabled" @click="switchTo(row.saved)">{{ t('remoteDevices.connect') }}</NButton>
-          </template>
-          <NButton v-if="row.saved" secondary :disabled="disabled || state?.activeDeviceId === row.saved.id" :aria-label="t('remoteDevices.deleteTitle') + ' ' + row.name" @click="remove(row.saved)">{{ t('common.delete') }}</NButton>
+          <NButton v-else-if="row.peer || bridge.open" :loading="opening.has(row.key)" :disabled="disabled || row.peer?.online === false" @click="openWindow(row)">
+            {{ t('studioNetwork.open') }}
+          </NButton>
+          <NButton v-if="row.saved" secondary :disabled="disabled || opening.has(row.key) || state?.activeDeviceId === row.saved.id" :aria-label="t('remoteDevices.deleteTitle') + ' ' + row.name" @click="remove(row.saved)">{{ t('common.delete') }}</NButton>
         </div>
       </article>
 
@@ -296,6 +276,7 @@ onUnmounted(() => {
 .remote-actions { max-width: 100%; }
 .remote-hint, .remote-url { margin: 6px 0 0; color: $text-secondary; line-height: 1.6; overflow-wrap: anywhere; }
 .remote-actions { flex-wrap: wrap; }
+.open-error { margin: 6px 0 0; color: $error; }
 .remote-empty { padding: 32px 0; }
 .remote-form-actions { justify-content: flex-end; margin-top: 20px; }
 

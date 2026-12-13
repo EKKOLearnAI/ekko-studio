@@ -23,8 +23,10 @@ async function setup(page: Page, password = false, role = 'super_admin') {
           list,
           add: (device: any) => { devices.push({ ...device, id: 'new' }); return list() },
           remove: (id: string) => { devices.splice(devices.findIndex(d => d.id === id), 1); return list() },
-          open: (id: string) => calls.push('saved:' + id),
-          switchTo: () => calls.push('switch'),
+          open: (id: string | null) => {
+            calls.push('saved:' + id)
+            if (id === 'desk' && (window as any).holdDesk) return (window as any).holdDesk
+          },
         },
         studioNetwork: {
           state,
@@ -50,6 +52,7 @@ test('one Studio tab retains saved devices alongside discovered peers and opens 
   const panel = page.getByTestId('remote-devices-panel')
   const network = page.getByTestId('studio-network')
   await expect(panel).toContainText('工作室电脑')
+  await expect(panel.getByRole('button', { name: /切换|重启/ })).toHaveCount(0)
   await expect(page.getByText('远程设备', { exact: true })).toHaveCount(0)
   await page.getByText('小方盒', { exact: true }).first().click()
   await expect(page).toHaveURL(/tab=mcu/)
@@ -114,4 +117,27 @@ test('standard users keep manual connections without the private sharing control
   await expect(page.getByText('工作室电脑')).toBeVisible()
   await expect(page.getByTestId('studio-network')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '手动添加' })).toBeEnabled()
+})
+
+test('a pending manual device leaves other Studio windows available and reports failures in its row', async ({ page }) => {
+  await setup(page)
+  const desk = page.getByTestId('remote-device-desk')
+  await page.evaluate(() => {
+    const state = window as any
+    state.holdDesk = new Promise((_resolve, reject) => {
+      state.failDesk = () => { state.holdDesk = null; reject(Error('REMOTE_DEVICE_UNREACHABLE')) }
+    })
+  })
+  await desk.getByText('在新窗口打开').click()
+  await expect(desk.getByRole('button', { name: /删除/ })).toBeDisabled()
+  await page.getByText('开启组网').click()
+  await page.getByText('登录 Tailscale').click()
+  await page.getByTestId('peer-laptop').getByRole('button').click()
+  await expect(page.locator('.n-dialog')).toHaveCount(0)
+  await page.evaluate(() => (window as any).failDesk())
+  await expect(desk.getByRole('alert')).toContainText('无法连接')
+  await expect(page.getByTestId('remote-device-local')).toContainText('当前设备')
+  await desk.getByText('在新窗口打开').click()
+  await expect(desk.getByRole('alert')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as any).calls)).toEqual(['saved:desk', 'network:laptop', 'saved:desk'])
 })
