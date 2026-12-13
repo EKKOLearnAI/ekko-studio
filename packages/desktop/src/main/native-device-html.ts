@@ -43,10 +43,9 @@ export function nativeDeviceHtml(kind: 'button' | 'manager' | 'action'): string 
       <p id="action-hint" class="muted action-hint"></p>
       <section id="progress" hidden aria-label="Studio" role="status" aria-live="polite">
         <div class="progress-status"><span class="spinner" aria-hidden="true"></span><strong id="progress-title" tabindex="-1"></strong><span id="elapsed" class="muted" aria-live="off"></span></div>
-        <ol class="progress-steps"><li id="step-check"><span class="step-mark"></span><span id="check-label"></span></li><li id="step-restart"><span class="step-mark"></span><span id="restart-label"></span></li></ol>
       </section>
       <div id="action-error" class="notice error" role="alert" hidden></div>
-      <footer class="action-footer"><button id="action-cancel"></button><button id="action-new"></button><button id="action-confirm" class="primary"></button></footer>
+      <footer class="action-footer"><button id="action-cancel"></button><button id="action-confirm" class="primary"></button></footer>
     </main>`
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
@@ -136,12 +135,6 @@ input::placeholder { color:var(--device-secondary); }
 .progress-status { display:flex; align-items:center; gap:8px; font-size:13px; }
 #elapsed { margin-inline-start:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .spinner { display:inline-block; width:16px; height:16px; flex-shrink:0; border:2px solid color-mix(in srgb,var(--device-accent) 20%,transparent); border-top-color:var(--device-accent); border-radius:50%; animation:device-spin .75s linear infinite; }
-.progress-steps { display:flex; padding:0; margin:18px 0 0; list-style:none; font-size:11px; color:var(--device-secondary); gap:16px; }
-.progress-steps li { display:flex; align-items:center; gap:6px; flex:1; }
-.step-mark { display:grid; place-items:center; width:18px; height:18px; border:1px solid var(--device-border); border-radius:50%; font-size:10px; }
-.progress-steps .active { color:var(--device-text); }
-.progress-steps .active .step-mark,.progress-steps .done .step-mark { color:var(--device-accent); border-color:var(--device-accent); background:color-mix(in srgb,var(--device-accent) 10%,transparent); }
-.step-mark svg { width:12px; height:12px; }
 #action-error { margin:0; }
 :dir(rtl) .icon-arrow { transform:scaleX(-1); }
 @keyframes device-spin { to { transform:rotate(360deg); } }
@@ -192,7 +185,7 @@ function applyAppearance(appearance) {
 function renderToolbar(data) {
  const current = data.state.devices.find(device => device.id === data.state.activeDeviceId);
  const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || labels.local;
- const phase = data.operation?.stage === 'restarting' ? labels.restarting : labels.busy;
+ const phase = labels.busy;
  text('device-label', data.busy ? phase : name);$('device-label').dir = 'auto';
  $('toolbar-icon').replaceChildren(data.busy ? Object.assign(document.createElement('span'),{className:'spinner'}) : icon(data.state.activeServerUrl ? 'server' : 'monitor'));
  $('device-button').title = data.busy ? phase : name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
@@ -228,7 +221,7 @@ function renderManager(data) {
    const address = document.createElement('div');address.className = 'address';address.dir = device.serverUrl ? 'ltr' : 'auto';address.textContent = device.serverUrl || labels.localHint;info.append(address);
    const actions = document.createElement('div');actions.className = 'actions';
    if (active) { const tag = document.createElement('span');tag.className = 'current';tag.append(icon('check'), document.createTextNode(labels.current));actions.append(tag); }
-   else { const connect = makeButton(labels.switch, () => api.switchTo(device.id), 'arrow');connect.dataset.action = 'switch';actions.append(connect); }
+   else { const connect = makeButton(labels.openNew, () => api.switchTo(device.id), 'arrow');connect.dataset.action = 'switch';actions.append(connect); }
    if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active;actions.append(remove); }
    card.append(badge,info,actions);list.append(card);
   }
@@ -239,27 +232,21 @@ function renderManager(data) {
 }
 function renderAction(data) {
  const operation = data.operation;if (!operation) return;
- const switching = operation.kind === 'switch';const pending = operation.stage === 'confirm';const checking = operation.stage === 'checking';const restarting = operation.stage === 'restarting';const failed = operation.stage === 'error';
+ const switching = operation.kind === 'switch';const pending = operation.stage === 'confirm';const failed = operation.stage === 'error';
  $('action-shell').setAttribute('aria-busy',String(data.busy));
  $('action-icon').replaceChildren(icon(switching ? 'arrow' : 'trash'));
- text('action-title',switching ? labels.switchTitle : labels.deleteTitle);
+ text('action-title',switching ? labels.openNew : labels.deleteTitle);
  text('target-caption',labels.target);text('target-name',operation.target.name);$('target-name').title = operation.target.name;$('target-name').dir = 'auto';
  text('target-address',operation.target.serverUrl || labels.localHint);$('target-address').title = operation.target.serverUrl || labels.localHint;$('target-address').dir = operation.target.serverUrl ? 'ltr' : 'auto';
  $('target-icon').replaceChildren(icon(operation.target.serverUrl ? 'server' : 'monitor'));
- text('action-hint',pending ? (switching ? labels.hint : labels.deleteConfirm) : failed ? '' : restarting ? labels.restartHint : labels.checkingHint);
+ text('action-hint',pending ? (switching ? labels.description : labels.deleteConfirm) : failed ? '' : labels.checkingHint);
  $('action-hint').hidden = failed;
  $('progress').hidden = !data.busy;
- text('progress-title',restarting ? labels.restarting : operation.target.serverUrl ? labels.busy : labels.preparing);
- text('check-label',labels.checkConnection);text('restart-label',labels.restartStudio);
- $('step-check').className = restarting ? 'done' : 'active';$('step-restart').className = restarting ? 'active' : '';
- $('step-check').firstElementChild.replaceChildren(restarting ? icon('check') : document.createTextNode(number(1)));$('step-restart').firstElementChild.textContent = number(2);
+ text('progress-title',labels.busy);
  text('action-error',failed ? errorText(operation.error) : '');$('action-error').hidden = !failed;
  $('action-cancel').textContent = failed ? labels.close : labels.cancel;
  $('action-cancel').hidden = data.busy;$('action-confirm').hidden = data.busy;
- $('action-new').textContent = labels.openNew;
- $('action-new').hidden = !switching || data.busy;
- $('action-new').disabled = working || data.busy;
- $('action-confirm').textContent = failed ? labels.retry : switching ? labels.openCurrent : labels.remove;
+ $('action-confirm').textContent = failed ? labels.retry : switching ? labels.openNew : labels.remove;
  $('action-confirm').className = switching ? 'primary' : 'danger';
  $('action-confirm').disabled = working || data.busy;$('action-cancel').disabled = working || data.busy;
  updateElapsed();
@@ -299,8 +286,7 @@ if ($('add-form')) {
  $('add-form').addEventListener('submit', event => { event.preventDefault();void perform(async () => { await api.add({name:$('name').value,serverUrl:$('address').value});$('add-form').reset();setAddOpen(false);status('saved'); }); });
 }
 if ($('action-confirm')) {
- $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'current')));
- $('action-new').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'new')));
+ $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token)));
  $('action-cancel').addEventListener('click', () => api.cancel(latest.operation.token));
  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !latest.busy) void api.cancel(latest.operation.token); });
  setInterval(updateElapsed,1000);

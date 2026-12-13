@@ -1,23 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NEmpty, NForm, NFormItem, NInput, NModal, NTag, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NEmpty, NForm, NFormItem, NInput, NModal, NRadioButton, NRadioGroup, NTag, useDialog, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
+import RemotePairingForm from '@/components/layout/RemotePairingForm.vue'
+import { useRemoteControlStore } from '@/stores/remote-control'
 import { desktopBridge, type DesktopRemoteDevice, type DesktopRemoteDevicesState } from '@/utils/desktop-bridge'
 
 const { t } = useI18n()
 const dialog = useDialog()
 const message = useMessage()
 const bridge = desktopBridge()!.remoteDevices!
+const cloudEnabled = !!desktopBridge()?.cloudWorkspace && !desktopBridge()?.remoteMode
+const remote = useRemoteControlStore()
 const state = ref<DesktopRemoteDevicesState | null>(null)
 const loading = ref(true)
 const busy = ref(false)
-const switching = ref(false)
+const opening = ref(new Set<string>())
 const showAdd = ref(false)
+const method = ref<'url' | 'pairing'>('url')
 const error = ref('')
 const formError = ref('')
 const form = ref({ name: '', serverUrl: '' })
-const disabled = computed(() => loading.value || busy.value || switching.value)
+const disabled = computed(() => loading.value || busy.value)
 usePageLoadingTask(() => loading.value)
 
 function errorMessage(cause: unknown): string {
@@ -38,9 +43,15 @@ async function load() {
 }
 
 function openAdd() {
+  method.value = state.value ? 'url' : 'pairing'
   form.value = { name: '', serverUrl: '' }
   formError.value = ''
   showAdd.value = true
+}
+
+function showConnection() {
+  showAdd.value = false
+  remote.picker = true
 }
 
 async function add() {
@@ -70,21 +81,14 @@ function remove(device: DesktopRemoteDevice) {
   })
 }
 
-function switchTo(device: DesktopRemoteDevice | null) {
-  dialog.create({
-    title: t('remoteDevices.switchTitle', { name: device?.name || t('remoteDevices.local') }),
-    content: t('remoteDevices.switchHint'),
-    positiveText: t('remoteDevices.restart'), negativeText: t('common.cancel'),
-    onPositiveClick: async () => {
-      switching.value = true
-      error.value = ''
-      try { await bridge.switchTo(device?.id ?? null) }
-      catch (cause) {
-        error.value = errorMessage(cause)
-        switching.value = false
-      }
-    },
-  })
+async function openWindow(id: string | null) {
+  const key = id ?? 'local'
+  if (opening.value.has(key)) return
+  error.value = ''
+  opening.value.add(key)
+  try { await bridge.openWindow(id) }
+  catch (cause) { error.value = errorMessage(cause) }
+  finally { opening.value.delete(key) }
 }
 
 onMounted(load)
@@ -99,12 +103,12 @@ onMounted(load)
       </div>
       <div class="remote-actions">
         <NButton :disabled="disabled" @click="load">{{ t('remoteDevices.refresh') }}</NButton>
-        <NButton type="primary" :disabled="disabled || !state" @click="openAdd">{{ t('remoteDevices.add') }}</NButton>
+        <NButton v-if="cloudEnabled" :disabled="disabled" @click="remote.picker = true">{{ t('sidebar.remoteDevicesTitle') }}</NButton>
+        <NButton type="primary" :disabled="disabled || (!state && !cloudEnabled)" @click="openAdd">{{ t('remoteDevices.add') }}</NButton>
       </div>
     </div>
 
     <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
-    <NAlert v-if="switching" type="info" role="status">{{ t('remoteDevices.switching') }}</NAlert>
 
     <template v-if="state">
       <article class="remote-device" data-theme-surface="card" data-testid="remote-device-local">
@@ -113,7 +117,7 @@ onMounted(load)
           <p class="remote-hint">{{ t('remoteDevices.localHint') }}</p>
         </div>
         <NTag v-if="!state.activeServerUrl" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
-        <NButton v-else :disabled="disabled" @click="switchTo(null)">{{ t('remoteDevices.connect') }}</NButton>
+        <NButton v-else :disabled="disabled" :loading="opening.has('local')" @click="openWindow(null)">{{ t('remoteDevices.connect') }}</NButton>
       </article>
 
       <NEmpty v-if="!state.devices.length" :description="t('remoteDevices.empty')" class="remote-empty" />
@@ -126,8 +130,8 @@ onMounted(load)
         </div>
         <div class="remote-actions">
           <NTag v-if="state.activeDeviceId === device.id" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
-          <NButton v-else :disabled="disabled" @click="switchTo(device)">{{ t('remoteDevices.connect') }}</NButton>
-          <NButton type="primary" secondary :disabled="disabled || state.activeDeviceId === device.id" :aria-label="t('remoteDevices.deleteTitle') + ' ' + device.name" @click="remove(device)">{{ t('common.delete') }}</NButton>
+          <NButton v-else :disabled="disabled" :loading="opening.has(device.id)" @click="openWindow(device.id)">{{ t('remoteDevices.connect') }}</NButton>
+          <NButton type="primary" secondary :disabled="disabled || opening.has(device.id) || state.activeDeviceId === device.id" :aria-label="t('remoteDevices.deleteTitle') + ' ' + device.name" @click="remove(device)">{{ t('common.delete') }}</NButton>
         </div>
       </article>
     </template>
@@ -141,7 +145,12 @@ onMounted(load)
       :close-on-esc="!busy"
       :closable="!busy"
     >
-      <NForm @submit.prevent="add">
+      <NRadioGroup v-if="cloudEnabled" v-model:value="method" :disabled="busy" class="add-method" :aria-label="t('remoteDevices.add')">
+        <NRadioButton value="url" :disabled="!state">URL</NRadioButton>
+        <NRadioButton value="pairing">{{ t('sidebar.remoteCode') }}</NRadioButton>
+      </NRadioGroup>
+      <RemotePairingForm v-if="cloudEnabled && method === 'pairing'" @started="showConnection" @cancel="showAdd = false" />
+      <NForm v-else @submit.prevent="add">
         <NFormItem :label="t('remoteDevices.name')" :label-props="{ for: 'remote-device-name' }">
           <NInput v-model:value="form.name" :input-props="{ id: 'remote-device-name' }" :placeholder="t('remoteDevices.namePlaceholder')" :maxlength="80" :disabled="busy" autofocus />
         </NFormItem>
@@ -179,6 +188,9 @@ onMounted(load)
 }
 
 .remote-toolbar, .remote-device { justify-content: space-between; }
+.remote-toolbar { flex-wrap: wrap; }
+.remote-toolbar .remote-actions { max-width: 100%; }
+.add-method { margin-bottom: 20px; }
 .remote-toolbar h3 { margin: 0; font-size: 16px; }
 .remote-device {
   padding: 16px;
@@ -193,6 +205,10 @@ onMounted(load)
 .remote-actions { flex-shrink: 0; flex-wrap: wrap; }
 .remote-empty { padding: 32px 0; }
 .remote-form-actions { justify-content: flex-end; margin-top: 20px; }
+
+@media (min-width: ($breakpoint-mobile + 1px)) {
+  .remote-toolbar > :first-child { flex: 1 1 240px; }
+}
 
 @media (max-width: $breakpoint-mobile) {
   .remote-devices-panel { padding: 12px; }

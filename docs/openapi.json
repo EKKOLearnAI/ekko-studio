@@ -610,7 +610,20 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/auth/app-login": {
@@ -27328,6 +27341,15 @@
                 "1"
               ]
             }
+          },
+          {
+            "name": "workspaceRoot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Check the expected session workspace and Profile and restrict paths to that directory. Not available for shared sessions."
           }
         ],
         "x-session-share-permission": "workspaceRead"
@@ -27651,6 +27673,76 @@
         "x-session-share-permission": "workspaceWrite"
       }
     },
+    "/api/studio/sessions/{id}/workspace-file/upload": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Save a completed App upload as a new session workspace file",
+        "description": "Requires the same authenticated user and Profile as the staged upload. The destination path is relative to the current workspace. Existing files are never replaced.",
+        "operationId": "uploadWorkspaceFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Workspace changed, upload incomplete or destination already exists."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceRoot",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Check the expected session workspace and Profile and restrict paths to that directory. Not available for shared sessions."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "uploadId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "uploadId",
+                  "path"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/sessions/{id}/workspace-file/write": {
       "put": {
         "tags": [
@@ -27766,6 +27858,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "workspaceRoot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Check the expected session workspace and Profile and restrict paths to that directory. Not available for shared sessions."
           }
         ],
         "x-session-share-permission": "workspaceRead"

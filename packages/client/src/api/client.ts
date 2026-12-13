@@ -1,6 +1,7 @@
 import { deploymentBasePath } from '@/utils/deployment-url'
 import router from '@/router'
 import { invalidateAuth } from './auth-invalidation'
+import { usingWorkspaceTransport, workspaceRequest } from './studio/cloud-service-client'
 
 const DEFAULT_BASE_URL = ''
 const ACTIVE_PROFILE_STORAGE_KEY = 'hermes_active_profile_name'
@@ -214,6 +215,7 @@ function responseErrorCode(text: string): string | undefined {
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (usingWorkspaceTransport()) return workspaceRequest<T>(path, options)
   const selectedProfile = modelSettingsRequestProfile(path)
   await ensureDesktopAuthReady()
   const base = getBaseUrl()

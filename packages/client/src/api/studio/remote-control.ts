@@ -52,16 +52,31 @@ export type RemoteRequest = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATC
 let sequence = 0
 
 // This transport is deliberately separate from the authenticated local request client.
-export async function relayRequest<T>(socket: Socket, path: string, options: RemoteRequest = {}): Promise<T> {
+export async function relayHttp(socket: Socket, path: string,
+  options: RemoteRequest & { bytes?: ArrayBuffer; download?: boolean } = {}) {
   if (!socket.connected || !path.startsWith('/api/')) throw new Error('remote_unavailable')
-  const response = await socket.timeout(30000).emitWithAck('http.request', {
+  const media = !!options.bytes || options.download
+  const response = await socket.timeout(media ? 120000 : 30000).emitWithAck('http.request', {
     id: 'studio-' + (++sequence), method: options.method || 'GET', path,
-    headers: { accept: 'application/json', ...(options.profile ? { 'x-hermes-profile': options.profile } : {}),
-      ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { accept: options.download ? '*/*' : 'application/json', ...(options.profile ? { 'x-hermes-profile': options.profile } : {}),
+      ...(options.bytes ? { 'content-type': 'application/octet-stream' }
+        : options.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    ...(options.bytes && { bodyBytes: options.bytes }),
+    ...(options.download && { streamBinary: true }),
+    ...(media && { timeoutMs: 110000 }),
     body: options.body,
   })
-  if (!socket.connected || response?.error || !(response?.status >= 200 && response.status < 300)) {
-    throw new Error(response?.error?.code || 'remote_request_failed')
+  if (!socket.connected || response?.error || response?.truncated || !(response?.status >= 200 && response.status < 300)) {
+    let body = response?.body
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body) } catch { body = null }
+    }
+    throw new Error(response?.error?.code || body?.code || (response?.status ? 'http_' + response.status : 'remote_request_failed'))
   }
+  return response
+}
+
+export async function relayRequest<T>(socket: Socket, path: string, options: RemoteRequest & { bytes?: ArrayBuffer } = {}): Promise<T> {
+  const response = await relayHttp(socket, path, options)
   return (typeof response.body === 'string' && response.body ? JSON.parse(response.body) : response.body) as T
 }

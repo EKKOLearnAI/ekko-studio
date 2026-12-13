@@ -19,10 +19,22 @@ function desktopWindowKind(): DesktopWindowKind {
 const REMOTE_SERVER_MODE = process.argv.includes('--hermes-remote-mode')
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
+  ...(!REMOTE_SERVER_MODE && desktopWindowKind() === 'main' ? { cloudWorkspace: {
+    focus: (id: string) => ipcRenderer.send('cloud-workspace:focus', id),
+    open: (id: string, identity: unknown) => ipcRenderer.invoke('cloud-workspace:open', id, identity),
+    update: (id: string, data: unknown) => ipcRenderer.send('cloud-workspace:update', id, data),
+    onCommand: (callback: (id: string, data: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, id: string, data: unknown) => callback(id, data)
+      ipcRenderer.on('cloud-workspace:command', listener)
+      return () => ipcRenderer.removeListener('cloud-workspace:command', listener)
+    },
+  } } : {}),
   ...(desktopWindowKind() === 'main' ? { remoteDevices: {
     list: (): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-list'),
     add: (input: { name: string; serverUrl: string }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
     remove: (id: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-remove', id),
+    openWindow: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-switch', id),
+    // Older URL-hosted clients still use this name.
     switchTo: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-switch', id),
     returnLocal: (): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-return-local'),
   } } : {}),

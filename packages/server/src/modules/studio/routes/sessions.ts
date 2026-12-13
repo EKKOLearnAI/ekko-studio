@@ -38,6 +38,7 @@ sessionRoutes.get('/api/studio/sessions/:id/workspace-files/list', ctrl.listWork
 sessionRoutes.get('/api/studio/sessions/:id/workspace-file/diff', ctrl.diffWorkspaceFile)
 sessionRoutes.get('/api/studio/sessions/:id/workspace-file/read', ctrl.readWorkspaceFile)
 sessionRoutes.get('/api/studio/sessions/:id/workspace-file/content', ctrl.readWorkspaceFileContent)
+sessionRoutes.post('/api/studio/sessions/:id/workspace-file/upload', ctrl.uploadWorkspaceFile)
 sessionRoutes.put('/api/studio/sessions/:id/workspace-file/write', ctrl.writeWorkspaceFile)
 sessionRoutes.post('/api/studio/sessions/:id/workspace-file/mkdir', ctrl.mkdirWorkspaceFile)
 sessionRoutes.delete('/api/studio/sessions/:id/workspace-file/delete', ctrl.deleteWorkspaceFile)

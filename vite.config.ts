@@ -59,6 +59,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         app: resolve(__dirname, 'packages/client/index.html'),
+        cloudChat: resolve(__dirname, 'packages/client/cloud-chat.html'),
         plugin: resolve(__dirname, 'packages/client/plugin-frame.html'),
       },
       output: {

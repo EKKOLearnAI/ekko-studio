@@ -24,7 +24,7 @@ interface DeviceOperation {
   token: string
   kind: 'switch' | 'remove'
   target: { id: string | null; name: string; serverUrl: string | null }
-  stage: 'confirm' | 'checking' | 'restarting' | 'error'
+  stage: 'confirm' | 'checking' | 'error'
   startedAt: number | null
   error: string | null
 }
@@ -111,10 +111,9 @@ export class NativeDeviceSwitcher {
       this.authorize(event)
       this.requestOperation('switch', id)
     })
-    ipcMain.handle(channel('confirm'), (event, token: unknown, mode: unknown) => {
+    ipcMain.handle(channel('confirm'), (event, token: unknown) => {
       this.authorizeAction(event, token)
-      if (mode !== undefined && mode !== 'current' && mode !== 'new') throw new Error('Invalid device open mode')
-      return this.confirmOperation(mode === 'new')
+      return this.confirmOperation()
     })
     ipcMain.handle(channel('cancel'), (event, token: unknown) => {
       this.authorizeAction(event, token)
@@ -199,7 +198,7 @@ export class NativeDeviceSwitcher {
     if (this.disposed) return
     const labels = nativeDeviceLabels(this.locale)
     if (this.manager && !this.manager.isDestroyed()) this.manager.setTitle(labels.manageTitle)
-    if (this.actionWindow && !this.actionWindow.isDestroyed()) this.actionWindow.setTitle(this.operation?.kind === 'remove' ? labels.deleteTitle : labels.switchTitle)
+    if (this.actionWindow && !this.actionWindow.isDestroyed()) this.actionWindow.setTitle(this.operation?.kind === 'remove' ? labels.deleteTitle : labels.openNew)
     for (const contents of this.documents.keys()) if (!contents.isDestroyed()) contents.send('studio-native-devices:changed')
   }
 
@@ -245,7 +244,7 @@ export class NativeDeviceSwitcher {
     this.closeMenu()
     this.operation = { token: randomUUID(), kind, target, stage: 'confirm', startedAt: null, error: null }
     const parent = this.manager && !this.manager.isDestroyed() && this.manager.isVisible() ? this.manager : this.window
-    const action = new BrowserWindow({ width: 480, height: 420, useContentSize: true, resizable: false, minimizable: false, maximizable: false, parent, modal: true, autoHideMenuBar: true, title: kind === 'switch' ? nativeDeviceLabels(this.locale).switchTitle : nativeDeviceLabels(this.locale).deleteTitle, show: false, webPreferences: this.preferences() })
+    const action = new BrowserWindow({ width: 480, height: 420, useContentSize: true, resizable: false, minimizable: false, maximizable: false, parent, modal: true, autoHideMenuBar: true, title: kind === 'switch' ? nativeDeviceLabels(this.locale).openNew : nativeDeviceLabels(this.locale).deleteTitle, show: false, webPreferences: this.preferences() })
     this.actionWindow = action
     this.prepareWindow(action, 'action')
     action.once('closed', () => {
@@ -257,7 +256,7 @@ export class NativeDeviceSwitcher {
     this.refresh()
   }
 
-  private async confirmOperation(newInstance = false) {
+  private async confirmOperation() {
     if (this.busy) throw new Error('REMOTE_DEVICE_BUSY')
     const operation = this.operation!
     if (!['confirm', 'error'].includes(operation.stage)) throw new Error('REMOTE_DEVICE_BUSY')
@@ -274,19 +273,9 @@ export class NativeDeviceSwitcher {
     // activated. Closing it afterwards would reactivate its parent over the target.
     this.actionWindow?.hide()
     try {
-      if (newInstance) {
-        await this.devices().openInNewInstance(operation.target.id)
-        if (this.disposed) return
-        this.finishWindowHandoff()
-        return
-      }
-      const outcome = await this.devices().switchTo(operation.target.id)
-      if (outcome === 'focused' && !this.disposed) {
-        this.finishWindowHandoff()
-        return
-      }
-      if (this.disposed) return
-      operation.stage = 'restarting'
+      await this.devices().openInNewInstance(operation.target.id)
+      if (!this.disposed) this.finishWindowHandoff()
+      return
     } catch (error) {
       if (this.disposed) return
       operation.stage = 'error';operation.error = this.errorCode(error)

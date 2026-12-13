@@ -31,13 +31,4 @@ export async function fetchAuthenticatedBlob(
   return response.blob()
 }
 
-export function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-}
+export { saveBlob } from '../../utils/save-blob'

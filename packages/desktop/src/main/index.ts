@@ -51,6 +51,7 @@ import { desktopPreloadArguments, remoteReadyTimeoutMs, resolveRemoteServerUrl, 
 import { DesktopRemoteDevices } from './remote-devices'
 import { NativeDeviceSwitcher } from './native-device-switcher'
 import { registerRemoteDevicesIpc } from './remote-devices-ipc'
+import { registerCloudWorkspace } from './cloud-workspace'
 import { desktopDeviceStoragePaths, desktopWindowSession } from './desktop-device-storage'
 import {
   ensureDesktopRuntime,
@@ -216,10 +217,7 @@ function desktopRemoteDevices(): DesktopRemoteDevices {
   return remoteDevices ??= new DesktopRemoteDevices({
     home: webUiHome(),
     activeServerUrl: activeRemoteServerUrl,
-    env: process.env,
     checkReady: url => waitForRemoteServerReady(url, remoteReadyTimeoutMs()),
-    restart: () => scheduleAppRestart(250),
-    immutableDevice: Boolean(process.env[DEVICE_INSTANCE_ENV]),
     focusInstance: url => focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), url)),
     openInstance: async (serverUrl, devices) => {
       if (await focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), serverUrl))) return
@@ -546,7 +544,7 @@ function updateTrayMenu() {
       enabled: !isBootstrapping && !appLifecycle.isQuitting,
       click: async () => {
         try {
-          await desktopRemoteDevices().switchTo(null)
+          await desktopRemoteDevices().openInNewInstance(null)
         } catch {
           dialog.showErrorBox('Ekko Studio', t('desktop.switchDeviceFailed'))
         }
@@ -1177,8 +1175,7 @@ async function loadServiceFailurePage(error: unknown, title = t('desktop.failedS
           try { await window.hermesDesktop.remoteDevices.returnLocal() }
           catch {
             document.getElementById('switch-error').textContent = ${JSON.stringify(t('desktop.switchDeviceFailed'))}
-            this.disabled = false
-          }
+          } finally { this.disabled = false }
         })
       </script>
     </main>
@@ -1213,10 +1210,10 @@ async function recoverUnexpectedWebUiExit(details: { code: number | null; signal
   if (!serverUrl) await loadServiceFailurePage(error)
 }
 
-ipcMain.handle('hermes-desktop:get-token', () => {
+ipcMain.handle('hermes-desktop:get-token', event => {
   // The shared token authorizes the locally spawned server only. Never hand
   // it to a remote page: it is useless there and would leak desktop state.
-  return activeRemoteServerUrl ? '' : getToken()
+  return activeRemoteServerUrl || !isTrustedDesktopWindowSender(event.sender) ? '' : getToken()
 })
 ipcMain.handle('hermes-desktop:restart-app', event => {
   requireDesktopUpdaterSender(event)
@@ -1226,6 +1223,8 @@ ipcMain.handle('hermes-desktop:restart-app', event => {
   }
   return scheduleAppRestart()
 })
+registerCloudWorkspace(() => mainWindow && !mainWindow.isDestroyed() && !activeRemoteServerUrl && serverUrl
+  ? { window: mainWindow, serverUrl, home: app.getPath('sessionData') } : null)
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,

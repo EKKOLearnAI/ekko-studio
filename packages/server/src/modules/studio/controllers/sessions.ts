@@ -87,6 +87,7 @@ import { getMessageSelectionGroups } from '../public/sessions'
 import { isSensitivePath, MAX_EDIT_SIZE } from '../services/files/file-policy'
 import { fileContent, statIfPresent, renameWithoutOverwrite } from '../services/files/file-operations'
 import { serveWorkspaceFile } from '../services/files/file-preview'
+import { publishWorkspaceUpload, resolveTransferPath } from '../services/files/workspace-transfer'
 import { decorateWorkspaceEntries, getWorkspaceFileGitDiff } from '../services/files/workspace-git-status'
 import { copyFile, mkdir, readFile, readdir, rm as fsRm, stat as fsStat, writeFile } from 'fs/promises'
 import { normalize as pathNormalize, resolve as pathResolve } from 'path'
@@ -886,6 +887,12 @@ async function resolveSessionWorkspacePath(
   if (denySessionAccess(ctx, session)) throw Object.assign(new Error('Forbidden'), { code: 'forbidden', status: 403, handled: true })
   const workspace = String(session.workspace || '').trim()
   const shareAccess = ctx.state?.sessionShare
+  if (ctx.query?.workspaceRoot !== undefined) {
+    if (shareAccess || !ctx.state?.user?.id) throw Object.assign(new Error('Forbidden'), { status: 403 })
+    const resolved = await resolveTransferPath(session, ctx.state?.profile?.name, ctx.query.workspaceRoot,
+      relativePathValue, options.allowEmpty)
+    return { session, ...resolved }
+  }
   if (shareAccess && typeof relativePathValue === 'string' && isAbsoluteWorkspacePath(relativePathValue)) {
     const fullPath = await authorizeShareFile(shareAccess, ctx.state.sessionShareFileAction || 'workspaceRead', relativePathValue)
     return { session, workspace, relativePath: relativePathValue, fullPath }
@@ -935,6 +942,7 @@ export async function listWorkspaceFiles(ctx: any) {
       } catch { return null }
     }))).filter((entry): entry is typeof entries[number] => entry !== null) : entries
     const mapped = (await Promise.all(visibleEntries.map(async entry => {
+      if (ctx.query.workspaceRoot !== undefined && !entry.isFile() && !entry.isDirectory()) return null
       const entryFullPath = pathResolve(fullPath, entry.name)
       const stat = await statIfPresent(entryFullPath)
       if (!stat) return null
@@ -951,6 +959,13 @@ export async function listWorkspaceFiles(ctx: any) {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
       return a.name.localeCompare(b.name)
     })
+    if (ctx.query.workspaceRoot !== undefined) {
+      // The cloud file browser does not use Git decorations. Avoid a repository
+      // scan and repeated absolute paths in the relay response.
+      ctx.body = { path: relativePath, entries: mapped.map(({ name, path, isDir, size, modTime }) =>
+        ({ name, path, isDir, size, modTime })) }
+      return
+    }
     const decorated = await decorateWorkspaceEntries(workspace, relativePath, mapped)
     ctx.body = {
       entries: decorated.entries,
@@ -1005,6 +1020,24 @@ export async function readWorkspaceFileContent(ctx: any) {
     const download = ctx.query?.download === '1'
     const text = ctx.query?.text === '1'
     await serveWorkspaceFile(ctx, fullPath, relativePath, download, text)
+  } catch (err: any) {
+    handleWorkspaceFileError(ctx, err)
+  }
+}
+
+export async function uploadWorkspaceFile(ctx: any) {
+  try {
+    const { uploadId, path } = ctx.request.body || {}
+    if (!ctx.query.workspaceRoot || typeof uploadId !== 'string' || !uploadId || typeof path !== 'string') {
+      ctx.status = 400
+      ctx.body = { error: 'Missing workspace, upload or destination' }
+      return
+    }
+    const target = await resolveSessionWorkspaceFile(ctx, path)
+    await publishWorkspaceUpload(target, {
+      id: uploadId, owner: String(ctx.state.user.id), profile: ctx.state.profile.name,
+    })
+    ctx.body = { ok: true, path: target.relativePath }
   } catch (err: any) {
     handleWorkspaceFileError(ctx, err)
   }

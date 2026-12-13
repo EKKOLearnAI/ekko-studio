@@ -89,26 +89,25 @@ function setup(devices: Partial<DesktopRemoteDevices>) {
   invoke('switch', toolbar, 'remote')
   const action = windows[0]
   const state = () => invoke('state', toolbar) as { busy: boolean; operation: { token: string; stage: string } | null }
-  const confirm = (mode: 'new' | 'current') => invoke('confirm', action.webContents, state().operation!.token, mode)
+  const confirm = () => invoke('confirm', action.webContents, state().operation!.token)
   return { host, toolbar, action, state, confirm }
 }
 
 describe('native device switching', () => {
-  it.each(['new', 'current'] as const)('restores the source toolbar after a successful %s window handoff', async (mode) => {
+  it('restores the source toolbar after opening a separate device window', async () => {
     const openInNewInstance = vi.fn(async () => {})
-    const switchTo = vi.fn(async () => 'focused' as const)
-    const { host, toolbar, state, confirm, action } = setup({ openInNewInstance, switchTo })
+    const { host, toolbar, state, confirm, action } = setup({ openInNewInstance })
     let published: { busy: boolean; stage: string | null } | undefined
     vi.mocked(toolbar.send).mockImplementation(() => {
       const snapshot = state()
       published = { busy: snapshot.busy, stage: snapshot.operation?.stage ?? null }
     })
 
-    const completion = confirm(mode)
+    const completion = confirm()
     expect(state().busy).toBe(true)
     await completion
 
-    expect(mode === 'new' ? openInNewInstance : switchTo).toHaveBeenCalledWith('remote')
+    expect(openInNewInstance).toHaveBeenCalledWith('remote')
     expect(published).toEqual({ busy: false, stage: null })
     expect(state().operation).toBeNull()
     expect(host.setProgressBar).toHaveBeenLastCalledWith(-1)
@@ -117,18 +116,11 @@ describe('native device switching', () => {
     expect(windows).toHaveLength(2)
   })
 
-  it('keeps the switch pending when the source window is restarting', async () => {
-    const { confirm, state, action } = setup({ switchTo: vi.fn(async () => {}) })
-    await confirm('current')
-    expect(state()).toMatchObject({ busy: true, operation: { stage: 'restarting' } })
-    expect(action.isDestroyed()).toBe(false)
-  })
-
   it('keeps the modal and error available for a retry when opening fails', async () => {
     const { confirm, state, action } = setup({
       openInNewInstance: vi.fn(async () => { throw new Error('REMOTE_DEVICE_FAILED') }),
     })
-    await confirm('new')
+    await confirm()
     expect(state()).toMatchObject({ busy: false, operation: { stage: 'error' } })
     expect(action.isDestroyed()).toBe(false)
   })

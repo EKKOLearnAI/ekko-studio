@@ -360,7 +360,16 @@ export async function listForApp(ctx: any) {
     const activeProfileName = requestedProfileName(ctx)
     const profiles = filterProfilesForUser(ctx, filterVisibleProfiles(listProfilesFromDisk(activeProfileName)))
 
-    ctx.body = { profiles: await attachAppProfileAvatars(profiles) }
+    // Cloud controllers cannot call /api/auth/*. Report only the authenticated
+    // pairing identity and the workspace protocol, never a login credential.
+    const user = ctx.state?.user
+    ctx.body = {
+      profiles: await attachAppProfileAvatars(profiles),
+      ...(ctx.query?.workspace === 'chat' && user && !ctx.state.sessionShare
+        ? { workspace: { version: 1, userId: user.id, username: user.username, files: true, globalAgent: true,
+          terminal: user.role === 'super_admin' } }
+        : {}),
+    }
   } catch (err: any) {
     ctx.status = 500
     ctx.body = { error: err.message }

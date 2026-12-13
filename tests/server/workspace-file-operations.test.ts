@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { LocalFileProvider } from '../../packages/server/src/modules/studio/services/files/file-provider'
 import { statIfPresent } from '../../packages/server/src/modules/studio/services/files/file-operations'
 import { serveWorkspaceFile } from '../../packages/server/src/modules/studio/services/files/file-preview'
-import { abortAppUpload, openAppUpload } from '../../packages/server/src/modules/studio/services/files/app-upload'
+import { abortAppUpload, appendAppUploadChunk, openAppUpload } from '../../packages/server/src/modules/studio/services/files/app-upload'
+import { publishWorkspaceUpload, resolveTransferPath } from '../../packages/server/src/modules/studio/services/files/workspace-transfer'
 
 const roots: string[] = []
 async function fixture() {
@@ -14,6 +15,43 @@ async function fixture() {
   return root
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
+
+it('resolves only paths inside the selected session workspace and Profile', async () => {
+  const workspace = await fixture()
+  const other = await fixture()
+  const session = { workspace, profile: 'work' }
+  await symlink(other, join(workspace, 'out'), 'junction')
+  expect(await resolveTransferPath(session, 'work', workspace, '', true)).toMatchObject({ fullPath: workspace, relativePath: '' })
+  for (const path of ['../a', '/a', 'a/../x', 'a\\x', 'C:/x', 'out/file', ' x ', 'a//b']) {
+    await expect(resolveTransferPath(session, 'work', workspace, path)).rejects.toMatchObject({ code: 'invalid_path' })
+  }
+  await expect(resolveTransferPath(session, 'other', workspace, 'x')).rejects.toMatchObject({ code: 'workspace_changed' })
+  await expect(resolveTransferPath(session, 'work', other, 'x')).rejects.toMatchObject({ code: 'workspace_changed' })
+  await expect(resolveTransferPath({}, 'default', workspace, 'x')).rejects.toMatchObject({ code: 'workspace_changed' })
+})
+
+it('publishes a completed upload only once for its owner, without replacing files', async () => {
+  const workspace = await fixture()
+  const uploadDir = await fixture()
+  const input = { id: 'cloud-upload', owner: '10', profile: 'default', name: 'data.bin', size: 3, uploadDir }
+  const target = await resolveTransferPath({ workspace }, input.profile, workspace, input.name)
+  await openAppUpload(input)
+  await expect(publishWorkspaceUpload(target, input)).rejects.toMatchObject({ code: 'upload_incomplete' })
+  const bytes = Buffer.from([0, 255, 42])
+  await appendAppUploadChunk({ ...input, offset: 0, bytes })
+  for (const changes of [{ owner: '20' }, { profile: 'other' }]) {
+    await expect(publishWorkspaceUpload(target, { ...input, ...changes })).rejects.toMatchObject({ code: 'upload_forbidden' })
+  }
+  const sensitive = await resolveTransferPath({ workspace }, input.profile, workspace, '.ENV')
+  await expect(publishWorkspaceUpload(sensitive, input)).rejects.toMatchObject({ code: 'permission_denied' })
+  expect(await readdir(workspace)).toEqual([])
+  await publishWorkspaceUpload(target, input)
+  await expect(publishWorkspaceUpload(target, input)).rejects.toMatchObject({ code: 'upload_not_found' })
+  await openAppUpload({ ...input, size: 0 })
+  await expect(publishWorkspaceUpload(target, input)).rejects.toMatchObject({ code: 'EEXIST' })
+  expect(await readFile(target.fullPath)).toEqual(bytes)
+  expect(await readdir(uploadDir)).toEqual([])
+})
 
 it('keeps existing contents on conflicting creates and renames', async () => {
   const root = await fixture()

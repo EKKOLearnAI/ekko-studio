@@ -37,6 +37,7 @@ import { useProfilesStore } from "@/stores/hermes/profiles";
 import { usePersonPresenceStore } from '@/stores/hermes/person-presence';
 import { isStoredSuperAdmin } from "@/api/client";
 import AuthEventListener from "@/components/auth/AuthEventListener.vue";
+import { useRemoteControlStore } from "@/stores/remote-control";
 import { desktopBridge } from "@/utils/desktop-bridge";
 import { naiveLocaleFor } from "@/constants/naiveLocale";
 import { naiveRtlFor } from "@/constants/naiveRtl";
@@ -70,6 +71,10 @@ const CodingAgentConfigSidebar = defineAsyncComponent(
 );
 const DesktopTitleBar = defineAsyncComponent(
   async () => (await import("@/components/layout/DesktopTitleBar.vue")).default,
+);
+const remote = desktopBridge()?.cloudWorkspace ? useRemoteControlStore() : null;
+const RemoteControlModal = defineAsyncComponent(
+  () => import("@/components/layout/RemoteControlModal.vue"),
 );
 const SessionSearchModal = defineAsyncComponent(
   async () =>
@@ -450,6 +455,7 @@ useKeyboard();
               </div>
             </div>
           </div>
+          <RemoteControlModal v-if="remote?.picker" v-model:show="remote.picker" />
           <WebPet v-if="showWebPet" />
           <SessionSearchModal
             v-if="

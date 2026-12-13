@@ -1,11 +1,13 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHashHistory } from 'vue-router'
 import { hasApiKey, isStoredSuperAdmin } from '@/api/client'
 import { hasDesktopBrowserBridge } from '@/utils/desktop-bridge'
 import { resolveLoginRedirect } from '@/utils/login-redirect'
 import { captureProviderImport } from '@/utils/provider-import'
 
 const router = createRouter({
-  history: createWebHashHistory(),
+  // Shared request helpers import this module even without mounting the main
+  // router. Never rewrite the isolated renderer's trusted entry URL.
+  history: typeof window !== 'undefined' && 'cloudChat' in window ? createMemoryHistory() : createWebHashHistory(),
   routes: [
     { path: '/home', name: 'studio.start', component: { render: () => null } },
     { path: '/studio/plugins', name: 'studio.plugins', component: () => import('@/views/StudioPluginsView.vue') },

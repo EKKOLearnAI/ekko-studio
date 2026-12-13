@@ -2270,6 +2270,22 @@ for (const base of [
   write.responses['409'] = { description: 'A file or directory already exists at this path.' }
   openapi.paths[base + '/rename'].post.responses['409'] = { description: 'The destination already exists.' }
 }
+const uploadToWorkspace = openapi.paths['/api/studio/sessions/{id}/workspace-file/upload'].post
+uploadToWorkspace.summary = 'Save a completed App upload as a new session workspace file'
+uploadToWorkspace.description = 'Requires the same authenticated user and Profile as the staged upload. The destination path is relative to the current workspace. Existing files are never replaced.'
+uploadToWorkspace.requestBody.content['application/json'].schema.required = ['uploadId', 'path']
+uploadToWorkspace.responses['409'] = { description: 'Workspace changed, upload incomplete or destination already exists.' }
+for (const operation of [
+  uploadToWorkspace,
+  openapi.paths['/api/studio/sessions/{id}/workspace-files/list'].get,
+  openapi.paths['/api/studio/sessions/{id}/workspace-file/content'].get,
+]) {
+  operation.parameters = operation.parameters.filter(param => param.name !== 'workspaceRoot')
+  operation.parameters.push({
+    name: 'workspaceRoot', in: 'query', required: operation === uploadToWorkspace, schema: { type: 'string' },
+    description: 'Check the expected session workspace and Profile and restrict paths to that directory. Not available for shared sessions.',
+  })
+}
 writeFileSync(outputPath, JSON.stringify(openapi, null, 2))
 
 console.log(`✓ Generated OpenAPI spec: ${outputPath}`)

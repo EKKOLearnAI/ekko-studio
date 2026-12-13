@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { normalizeRemoteServerUrl, requireRemoteServerRootUrl, REMOTE_SERVER_SETTINGS_NAME, REMOTE_SERVER_URL_ENV } from './remote-server'
+import { normalizeRemoteServerUrl, requireRemoteServerRootUrl, REMOTE_SERVER_SETTINGS_NAME } from './remote-server'
 
 export interface DesktopRemoteDevice {
   id: string
@@ -23,12 +23,9 @@ interface Settings {
 interface Options {
   home: string
   activeServerUrl: string | null
-  env: NodeJS.ProcessEnv
   checkReady: (url: string) => Promise<void>
-  restart: () => boolean
-  immutableDevice?: boolean
   focusInstance?: (serverUrl: string | null) => Promise<boolean>
-  openInstance?: (serverUrl: string | null, devices: DesktopRemoteDevice[]) => Promise<void>
+  openInstance: (serverUrl: string | null, devices: DesktopRemoteDevice[]) => Promise<void>
 }
 
 function fail(code: string): never {
@@ -39,13 +36,13 @@ function fail(code: string): never {
 export class DesktopRemoteDevices {
   private readonly file: string
   private settings: Settings
-  private switching = false
+  private readonly opening = new Set<string | null>()
 
   constructor(private readonly options: Options) {
     this.file = join(options.home, REMOTE_SERVER_SETTINGS_NAME)
     this.settings = this.read()
     // Import the legacy single URL and the current environment override, so both
-    // remain available after the first switch back to the local device.
+    // remain available when new windows are opened.
     for (const url of [this.settings.serverUrl, options.activeServerUrl]) {
       if (url && !this.settings.devices.some(device => device.serverUrl === url)) {
         this.settings.devices.push({ id: randomUUID(), name: new URL(url).host, serverUrl: url })
@@ -102,7 +99,6 @@ export class DesktopRemoteDevices {
   }
 
   add(input: unknown): DesktopRemoteDevicesState {
-    if (this.switching) return fail('BUSY')
     const value = input as Partial<DesktopRemoteDevice> | null
     const name = typeof value?.name === 'string' ? value.name.trim() : ''
     if (!name || name.length > 80) return fail('INVALID_NAME')
@@ -118,9 +114,9 @@ export class DesktopRemoteDevices {
   }
 
   remove(id: unknown): DesktopRemoteDevicesState {
-    if (this.switching) return fail('BUSY')
     const device = this.settings.devices.find(row => row.id === id)
     if (!device) return fail('NOT_FOUND')
+    if (this.opening.has(device.serverUrl)) return fail('BUSY')
     if (device.serverUrl === this.options.activeServerUrl) return fail('ACTIVE')
     const devices = this.settings.devices.filter(row => row !== device)
     this.persist({ devices, serverUrl: this.settings.serverUrl === device.serverUrl ? null : this.settings.serverUrl })
@@ -128,54 +124,23 @@ export class DesktopRemoteDevices {
   }
 
   async openInNewInstance(id: unknown): Promise<void> {
-    if (this.switching) return fail('BUSY')
     const device = id === null ? null : this.settings.devices.find(row => row.id === id)
     if (device === undefined) return fail('NOT_FOUND')
-    if (!this.options.openInstance) return fail('RESTART_FAILED')
     const url = device?.serverUrl ?? null
-    if (url) {
-      requireRemoteServerRootUrl(url)
-      try { await this.options.checkReady(url) } catch { return fail('UNREACHABLE') }
-    }
-    try { await this.options.openInstance(url, this.state().devices) }
-    catch { return fail('RESTART_FAILED') }
-  }
-
-  async switchTo(id: unknown): Promise<void | 'focused'> {
-    if (this.switching) return fail('BUSY')
-    const device = id === null ? null : this.settings.devices.find(row => row.id === id)
-    if (device === undefined) return fail('NOT_FOUND')
-    const serverUrl = device?.serverUrl ?? null
-    if (serverUrl === this.options.activeServerUrl) return
-    if (this.options.focusInstance && await this.options.focusInstance(serverUrl)) return 'focused'
-    // A fixed device process must not mutate its identity directory into a
-    // different device. Route to that device owner instead.
-    if (this.options.immutableDevice) {
-      await this.openInNewInstance(id)
-      return 'focused'
-    }
-    if (serverUrl) requireRemoteServerRootUrl(serverUrl)
-    this.switching = true
+    if (url === this.options.activeServerUrl || this.opening.has(url)) return
+    // Each device owns its process, session and startup settings. Reopening an
+    // existing window also works while its server is temporarily unavailable.
+    this.opening.add(url)
     try {
-      if (serverUrl) {
-        try { await this.options.checkReady(serverUrl) } catch { return fail('UNREACHABLE') }
+      if (await this.options.focusInstance?.(url)) return
+      if (url) {
+        requireRemoteServerRootUrl(url)
+        try { await this.options.checkReady(url) } catch { return fail('UNREACHABLE') }
       }
-      const previous = this.settings
-      const envOverride = this.options.env[REMOTE_SERVER_URL_ENV]
-      this.persist({ ...this.settings, serverUrl })
-      // A one-off environment launch must not pin the next UI-requested restart
-      // to the old server. Fresh automated launches can still override the file.
-      delete this.options.env[REMOTE_SERVER_URL_ENV]
-      try {
-        if (!this.options.restart()) return fail('RESTART_FAILED')
-      } catch (error) {
-        if (envOverride !== undefined) this.options.env[REMOTE_SERVER_URL_ENV] = envOverride
-        this.persist(previous)
-        throw error
-      }
-    } catch (error) {
-      this.switching = false
-      throw error
+      try { await this.options.openInstance(url, this.state().devices) }
+      catch { return fail('OPEN_FAILED') }
+    } finally {
+      this.opening.delete(url)
     }
   }
 }

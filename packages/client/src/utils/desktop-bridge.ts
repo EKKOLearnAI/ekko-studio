@@ -186,11 +186,12 @@ export interface DesktopRemoteDevicesBridge {
   list: () => Promise<DesktopRemoteDevicesState>
   add: (input: { name: string; serverUrl: string }) => Promise<DesktopRemoteDevicesState>
   remove: (id: string) => Promise<DesktopRemoteDevicesState>
-  switchTo: (id: string | null) => Promise<void>
+  openWindow: (id: string | null) => Promise<void>
   returnLocal: () => Promise<void>
 }
 
 export interface HermesDesktopBridge {
+  cloudWorkspace?: import('@/api/studio/cloud-chat').WorkspaceHost
   remoteDevices?: DesktopRemoteDevicesBridge
   computerUsePermissions?: {
     claimReminder?: () => Promise<DesktopComputerUsePermissions | null>

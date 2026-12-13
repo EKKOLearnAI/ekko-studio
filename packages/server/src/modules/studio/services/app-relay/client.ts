@@ -46,7 +46,7 @@ const ALLOWED_REQUEST_HEADERS = new Set([
 ])
 const ALLOWED_TERMINAL_CLIENT_EVENTS = new Set(['terminal.capabilities', 'terminal.list', 'terminal.create', 'terminal.attach', 'terminal.read', 'terminal.input', 'terminal.resize', 'terminal.detach', 'terminal.close'])
 const ALLOWED_PLUGIN_CLIENT_EVENTS = new Set(['session.open', 'session.command', 'session.close'])
-const ALLOWED_SOCKET_NAMESPACES = new Set(['/plugins', '/terminal', '/chat-run', '/group-chat', '/workflow', '/group-chat-agent-relay', '/person-presence'])
+const ALLOWED_SOCKET_NAMESPACES = new Set(['/plugins', '/terminal', '/chat-run', '/global-agent', '/group-chat', '/workflow', '/group-chat-agent-relay', '/person-presence'])
 const ALLOWED_GROUP_AGENT_CLIENT_EVENTS = new Set([
   'run.accepted', 'run.completed', 'run.failed', 'agent.event', 'agent.events', 'agent.config.update', 'attachment.read', 'connector.revoke',
 ])
@@ -664,8 +664,10 @@ export class AppRelayClient {
 
     this.closeLocalSocket({ id })
     const localSocket = io(`${this.localBaseUrl}${namespace}`, {
-      forceNew: namespace === '/chat-run' && String(request.query?.session_state) === '1',
-      auth: normalizeSocketAuth(request.auth),
+      // Socket.IO attaches the query to the Manager. Sharing one across
+      // namespaces could give a terminal the preceding chat's source/Profile.
+      forceNew: true,
+      auth: namespace === '/global-agent' ? { token: request.auth?.token } : normalizeSocketAuth(request.auth),
       query: normalizeSocketQuery(request.query),
       transports: ['websocket', 'polling'],
       reconnection: true,
@@ -1324,6 +1326,7 @@ function isMediaHttpRequest(request: AppRelayHttpRequest): boolean {
 }
 
 function isAllowedSocketEvent(namespace: string, event: string): boolean {
+  if (namespace === '/global-agent') return ['resume', 'run', 'abort', 'approval.respond', 'clarify.respond'].includes(event)
   if (namespace === '/plugins') return ALLOWED_PLUGIN_CLIENT_EVENTS.has(event)
   if (namespace === '/person-presence') return event === 'person.activity'
   if (namespace === '/terminal') return ALLOWED_TERMINAL_CLIENT_EVENTS.has(event)
