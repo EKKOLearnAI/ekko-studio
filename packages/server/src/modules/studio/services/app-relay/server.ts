@@ -5,6 +5,7 @@ import { authenticateUserToken, inspectAppUserToken } from '../../middleware/aut
 import { config } from '../../public/config'
 import { logger } from '../../public/logging'
 import { getDeviceId } from '../../public/system-info'
+import { StudioBrowserStreams, type BrowserFrame } from './browser-tcp'
 import { P2PRelaySessions } from './p2p'
 import type { AppConnectionType } from '../../repositories/app-connections-store'
 import {
@@ -165,6 +166,7 @@ export class LocalAppRelayServer {
   private readonly downloadSessions = new RelayDownloadSessions()
   private readonly localBaseUrl: string
   private readonly fetchImpl: typeof fetch
+  private readonly browser: StudioBrowserStreams
   private readonly p2p: P2PRelaySessions
   private readonly configuredMachineId: string
   private readonly entitlementRequired: boolean
@@ -178,7 +180,8 @@ export class LocalAppRelayServer {
     this.localBaseUrl = (options.localBaseUrl || `http://127.0.0.1:${config.port}`).replace(/\/$/, '')
     this.configuredMachineId = String(options.machineId || '').trim()
     this.fetchImpl = options.fetchImpl || fetch
-    this.p2p = new P2PRelaySessions(this.localBaseUrl)
+    this.browser = new StudioBrowserStreams(this.localBaseUrl)
+    this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.entitlementRequired = options.entitlementRequired ?? config.appRelay.entitlementRequired
     this.verifyEntitlementToken = options.verifyEntitlementToken || verifyAppEntitlementToken
     this.inspectEntitlementToken = options.inspectEntitlementToken
@@ -383,6 +386,18 @@ export class LocalAppRelayServer {
     })
     if (socket.data.localUserToken) this.scheduleTokenExpiry(socket)
     if (socket.data.appEntitlement) this.scheduleEntitlementExpiry(socket)
+
+    socket.on('browser.tcp', (frame: BrowserFrame, ack?: (response: unknown) => void) => {
+      if (typeof ack !== 'function') return
+      if (socket.conn.transport.name !== 'websocket') return ack({ error: 'port_unavailable' })
+      void this.browser.handle(socket.id, frame, async () => {
+        if (!await this.authorized(socket)) return false
+        const token = await inspectAppUserToken(String(socket.data.localUserToken || ''))
+        return socket.connected && token?.status === 'active' && token.user?.role === 'super_admin'
+          && token.deviceCode === socket.data.appDeviceCode && token.connectionType === 'lan'
+      }).then(ack, () => ack({ error: 'port_unavailable' }))
+    })
+    socket.once('disconnect', () => this.browser.close(socket.id))
 
     socket.on('p2p.offer', (request: Record<string, any> = {}, ack?: (response: unknown) => void) => {
       void (async () => {

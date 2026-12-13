@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { getP2PNetworkConfig, parseDarwinP2PRoutes, selectP2PNetwork } from '../../packages/server/src/modules/studio/services/app-relay/p2p-network'
 import { clearP2PSTUNCache, resolveP2PSTUN } from '../../packages/server/src/modules/studio/services/app-relay/p2p-stun'
 import { P2PRelaySessions, stripEndOfCandidates } from '../../packages/server/src/modules/studio/services/app-relay/p2p'
-import { P2PAssembler } from '../../packages/server/src/modules/studio/services/app-relay/p2p-wire'
+import { P2PAssembler, encodeP2P, p2pFrames } from '../../packages/server/src/modules/studio/services/app-relay/p2p-wire'
+import { StudioBrowserStreams } from '../../packages/server/src/modules/studio/services/app-relay/browser-tcp'
 
 const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../packages/server/src/modules/studio/public/logging', () => ({
@@ -124,16 +125,18 @@ describe('p2p negotiation', () => {
     logInfo.mockClear()
     vi.stubEnv('STUDIO_P2P_STUN_URLS', '')
     vi.stubEnv('STUDIO_P2P_USE_TCP', undefined)
-    const http = createServer()
+    const http = createServer((_req, res) => res.end('Studio via peer'))
     const io = new Server(http)
     io.of('/app-relay').on('connection', socket => {
       socket.emit('relay.ready', { role: 'app' })
     })
     await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(http.address() as { port: number }).port}`
-    const sessions = new P2PRelaySessions(baseUrl)
+    const browser = new StudioBrowserStreams(baseUrl)
+    const sessions = new P2PRelaySessions(baseUrl, browser)
     const clientPc = new RTCPeerConnection({ iceServers: [] })
     onTestFinished(async () => {
+      browser.closeAll()
       sessions.closeAll()
       await clientPc.close()
       await io.close()
@@ -141,7 +144,7 @@ describe('p2p negotiation', () => {
     const dc = clientPc.createDataChannel('ekko-relay-v1', { ordered: true })
     // werift falls back to Google STUN even with iceServers: [].
     for (const transport of clientPc.iceTransports) transport.connection.stunServer = undefined
-    return { clientPc, dc, sessions }
+    return { clientPc, dc, sessions, browser, port: Number(new URL(baseUrl).port) }
   }
 
   it('establishes direct data channel even when answer delivery is delayed past werift initial 1.55s check timeout', async () => {
@@ -170,8 +173,50 @@ describe('p2p negotiation', () => {
     await new Promise(resolve => setTimeout(resolve, 2200))
     await clientPc.setRemoteDescription({ type: 'answer', sdp: String(answer.sdp) })
     const readyMsg = await ready
-    expect(readyMsg).toEqual({ kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false })
+    expect(readyMsg).toEqual({ kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false, browserTcpV1: true })
   }, 15_000)
+
+  it('carries page bytes on a real peer only after the signaling owner authorized the page', async () => {
+    const { clientPc, dc, sessions, browser, port } = await createNegotiation()
+    const owner = 'p2p:app1'
+    const assembler = new P2PAssembler()
+    const messages = new Map<string, any>()
+    dc.onMessage.subscribe(raw => {
+      const message = assembler.receive(raw.toString())
+      if (message) messages.set(message.id || message.kind, message)
+    })
+    await clientPc.setLocalDescription(await clientPc.createOffer())
+    const answer = await sessions.offer(owner, {
+      type: 'offer', sdp: clientPc.localDescription!.sdp, auth: { token: 'local-token' },
+    })
+    await clientPc.setRemoteDescription({ type: 'answer', sdp: String(answer.sdp) })
+    await expect.poll(() => messages.get('ready')?.browserTcpV1, { timeout: 6000 }).toBe(true)
+    let sequence = 0
+    async function peer(frame: object) {
+      const id = String(++sequence)
+      const request = encodeP2P({ kind: 'request', event: 'browser.tcp', args: [frame], id })
+      for (const part of p2pFrames(request, id)) dc.send(part)
+      await expect.poll(() => messages.has(id), { timeout: 2000 }).toBe(true)
+      return messages.get(id).args[0]
+    }
+    expect(await peer({ action: 'open', port })).toHaveProperty('error')
+    const open = async (key: string) => {
+      const result = await browser.handle(key, { action: 'open', port }, async () => true)
+      if (!('session' in result) || !result.session) throw new Error('open failed')
+      return result
+    }
+    const other = await open('p2p:other')
+    expect(await peer({ action: 'connect', session: other.session })).toEqual({ error: 'port_expired' })
+    const { session } = await open(owner)
+    expect(await peer({ action: 'renew', session })).toHaveProperty('error')
+    const { stream } = await peer({ action: 'connect', session })
+    const data = Buffer.from('GET / HTTP/1.0\r\n\r\n').toString('base64')
+    expect(await peer({ action: 'write', session, stream, data })).toEqual({ ok: true })
+    const response = await peer({ action: 'read', session, stream })
+    expect(Buffer.from(response.data, 'base64').toString()).toContain('Studio via peer')
+    browser.close(owner)
+    expect(await peer({ action: 'connect', session })).toEqual({ error: 'port_expired' })
+  }, 18_000)
 
   it('re-triggers failed UDP ICE checks even after werift marks local gathering completed', async () => {
     // Drop datagrams locally so werift still runs the real ICE checks and retransmission timers.

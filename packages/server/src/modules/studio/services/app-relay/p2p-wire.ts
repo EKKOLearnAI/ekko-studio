@@ -1,5 +1,5 @@
 // Versioned DataChannel framing. Keep compatible with app/api/p2pWire.ts.
-export const P2P_EVENTS = new Set(['http.request', 'http.download.chunk', 'http.download.cancel', 'socket.open', 'socket.event', 'socket.close'])
+export const P2P_EVENTS = new Set(['http.request', 'http.download.chunk', 'http.download.cancel', 'socket.open', 'socket.event', 'socket.close', 'browser.tcp'])
 const MAX_TEXT = 40 * 1024 * 1024
 const CHUNK = 8 * 1024
 
