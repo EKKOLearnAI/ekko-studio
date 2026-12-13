@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -24,6 +25,7 @@ import (
 
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/tsaddr"
+	"tailscale.com/net/tshttpproxy"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
 )
@@ -271,6 +273,31 @@ func (n node) run(in io.Reader, out io.Writer) {
 	}
 }
 
+// This userspace node installs no host routes. Let the OS choose the interface
+// for control connections, including split routes installed by a VPN or TUN.
+// WireGuard, DERP and peer connections stay on the native tsnet paths.
+func newServer(dir, name string) *tsnet.Server {
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	return &tsnet.Server{
+		Dir: dir, Hostname: hostname(name), UserLogf: logger.Discard,
+		SystemDial: dialer.DialContext,
+	}
+}
+
+// A proxy resolved for one destination (e.g. by a PAC file) must not be
+// applied to other hosts, the local Studio or tailnet peers.
+func controlProxy(target *url.URL) (*url.URL, error) {
+	if target.Hostname() != "controlplane.tailscale.com" ||
+		(target.Scheme != "http" && target.Scheme != "https") {
+		return nil, nil
+	}
+	raw := os.Getenv("STUDIO_CONTROL_" + strings.ToUpper(target.Scheme) + "_PROXY")
+	if raw == "" {
+		return nil, nil
+	}
+	return url.Parse(raw)
+}
+
 func main() {
 	if len(os.Args) != 3 {
 		os.Exit(2)
@@ -280,7 +307,10 @@ func main() {
 		os.Exit(2)
 	}
 	name, _ := os.Hostname()
-	s := &tsnet.Server{Dir: os.Args[1], Hostname: hostname(name), UserLogf: logger.Discard}
+	if err := tshttpproxy.SetProxyFunc(controlProxy); err != nil {
+		os.Exit(1)
+	}
+	s := newServer(os.Args[1], name)
 	lc, err := s.LocalClient()
 	if err != nil {
 		os.Exit(1)

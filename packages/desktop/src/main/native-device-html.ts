@@ -7,6 +7,7 @@ const paths = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   chevron: '<path d="m7 10 5 5 5-5"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.83 2.83 0 0 1 4 4L7 21l-5 1 1-5Z"/>',
   trash: '<path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   shield: '<path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/>',
@@ -92,6 +93,7 @@ h2 { font-size:13px; font-weight:600; }
 .menu-item { justify-content:flex-start; width:100%; text-align:start; border:0; padding:8px; gap:8px; font-size:12px; border-radius:var(--device-radius); }
 .menu-item svg { width:15px; height:15px; color:var(--device-secondary); }
 .menu-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.menu-source { color:var(--device-accent); font-size:10px; font-weight:500; }
 .menu-check { width:14px; }
 .menu-check svg { color:var(--device-accent); }
 #device-menu hr { border:0; border-top:var(--device-borderWidth) solid var(--device-overlayBorder); margin:4px 0; }
@@ -140,7 +142,7 @@ input::placeholder { color:var(--device-secondary); }
 const api = window.studioDevices;
 const icons = ${JSON.stringify(icons)};
 const $ = id => document.getElementById(id);
-let labels, latest, working = false, listSignature = '', notice = null;
+let labels, latest, editing, working = false, listSignature = '', notice = null;
 const number = value => new Intl.NumberFormat(latest.locale).format(value);
 function icon(name) { const template = document.createElement('template');template.innerHTML = icons[name];return template.content.firstChild; }
 function text(id, value) { if ($(id)) $(id).textContent = value; }
@@ -180,10 +182,10 @@ function applyAppearance(appearance) {
 function openButton(device, label, iconName) {
  // Start opening independently of the short add/remove form actions.
  const button = makeButton(label, () => {
-  void api.open(device.id).catch(error => status(error, true));
+  void api.open(device.id, device.peerId).catch(error => status(error, true));
  }, iconName);
  button.dataset.action = 'open';
- if (latest.opening.includes(device.id)) {
+ if (device.peerId ? device.opening : latest.opening.includes(device.id)) {
   button.disabled = true;
   button.setAttribute('aria-busy','true');
   button.firstElementChild.replaceWith(Object.assign(document.createElement('span'),{className:'spinner'}));
@@ -193,14 +195,16 @@ function openButton(device, label, iconName) {
 }
 function renderToolbar(data) {
  const current = data.state.devices.find(device => device.id === data.state.activeDeviceId);
- const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || labels.local;
+ const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || data.state.localName || labels.local;
  text('device-label', name);$('device-label').dir = 'auto';
  $('toolbar-icon').replaceChildren(icon(data.state.activeServerUrl ? 'server' : 'monitor'));
  $('device-button').title = name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
  $('device-button').setAttribute('aria-label', labels.title + ': ' + name);
  $('device-button').setAttribute('aria-expanded', String(data.menuOpen));
- const menu = $('device-menu');menu.hidden = !data.menuOpen;menu.replaceChildren();
- for (const device of [{id:null,name:labels.local}, ...data.state.devices]) {
+ const menu = $('device-menu');
+ const focused = data.menuOpen && menu.contains(document.activeElement) ? document.activeElement : null;
+ menu.hidden = !data.menuOpen;menu.replaceChildren();
+ for (const device of [{id:null,name:data.state.localName || labels.local}, ...data.state.devices]) {
   const active = device.id === null ? data.state.activeServerUrl === null : data.state.activeDeviceId === device.id;
   const symbol = device.id === null ? 'monitor' : 'server';
   const item = active ? makeButton('', () => api.dismiss(), symbol) : openButton(device, '', symbol);
@@ -208,19 +212,28 @@ function renderToolbar(data) {
   item.title = (active ? labels.current : labels.open) + ' · ' + device.name + (device.serverUrl ? '\\n' + device.serverUrl : '');
   const name = document.createElement('span');name.className = 'menu-name';name.dir = 'auto';name.textContent = device.name;
   const check = document.createElement('span');check.className = 'menu-check';check.append(icon(active ? 'check' : 'arrow'));
-  item.append(name,check);menu.append(item);
+  item.append(name);
+  if (device.peerId) {
+   item.dataset.peerId = device.peerId;
+   const source = document.createElement('span');source.className = 'menu-source';source.textContent = 'Tailscale';item.append(source);
+  }
+  item.append(check);menu.append(item);
  }
  menu.append(document.createElement('hr'));
  const manage = makeButton(labels.manageTitle, () => api.manage(), 'plus');manage.className = 'menu-item menu-manage';manage.setAttribute('role','menuitem');menu.append(manage);
+ if (focused) {
+  const next = [...menu.querySelectorAll('button:not(:disabled)')].find(button => button.dataset.deviceId === focused.dataset.deviceId);
+  (next || $('device-button')).focus();
+ }
 }
 function renderManager(data) {
  text('title', labels.manageTitle);text('description', labels.description);text('list-title',labels.savedDevices + ' · ' + number(data.state.devices.length+1));
- text('toggle-add-label',labels.add);text('add-title',labels.add);text('name-label',labels.name);text('address-label',labels.address);text('add',labels.add);text('add-hint',labels.addHint);text('storage-note',labels.storedLocally);
+ text('toggle-add-label',labels.add);text('add-title',editing ? labels.rename : labels.add);text('name-label',labels.name);text('address-label',labels.address);text('add',editing ? labels.save : labels.add);text('add-hint',editing ? labels.storedLocally : labels.addHint);text('storage-note',labels.storedLocally);
  $('hide-add').title = labels.close;$('hide-add').setAttribute('aria-label', labels.close);
  const signature = JSON.stringify([data.state,data.opening,working,data.failed,labels]);
  if (signature !== listSignature) {
   listSignature = signature;const list = $('devices');list.replaceChildren();
-  for (const device of data.failed ? [] : [{id:null,name:labels.local,serverUrl:''}, ...data.state.devices]) {
+  for (const device of data.failed ? [] : [{id:null,name:data.state.localName || labels.local,serverUrl:''}, ...data.state.devices]) {
    const active = device.id === null ? data.state.activeServerUrl === null : data.state.activeDeviceId === device.id;
    const card = document.createElement('article');card.className = 'device surface-card';card.dataset.deviceId = device.id || 'local';card.dataset.current = String(active);
    const badge = document.createElement('span');badge.className = 'device-icon';badge.append(icon(device.id ? 'server' : 'monitor'));
@@ -230,6 +243,9 @@ function renderManager(data) {
    const actions = document.createElement('div');actions.className = 'actions';
    if (active) { const tag = document.createElement('span');tag.className = 'current';tag.append(icon('check'), document.createTextNode(labels.current));actions.append(tag); }
    else actions.append(openButton(device, labels.open, 'arrow'));
+   const edit = makeButton('', () => showForm(device), 'edit');
+   edit.className = 'icon-button';edit.dataset.action = 'rename';edit.title = labels.rename;
+   edit.setAttribute('aria-label', labels.rename + ' ' + device.name);actions.append(edit);
    if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active || data.opening.includes(device.id);actions.append(remove); }
    card.append(badge,info,actions);list.append(card);
   }
@@ -275,10 +291,32 @@ if ($('device-button')) {
   }
  });
 }
+function showForm(device) {
+ editing = device;
+ $('add-form').reset();
+ $('address').parentElement.hidden = !!device;
+ $('add-form').hidden = false;
+ $('name').value = device ? device.name : '';
+ render(latest);
+ requestAnimationFrame(() => { $('name').focus();$('name').select(); });
+}
+function hideForm() {
+ editing = undefined;
+ $('add-form').hidden = true;
+ $('toggle-add').setAttribute('aria-expanded','false');
+}
 if ($('add-form')) {
- const setAddOpen = open => { $('add-form').hidden = !open;$('toggle-add').setAttribute('aria-expanded',String(open));if (open) $('name').focus(); };
- $('toggle-add').addEventListener('click', () => setAddOpen($('add-form').hidden));$('hide-add').addEventListener('click', () => setAddOpen(false));
- $('add-form').addEventListener('submit', event => { event.preventDefault();void perform(async () => { await api.add({name:$('name').value,serverUrl:$('address').value});$('add-form').reset();setAddOpen(false);status('saved'); }); });
+ $('toggle-add').addEventListener('click', () => $('add-form').hidden || editing ? showForm() : hideForm());
+ $('hide-add').addEventListener('click', hideForm);
+ $('add-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void perform(async () => {
+   if (editing) await api.rename(editing.id,$('name').value);
+   else await api.add({name:$('name').value,serverUrl:$('address').value});
+   if (!editing) status('saved');
+   hideForm();
+  });
+ });
 }
 if ($('action-confirm')) {
  $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token)));

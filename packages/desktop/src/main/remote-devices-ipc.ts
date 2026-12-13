@@ -32,6 +32,10 @@ export function registerRemoteDevicesIpc(
     context().onChanged?.()
     return state
   })
+  ipcMain.handle('hermes-desktop:remote-devices-rename', (event, id: unknown, name: unknown) => {
+    authorize(event)
+    return devices().rename(id, name)
+  })
   ipcMain.handle('hermes-desktop:remote-devices-remove', (event, id: unknown) => {
     authorize(event)
     const state = devices().remove(id)

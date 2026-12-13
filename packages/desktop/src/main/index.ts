@@ -212,10 +212,23 @@ function scheduleAppRestart(delayMs = 100): boolean {
   return appLifecycle.scheduleRestart(delayMs)
 }
 
+function refreshDeviceTitle() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { devices, activeDeviceId, localName } = desktopRemoteDevices().state()
+  const name = activeRemoteServerUrl ? devices.find(device => device.id === activeDeviceId)?.name : localName
+  if (name) labelDeviceWindow(mainWindow, name)
+}
+
 function desktopRemoteDevices(): DesktopRemoteDevices {
   return remoteDevices ??= new DesktopRemoteDevices({
     home: webUiHome(),
     activeServerUrl: activeRemoteServerUrl,
+    onNamesChanged: () => {
+      refreshDeviceTitle()
+      studioNetwork.refreshNames()
+      nativeDeviceSwitcher?.refresh()
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hermes-desktop:device-names-changed')
+    },
     checkReady: url => waitForRemoteServerReady(url, remoteReadyTimeoutMs()),
     focusInstance: url => focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), url)),
     openInstance: async (serverUrl, devices) => {
@@ -639,15 +652,17 @@ async function createWindow(): Promise<void> {
     },
   })
 
-  if (activeRemoteServerUrl) {
-    let name: string | undefined
-    try {
-      const { devices, activeDeviceId } = desktopRemoteDevices().state()
-      name = devices.find(device => device.id === activeDeviceId)?.name
-    } catch { /* A damaged address book must not prevent recovery. */ }
-    labelDeviceWindow(mainWindow, name || new URL(activeRemoteServerUrl).host)
+  try {
+    const root = process.env.EKKO_STUDIO_DEVICE_ROOT
+    if (activeRemoteServerUrl && root && process.env[DEVICE_INSTANCE_ENV]) {
+      mainWindow.once('closed', desktopRemoteDevices().followActiveName(root))
+    }
+    refreshDeviceTitle()
+  } catch {
+    // A damaged address book must not prevent recovery.
+    if (activeRemoteServerUrl) labelDeviceWindow(mainWindow, new URL(activeRemoteServerUrl).host)
   }
-  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices)
+  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices, process.platform, studioNetwork.menu)
 
   mainWindow.once('ready-to-show', () => {
     if (!START_HIDDEN) showWindowWithFade(true)
@@ -1238,7 +1253,7 @@ ipcMain.handle('hermes-desktop:restart-app', event => {
 const studioNetwork = registerStudioNetwork(webUiHome(), () => ({
   contents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   localURL: activeRemoteServerUrl || isResettingLogin || appLifecycle.isQuitting ? null : serverUrl,
-}))
+}), desktopRemoteDevices)
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,

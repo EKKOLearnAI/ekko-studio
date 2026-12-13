@@ -5,13 +5,15 @@ async function setup(page: Page, password = false, role = 'super_admin') {
   await page.addInitScript(({ blocked, role }) => {
     localStorage.setItem('hermes_api_key', 'test.' + btoa(JSON.stringify({ role, sub: '1' })) + '.fixture')
     const devices = [{ id: 'desk', name: '工作室电脑', serverUrl: 'https://studio.example.com' }]
-    const list = () => ({ activeDeviceId: null, activeServerUrl: null, devices: devices.slice() })
+    let localName: string | undefined
+    const aliases: Record<string, string> = {}
+    const list = () => ({ localName, activeDeviceId: null, activeServerUrl: null, devices: devices.slice() })
     let phase = 'off'
     const state = () => phase !== 'online' ? { phase, peers: [] } : {
       phase, network: 'Ekko Lab', self: { id: 'local', name: 'mac-mini', ip: '100.86.32.18', online: true },
       peers: [
-        { id: 'laptop', name: 'MacBook Pro', ip: '100.86.32.19', online: true },
-        { id: 'linux', name: 'Linux', ip: '100.86.32.20', online: false },
+        { id: 'laptop', name: aliases.laptop || 'MacBook Pro', ip: '100.86.32.19', online: true },
+        { id: 'linux', name: aliases.linux || 'Linux', ip: '100.86.32.20', online: false },
       ],
     }
     const calls: string[] = []
@@ -22,6 +24,11 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         remoteDevices: {
           list,
           add: (device: any) => { devices.push({ ...device, id: 'new' }); return list() },
+          rename: (id: string | null, name: string) => {
+            if (id === null) localName = name
+            else devices.find(d => d.id === id)!.name = name
+            return list()
+          },
           remove: (id: string) => { devices.splice(devices.findIndex(d => d.id === id), 1); return list() },
           open: (id: string | null) => {
             calls.push('saved:' + id)
@@ -30,6 +37,11 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         },
         studioNetwork: {
           state,
+          rename: (id: string, name: string, savedId?: string) => {
+            aliases[id] = name
+            if (savedId) devices.find(d => d.id === savedId)!.name = name
+            return state()
+          },
           start: () => { if (blocked) throw Error('NETWORK_PASSWORD'); phase = 'login'; return state() },
           login: () => { phase = 'online'; return state() },
           stop: () => { phase = 'off'; return state() },
@@ -68,8 +80,8 @@ test('one Studio tab retains saved devices alongside discovered peers and opens 
   await network.getByText('开启组网').click()
   await network.getByText('登录 Tailscale').click()
   await expect(network).toContainText('Ekko Lab')
-  await expect(page.getByTestId('peer-linux').getByRole('button')).toBeDisabled()
-  await page.getByTestId('peer-laptop').getByRole('button').click()
+  await expect(page.getByTestId('peer-linux').getByRole('button', { name: '在新窗口打开' })).toBeDisabled()
+  await page.getByTestId('peer-laptop').getByRole('button', { name: '在新窗口打开' }).click()
   expect(await page.evaluate(() => (window as any).calls)).toEqual(['saved:new', 'network:laptop'])
   await page.screenshot({ path: testInfo.outputPath('studio-devices.png') })
   await network.getByText('断开组网').click()
@@ -132,7 +144,7 @@ test('a pending manual device leaves other Studio windows available and reports 
   await expect(desk.getByRole('button', { name: /删除/ })).toBeDisabled()
   await page.getByText('开启组网').click()
   await page.getByText('登录 Tailscale').click()
-  await page.getByTestId('peer-laptop').getByRole('button').click()
+  await page.getByTestId('peer-laptop').getByRole('button', { name: '在新窗口打开' }).click()
   await expect(page.locator('.n-dialog')).toHaveCount(0)
   await page.evaluate(() => (window as any).failDesk())
   await expect(desk.getByRole('alert')).toContainText('无法连接')
@@ -140,4 +152,88 @@ test('a pending manual device leaves other Studio windows available and reports 
   await desk.getByText('在新窗口打开').click()
   await expect(desk.getByRole('alert')).toHaveCount(0)
   expect(await page.evaluate(() => (window as any).calls)).toEqual(['saved:desk', 'network:laptop', 'saved:desk'])
+})
+
+test('a timed-out Studio connection can retry without losing manual devices', async ({ page }) => {
+  await setup(page)
+  const network = page.getByTestId('studio-network')
+  await expect(network.getByText('开启组网')).toBeVisible()
+  await page.evaluate(() => {
+    const api = (window as any).hermesDesktop.studioNetwork
+    const start = api.start
+    api.start = () => {
+      api.start = start
+      return { phase: 'timeout', peers: [] }
+    }
+  })
+  await network.getByText('开启组网').click()
+  await expect(network.getByRole('status')).toHaveText('连接超时')
+  await expect(network).toContainText('检查网络或代理设置')
+  await expect(page.getByTestId('remote-device-desk')).toContainText('工作室电脑')
+  await network.getByRole('button', { name: '重试' }).click()
+  await network.getByText('登录 Tailscale').click()
+  await expect(network).toContainText('Ekko Lab')
+})
+
+test('edits local, manual and offline peer names, and keeps the peer alias on reconnect', async ({ page }, testInfo) => {
+  await setup(page)
+  const network = page.getByTestId('studio-network')
+  const input = page.locator('#remote-device-name')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  async function edit(row: string, prev: string, name: string) {
+    const target = page.getByTestId(row)
+    await target.getByRole('button', { name: /重命名/ }).click()
+    await expect(input).toHaveValue(prev)
+    await expect(page.locator('#remote-device-url')).toHaveCount(0)
+    await input.fill(name)
+    await save.click()
+    await expect(input).not.toBeVisible()
+    await expect(target.locator('strong')).toHaveText(name.trim())
+  }
+  const desk = page.getByTestId('remote-device-desk')
+  await desk.getByText('重命名').click()
+  await input.fill('   ')
+  await save.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+  await expect(desk).toContainText('工作室电脑')
+  await edit('remote-device-desk', '工作室电脑', '  家里电脑  ')
+  await expect(desk).toContainText('https://studio.example.com')
+  await edit('remote-device-local', '本机', '主机')
+  await network.getByText('开启组网').click()
+  await network.getByText('登录 Tailscale').click()
+  await edit('peer-linux', 'Linux', '离线服务器')
+  await edit('peer-laptop', 'MacBook Pro', '笔记本')
+  await network.getByText('断开组网').click()
+  await page.locator('.n-dialog').getByRole('button', { name: '断开组网' }).click()
+  await network.getByText('开启组网').click()
+  await network.getByText('登录 Tailscale').click()
+  await expect(page.getByTestId('peer-linux')).toContainText('离线服务器')
+  await expect(page.getByTestId('peer-laptop')).toContainText('笔记本')
+  await expect(page.getByTestId('remote-device-local')).toContainText('主机')
+  await page.screenshot({ path: testInfo.outputPath('renamed.png') })
+  await page.setViewportSize({ width: 375, height: 700 })
+  const panel = page.getByTestId('remote-devices-panel')
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+})
+
+test('renaming a merged entry preserves the alias when its manual address is deleted', async ({ page }) => {
+  await setup(page)
+  await page.getByText('手动添加').click()
+  await page.locator('#remote-device-name').fill('临时名称')
+  await page.locator('#remote-device-url').fill('http://100.86.32.19:8748')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  const network = page.getByTestId('studio-network')
+  await network.getByText('开启组网').click()
+  await network.getByText('登录 Tailscale').click()
+  const row = page.getByTestId('remote-device-new')
+  await expect(row).toContainText('Tailscale')
+  await row.getByText('重命名').click()
+  await page.locator('#remote-device-name').fill('会议室')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(row).toContainText('会议室')
+  await expect(page.getByTestId('peer-laptop')).toHaveCount(0)
+  await row.getByRole('button', { name: /删除/ }).click()
+  await page.locator('.n-dialog').getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByTestId('peer-laptop')).toContainText('会议室')
 })

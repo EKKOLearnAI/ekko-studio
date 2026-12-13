@@ -16,13 +16,23 @@ export function activateDeviceWindow(window: BrowserWindow, platform: NodeJS.Pla
   }
 }
 
-/** Keep the device identifiable in the OS window picker when the page title changes. */
+// Keep a single listener per window and preserve the page title across renames.
+const labels = new WeakMap<BrowserWindow, { name: string; title: string }>()
+
 export function labelDeviceWindow(window: BrowserWindow, deviceName: string) {
   const name = deviceName.replace(/[\r\n\t]/g, ' ').trim()
-  const update = (title: string) => window.setTitle(`${name} · ${title.trim() || 'Ekko Studio'}`)
-  update('')
+  const current = labels.get(window)
+  if (current) {
+    current.name = name
+    window.setTitle(`${name} · ${current.title}`)
+    return
+  }
+  const label = { name, title: window.webContents?.getTitle() || 'Ekko Studio' }
+  labels.set(window, label)
+  window.setTitle(`${name} · ${label.title}`)
   window.on('page-title-updated', (event, title) => {
     event.preventDefault()
-    update(title)
+    label.title = title.trim() || 'Ekko Studio'
+    window.setTitle(`${label.name} · ${label.title}`)
   })
 }

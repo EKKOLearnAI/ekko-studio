@@ -3,13 +3,14 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { DesktopRemoteDevice, DesktopRemoteDevices, DesktopRemoteDevicesState } from './remote-devices'
 import { nativeDeviceLabels, defaultNativeDeviceLocale, normalizeNativeDeviceLocale } from './native-device-messages'
+import { peerServerUrl, type StudioNetworkState } from './studio-network'
 import { nativeDeviceHtml } from './native-device-html'
 import { readNativeDeviceAppearance } from './native-device-appearance'
 
 const WIDTH = 120
 const HEIGHT = 40
 const GAP = 8
-const CHANNELS = ['state', 'menu', 'dismiss', 'manage', 'add', 'remove', 'open', 'confirm', 'cancel'] as const
+const CHANNELS = ['state', 'menu', 'dismiss', 'manage', 'add', 'rename', 'remove', 'open', 'confirm', 'cancel'] as const
 const channel = (name: typeof CHANNELS[number]) => `studio-native-devices:${name}`
 
 export function nativeDeviceSwitcherLayout(width: number, platform: NodeJS.Platform) {
@@ -18,6 +19,23 @@ export function nativeDeviceSwitcherLayout(width: number, platform: NodeJS.Platf
     bounds: { x: Math.max(0, width - controls - GAP - WIDTH), y: 0, width: WIDTH, height: HEIGHT },
     inset: controls + GAP + WIDTH,
   }
+}
+
+interface NetworkMenu {
+  state(): Promise<StudioNetworkState | undefined>
+  open(peer: string): Promise<void>
+}
+
+type MenuDevice = DesktopRemoteDevice & { peerId?: string; opening?: boolean }
+
+function menuDevices(saved: DesktopRemoteDevice[], peers: StudioNetworkState['peers'], opening: ReadonlySet<string>): MenuDevice[] {
+  const rows = new Map<string, MenuDevice>(saved.map(device => [device.serverUrl, device]))
+  for (const peer of peers) {
+    const serverUrl = peerServerUrl(peer.ip)
+    const device = rows.get(serverUrl) ?? { id: peer.id, name: peer.name, serverUrl }
+    rows.set(serverUrl, { ...device, peerId: peer.id, opening: opening.has(peer.id) })
+  }
+  return [...rows.values()]
 }
 
 interface DeleteConfirmation {
@@ -35,12 +53,24 @@ export class NativeDeviceSwitcher {
   private locale = defaultNativeDeviceLocale()
   private visible = false
   private menuOpen = false
+  private menuEpoch = 0
+  private menuTimer?: ReturnType<typeof setTimeout>
+  private peers: StudioNetworkState['peers'] = []
+  private readonly openingPeers = new Set<string>()
   private appearance: ReturnType<typeof readNativeDeviceAppearance> | null = null
   private readingAppearance = false
   private navigationEpoch = 0
   private loading = false
   private readonly appearanceTimer: ReturnType<typeof setInterval>
-  private readonly closeMenu = () => { if (this.menuOpen) { this.menuOpen = false;this.layout();this.refresh() } }
+  private readonly closeMenu = () => {
+    if (!this.menuOpen) return
+    this.menuOpen = false
+    this.menuEpoch++
+    clearTimeout(this.menuTimer)
+    this.peers = []
+    this.layout()
+    this.refresh()
+  }
   private readonly outsideClick = (_event: unknown, mouse: { type: string }) => { if (mouse.type === 'mouseDown') this.closeMenu() }
   private readonly navigate = (_event: unknown, url: string, inPlace: boolean, mainFrame: boolean) => {
     if (!mainFrame || inPlace) return
@@ -60,7 +90,12 @@ export class NativeDeviceSwitcher {
     void this.window.webContents.insertCSS(`#app .studio-page-header { padding-right: ${inset}px; --studio-header-controls-gap: 8px; box-sizing: border-box; } #app .studio-page-header > header { padding-right: 8px; } #app .studio-page-header::after { content: ''; position: fixed; top: 0; right: ${this.platform === 'darwin' ? GAP : 138 + GAP}px; width: ${WIDTH}px; height: ${HEIGHT}px; -webkit-app-region: no-drag; }`).catch(() => undefined)
   }
 
-  constructor(private readonly window: BrowserWindow, private readonly devices: () => DesktopRemoteDevices, private readonly platform: NodeJS.Platform = process.platform) {
+  constructor(
+    private readonly window: BrowserWindow,
+    private readonly devices: () => DesktopRemoteDevices,
+    private readonly platform: NodeJS.Platform = process.platform,
+    private readonly network?: NetworkMenu,
+  ) {
     this.mainContents = window.webContents
     const preferences = this.preferences()
     this.view = new WebContentsView({ webPreferences: preferences })
@@ -92,6 +127,9 @@ export class NativeDeviceSwitcher {
         state = { devices: [], activeDeviceId: null, activeServerUrl: null }
         failed = true
       }
+      if (this.menuOpen && event.sender === this.view.webContents && !state.activeServerUrl) {
+        state = { ...state, devices: menuDevices(state.devices, this.peers, this.openingPeers) }
+      }
       return { state, labels: nativeDeviceLabels(this.locale), locale: this.locale, opening, failed, menuOpen: this.menuOpen, appearance: this.appearance, operation: this.operation }
     })
     ipcMain.handle(channel('menu'), event => {
@@ -106,16 +144,29 @@ export class NativeDeviceSwitcher {
       this.refresh()
       return state
     })
+    ipcMain.handle(channel('rename'), (event, id: unknown, name: unknown) => {
+      this.authorizeManager(event)
+      return this.devices().rename(id, name)
+    })
     ipcMain.handle(channel('remove'), (event, id: unknown) => {
       this.authorizeManager(event)
       this.requestRemoval(id)
     })
-    ipcMain.handle(channel('open'), async (event, id: unknown) => {
+    ipcMain.handle(channel('open'), async (event, id: unknown, peerId?: unknown) => {
       this.authorize(event)
       const fromMenu = event.sender === this.view.webContents
       if (!fromMenu) this.authorizeManager(event)
+      if (peerId !== undefined && (!fromMenu || !this.network || typeof peerId !== 'string'
+        || !this.peers.some(peer => peer.id === peerId))) throw new Error('NETWORK_UNAVAILABLE')
       this.closeMenu()
       try {
+        if (peerId && this.network) {
+          if (this.openingPeers.has(peerId)) return
+          this.openingPeers.add(peerId)
+          try { await this.network.open(peerId) }
+          finally { this.openingPeers.delete(peerId) }
+          return
+        }
         const pending = this.devices().openInNewInstance(id)
         this.refresh()
         await pending
@@ -123,7 +174,8 @@ export class NativeDeviceSwitcher {
         if (!fromMenu) throw error
         if (this.disposed) return
         const labels = nativeDeviceLabels(this.locale)
-        const message = this.errorCode(error) === 'REMOTE_DEVICE_UNREACHABLE' ? labels.unreachable : labels.failed
+        const unreachable = peerId !== undefined || this.errorCode(error) === 'REMOTE_DEVICE_UNREACHABLE'
+        const message = unreachable ? labels.unreachable : labels.failed
         void dialog.showMessageBox(this.window, { type: 'error', title: labels.manageTitle, message })
       } finally { this.refresh() }
     })
@@ -224,9 +276,25 @@ export class NativeDeviceSwitcher {
 
   openMenu() {
     if (!this.visible) return
-    this.menuOpen = !this.menuOpen
+    if (this.menuOpen) return this.closeMenu()
+    this.menuOpen = true
+    void this.refreshPeers(this.menuEpoch)
     this.layout();this.refresh()
     this.view.webContents.focus()
+  }
+
+  // Results belong to one expansion only. Never carry peers across navigation,
+  // a menu dismissal or a change of the local Studio session.
+  private async refreshPeers(epoch: number) {
+    if (!this.network) return
+    const state = await this.network.state().catch(() => undefined)
+    if (this.disposed || !this.menuOpen || epoch !== this.menuEpoch) return
+    const peers = state?.phase === 'online' ? state.peers.filter(peer => peer.online && peer.id !== state.self?.id) : []
+    if (JSON.stringify(peers) !== JSON.stringify(this.peers)) {
+      this.peers = peers
+      this.view.webContents.send('studio-native-devices:changed')
+    }
+    if (state?.phase !== 'off') this.menuTimer = setTimeout(() => void this.refreshPeers(epoch), 5000)
   }
 
   openManager() {
@@ -280,6 +348,7 @@ export class NativeDeviceSwitcher {
     this.disposed = true
     this.window.off('resize', this.resize)
     clearInterval(this.appearanceTimer)
+    clearTimeout(this.menuTimer)
     this.mainContents.off('dom-ready', this.style)
     this.mainContents.off('did-finish-load', this.ready)
     this.mainContents.off('did-start-navigation', this.navigate)

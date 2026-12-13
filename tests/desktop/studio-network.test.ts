@@ -2,11 +2,12 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
-import { StudioNetwork, loginURL, networkEnvironment } from '../../packages/desktop/src/main/studio-network'
+import { StudioNetwork, controlProxies, loginURL, networkEnvironment } from '../../packages/desktop/src/main/studio-network'
 import { studioDevices } from '../../packages/client/src/components/hermes/connections/studio-devices'
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.clearAllMocks()
 })
@@ -35,6 +36,65 @@ describe('Studio devices', () => {
       expect(loginURL(url)).toBeUndefined()
     }
     expect(loginURL('https://login.tailscale.com/a/test')).toBe('https://login.tailscale.com/a/test')
+  })
+
+  it('resolves the system proxy per scheme without inheriting secrets or overriding DIRECT', async () => {
+    vi.stubEnv('HTTPS_PROXY', 'http://user:secret@untrusted.example')
+    const rules = await controlProxies(async url => {
+      expect(new URL(url).hostname).toBe('controlplane.tailscale.com')
+      return url.startsWith('https:') ? 'PROXY proxy.example:8080; DIRECT' : 'DIRECT; PROXY proxy.example:8080'
+    })
+    const env = networkEnvironment(rules)
+    expect(env.STUDIO_CONTROL_HTTPS_PROXY).toBe('http://proxy.example:8080')
+    expect(env.STUDIO_CONTROL_HTTP_PROXY).toBeUndefined()
+    expect(env.HTTPS_PROXY).toBeUndefined()
+    expect((await controlProxies(async () => 'HTTPS [::1]:4443')).https).toBe('https://[::1]:4443')
+    for (const rule of ['PROXY user:secret@host:80', 'PROXY host:99999', 'PROXY host:80/path', 'SOCKS host:1080']) {
+      expect((await controlProxies(async () => rule)).https).toBeUndefined()
+    }
+    vi.useFakeTimers()
+    const stalled = controlProxies(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await stalled).toEqual({ http: undefined, https: undefined })
+  })
+
+  it('times out a missing login link, retries, and lets login, approval and reconnection take their time', async () => {
+    vi.useFakeTimers()
+    const helper = () => Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      exitCode: null, signalCode: null, kill: vi.fn(),
+    })
+    const first = helper()
+    const second = helper()
+    vi.mocked(spawn).mockReturnValueOnce(first as any).mockReturnValueOnce(second as any)
+    const network = new StudioNetwork('helper', '/test', vi.fn())
+    async function report(proc: typeof first, phase: string, authURL?: string) {
+      const pending = network.state()
+      const { id } = JSON.parse(proc.stdin.read().toString())
+      proc.stdout.write(JSON.stringify({ id, result: { phase, authURL, peers: [] } }) + '\n')
+      return (await pending).phase
+    }
+    network.start(8748)
+    expect(await report(first, 'login')).toBe('starting')
+    vi.advanceTimersByTime(29_999)
+    expect(await report(first, 'starting')).toBe('starting')
+    vi.advanceTimersByTime(1)
+    expect(await report(first, 'login')).toBe('timeout')
+    expect(first.kill).toHaveBeenCalledOnce()
+    expect((await network.state()).phase).toBe('timeout')
+    network.start(8748)
+    expect(await report(second, 'login')).toBe('starting')
+    expect(await report(second, 'login', 'https://login.tailscale.com/a/test')).toBe('login')
+    vi.advanceTimersByTime(90_000)
+    expect(await report(second, 'approval')).toBe('approval')
+    vi.advanceTimersByTime(90_000)
+    expect(await report(second, 'starting')).toBe('starting')
+    expect(await report(second, 'online')).toBe('online')
+    expect(await report(second, 'starting')).toBe('starting')
+    vi.advanceTimersByTime(90_000)
+    expect(await report(second, 'starting')).toBe('starting')
+    expect(second.kill).not.toHaveBeenCalled()
+    network.stop()
   })
 
   it('starts only once, handles sign-in outside the renderer, and releases pending calls on exit', async () => {

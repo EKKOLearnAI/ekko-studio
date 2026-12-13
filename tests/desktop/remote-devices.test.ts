@@ -21,8 +21,9 @@ function fixture(onTestFinished: (fn: () => void) => void, activeServerUrl: stri
   const checkReady = vi.fn(async (_url: string) => {})
   const focusInstance = vi.fn(async (_url: string | null) => false)
   const openInstance = vi.fn(async (_url: string | null) => {})
-  const manager = new DesktopRemoteDevices({ home, activeServerUrl, checkReady, focusInstance, openInstance })
-  return { manager, devices, file, settings, checkReady, focusInstance, openInstance }
+  const reload = () => new DesktopRemoteDevices({ home, activeServerUrl, checkReady, focusInstance, openInstance })
+  const manager = reload()
+  return { manager, reload, home, devices, file, settings, checkReady, focusInstance, openInstance }
 }
 
 it('opens different devices concurrently, deduplicating only the pending target', async ({ onTestFinished }) => {
@@ -79,4 +80,56 @@ it('keeps the device name visible when a page changes its title', () => {
   window.emit('page-title-updated', event, 'Session')
   expect(event.preventDefault).toHaveBeenCalledOnce()
   expect(window.setTitle).toHaveBeenLastCalledWith('Office · Session')
+  labelDeviceWindow(window as never, '新名字')
+  expect(window.listenerCount('page-title-updated')).toBe(1)
+  expect(window.setTitle).toHaveBeenLastCalledWith('新名字 · Session')
+  window.emit('page-title-updated', event, 'Chat')
+  expect(window.setTitle).toHaveBeenLastCalledWith('新名字 · Chat')
+})
+
+it('persists manual and local names without changing the active URL or identity', ({ onTestFinished }) => {
+  const { manager, devices, reload, file } = fixture(onTestFinished, 'https://office.example')
+  manager.rename('slow', '  工作室  ')
+  manager.rename(null, '小主机')
+  expect(reload().state()).toEqual({
+    devices: [{ ...devices[0], name: '工作室' }, devices[1]],
+    localName: '小主机', activeServerUrl: devices[0].serverUrl, activeDeviceId: 'slow',
+  })
+  const before = readFileSync(file, 'utf8')
+  for (const name of ['  ', 'X'.repeat(81), 'a\nb', null, 1]) {
+    expect(() => manager.rename('slow', name)).toThrow('REMOTE_DEVICE_INVALID_NAME')
+  }
+  expect(() => manager.rename('missing', 'Office')).toThrow('REMOTE_DEVICE_NOT_FOUND')
+  expect(readFileSync(file, 'utf8')).toBe(before)
+})
+
+it('keeps aliases by stable node ID across address changes, removal of a merged entry and restart', ({ onTestFinished }) => {
+  const { manager, reload } = fixture(onTestFinished)
+  const peer = { id: 'peer1', ip: '100.70.80.90', name: 'Laptop' }
+  const saved = manager.add({ name: 'Notebook', serverUrl: 'http://100.70.80.90:8748' }).devices.at(-1)!
+  expect(manager.peerName(peer)).toBe('Notebook')
+  expect(() => manager.renamePeer(peer, 'Wrong', 'fast')).toThrow('REMOTE_DEVICE_NOT_FOUND')
+  expect(() => manager.renamePeer(peer, ' ', saved.id)).toThrow('REMOTE_DEVICE_INVALID_NAME')
+  manager.renamePeer(peer, '  出差电脑 ', saved.id)
+  expect(reload().state().devices.at(-1)).toEqual({ ...saved, name: '出差电脑' })
+  manager.remove(saved.id)
+  const again = reload()
+  expect(again.peerName({ ...peer, ip: '100.70.80.91' })).toBe('出差电脑')
+  expect(again.peerName({ ...peer, id: 'peer2' })).toBe('Laptop')
+  again.renamePeer(peer, 'Office')
+  expect(reload().peerName(peer)).toBe('Office')
+  expect(reload().state().devices).toHaveLength(2)
+})
+
+it('updates a running manual instance from its owner without sharing child edits with the owner', async ({ onTestFinished }) => {
+  const owner = fixture(onTestFinished)
+  const child = fixture(onTestFinished, 'https://office.example')
+  owner.manager.rename('slow', 'Mac')
+  const stop = child.manager.followActiveName(owner.home)
+  onTestFinished(stop)
+  expect(child.manager.state().devices[0].name).toBe('Mac')
+  owner.manager.rename('slow', 'Mac Pro')
+  await vi.waitFor(() => expect(child.manager.state().devices[0].name).toBe('Mac Pro'), { timeout: 4000 })
+  child.manager.rename('slow', 'Local')
+  expect(owner.reload().state().devices[0].name).toBe('Mac Pro')
 })

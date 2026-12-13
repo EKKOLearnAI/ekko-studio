@@ -15,7 +15,15 @@ native shell app.
 
 Open **Device Connections → Studio** to manage saved addresses and nearby
 Studios on a private Tailscale network together. **Open in new window** keeps
-your current Studio running.
+your current Studio running. The local desktop header also lists online
+Studios marked **Tailscale** alongside your saved devices. If a saved address
+matches a private Studio, its menu entry keeps your saved name and opens
+over Tailscale while the device is online.
+
+Select **Rename** beside a device to change its display name on this computer.
+This keeps the address, sign-in and open windows intact. Names for discovered
+devices follow the Tailscale node ID, including offline nodes. Renaming a
+combined entry updates the saved address label and the node alias together.
 
 For private networking, use a local desktop super administrator account on
 each computer. Change any active account's factory password first. Click
@@ -25,6 +33,13 @@ needs a separate Tailscale client. Tailnet policies must allow TCP port 8748
 between the nodes. The Studio sign-in page is reachable on that port by
 any device allowed by those policies. Only Studio nodes appear in the list.
 Sign in to the other Studio in the new window using that Studio's credentials.
+
+Control connections use the host routing table, including VPN and TUN routes.
+On each start, Studio also checks the system HTTP and HTTPS proxy rules for
+the Tailscale control server. Only the first HTTP(S) proxy for that request
+is used. Peer traffic and relays still use tsnet. If initial connection takes
+more than 30 seconds, check the network and select **Retry**. Time spent
+signing in or awaiting administrator approval does not count toward this limit.
 
 **Disconnect** or quitting the desktop closes its private windows and stops
 sharing. The node identity stays under `$HERMES_WEB_UI_HOME/tsnet` for the next

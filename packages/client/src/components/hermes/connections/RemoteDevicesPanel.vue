@@ -19,12 +19,14 @@ const netBusy = ref(false)
 const opening = ref(new Set<string>())
 const openErrors = ref(new Map<string, string>())
 const rows = computed(() => studioDevices(state.value?.devices ?? [], net.value.peers))
-const running = computed(() => !['off', 'failed'].includes(net.value.phase))
+const running = computed(() => !['off', 'failed', 'timeout'].includes(net.value.phase))
 let revision = 0
 let poll: ReturnType<typeof setTimeout> | undefined
 const loading = ref(true)
 const busy = ref(false)
-const showAdd = ref(false)
+const showForm = ref(false)
+const editing = ref<{ id: string | null; peerId?: string }>()
+const localName = computed(() => state.value?.localName || net.value.self?.name || t('studioNetwork.local'))
 const error = ref('')
 const formError = ref('')
 const form = ref({ name: '', serverUrl: '' })
@@ -48,6 +50,10 @@ async function load() {
   finally { loading.value = false }
 }
 
+function scheduleNetworkPoll() {
+  if (running.value) poll = setTimeout(() => updateNetwork('state', true), net.value.phase === 'online' ? 10000 : 2000)
+}
+
 async function updateNetwork(action: 'state' | 'start' | 'login' | 'stop' = 'state', silent = false) {
   if (!network) return
   clearTimeout(poll)
@@ -66,7 +72,7 @@ async function updateNetwork(action: 'state' | 'start' | 'login' | 'stop' = 'sta
   } finally {
     if (request === revision) {
       netBusy.value = false
-      if (running.value) poll = setTimeout(() => updateNetwork('state', true), net.value.phase === 'online' ? 10000 : 2000)
+      scheduleNetworkPoll()
     }
   }
 }
@@ -98,20 +104,47 @@ async function openWindow(row?: StudioDeviceRow) {
   } finally { opening.value.delete(key) }
 }
 
-function openAdd() {
-  form.value = { name: '', serverUrl: '' }
+function openRename(row?: StudioDeviceRow) {
+  editing.value = { id: row?.saved?.id ?? null, peerId: row?.peer?.id }
+  form.value = { name: row?.name ?? localName.value, serverUrl: '' }
   formError.value = ''
-  showAdd.value = true
+  showForm.value = true
 }
 
-async function add() {
+function openAdd() {
+  editing.value = undefined
+  form.value = { name: '', serverUrl: '' }
   formError.value = ''
-  if (!form.value.name.trim()) { formError.value = t('remoteDevices.invalidName'); return }
+  showForm.value = true
+}
+
+async function save() {
+  formError.value = ''
+  const name = form.value.name.trim()
+  if (!name || name.length > 80) { formError.value = t('remoteDevices.invalidName'); return }
   busy.value = true
   try {
-    state.value = await bridge.add({ ...form.value })
-    showAdd.value = false
-    message.success(t('remoteDevices.saved'))
+    const target = editing.value
+    if (target?.peerId && network?.rename) {
+      // A poll already in flight may still contain the old alias.
+      clearTimeout(poll)
+      const request = ++revision
+      try {
+        const result = await network.rename(target.peerId, name, target.id ?? undefined)
+        if (request === revision) net.value = result
+        if (target.id) state.value = await bridge.list()
+      } finally {
+        if (request === revision) scheduleNetworkPoll()
+      }
+    } else if (target && bridge.rename) {
+      state.value = await bridge.rename(target.id, name)
+    } else if (!target) {
+      state.value = await bridge.add({ ...form.value, name })
+    } else {
+      throw new Error('REMOTE_DEVICE_NOT_FOUND')
+    }
+    showForm.value = false
+    if (!target) message.success(t('remoteDevices.saved'))
   } catch (cause) { formError.value = errorMessage(cause) }
   finally { busy.value = false }
 }
@@ -131,8 +164,10 @@ function remove(device: DesktopRemoteDevice) {
   })
 }
 
+const unsubscribeNames = bridge.onNamesChanged?.(() => { if (!busy.value) void load() })
 onMounted(refresh)
 onUnmounted(() => {
+  unsubscribeNames?.()
   revision++
   clearTimeout(poll)
 })
@@ -157,11 +192,12 @@ onUnmounted(() => {
           </NTag>
         </div>
         <p v-if="net.phase === 'online'" class="remote-hint"><template v-if="net.network">{{ net.network }} · </template>{{ t('studioNetwork.onlineHint') }}</p>
+        <p v-else-if="net.phase === 'timeout'" class="remote-hint">{{ t('studioNetwork.timeoutHint') }}</p>
         <p v-else-if="net.phase !== 'failed'" class="remote-hint">{{ t('studioNetwork.hint') }}</p>
       </div>
       <div class="remote-actions">
         <NButton v-if="!running" :disabled="disabled || netBusy" :loading="netBusy" @click="updateNetwork('start')">
-          {{ t('studioNetwork.start') }}
+          {{ t(net.phase === 'timeout' || net.phase === 'failed' ? 'common.retry' : 'studioNetwork.start') }}
         </NButton>
         <template v-else>
           <NButton v-if="net.phase === 'login'" type="primary" :disabled="netBusy" @click="updateNetwork('login')">
@@ -178,7 +214,12 @@ onUnmounted(() => {
     <div v-if="state || rows.length" class="device-list" data-theme-surface="card">
       <article v-if="state" class="remote-device" data-testid="remote-device-local">
         <div class="remote-device-info">
-          <strong>{{ net.self?.name || t('studioNetwork.local') }}</strong>
+          <div class="device-title">
+            <strong>{{ localName }}</strong>
+            <NButton v-if="bridge.rename" size="small" quaternary :disabled="disabled" :aria-label="t('studioNetwork.rename') + ' ' + localName" @click="openRename()">
+              {{ t('studioNetwork.rename') }}
+            </NButton>
+          </div>
           <p v-if="net.self" class="remote-url" dir="ltr">{{ net.self.ip }} · Tailscale</p>
           <p v-else class="remote-hint">{{ t('remoteDevices.localHint') }}</p>
           <p v-if="openErrors.has('local')" role="alert" class="open-error">{{ openErrors.get('local') }}</p>
@@ -191,6 +232,13 @@ onUnmounted(() => {
         <div class="remote-device-info">
           <div class="device-title">
             <strong>{{ row.name }}</strong>
+            <NButton
+              v-if="row.peer ? network?.rename : bridge.rename"
+              size="small" quaternary :disabled="disabled || netBusy || opening.has(row.key)"
+              :aria-label="t('studioNetwork.rename') + ' ' + row.name" @click="openRename(row)"
+            >
+              {{ t('studioNetwork.rename') }}
+            </NButton>
             <NTag v-if="row.saved" size="small" :bordered="false">{{ t('studioNetwork.manual') }}</NTag>
             <NTag v-if="row.peer" size="small" :bordered="false" :type="row.peer.online ? 'success' : 'default'">
               Tailscale · {{ t(row.peer.online ? 'connections.app.online' : 'connections.app.offline') }}
@@ -213,25 +261,25 @@ onUnmounted(() => {
     </div>
 
     <NModal
-      v-model:show="showAdd"
+      v-model:show="showForm"
       preset="card"
-      :title="t('remoteDevices.add')"
+      :title="t(editing ? 'studioNetwork.rename' : 'remoteDevices.add')"
       style="width: 480px; max-width: calc(100vw - 32px)"
       :mask-closable="!busy"
       :close-on-esc="!busy"
       :closable="!busy"
     >
-      <NForm @submit.prevent="add">
+      <NForm @submit.prevent="save">
         <NFormItem :label="t('remoteDevices.name')" :label-props="{ for: 'remote-device-name' }">
           <NInput v-model:value="form.name" :input-props="{ id: 'remote-device-name' }" :placeholder="t('remoteDevices.namePlaceholder')" :maxlength="80" :disabled="busy" autofocus />
         </NFormItem>
-        <NFormItem :label="t('remoteDevices.url')" :label-props="{ for: 'remote-device-url' }">
+        <NFormItem v-if="!editing" :label="t('remoteDevices.url')" :label-props="{ for: 'remote-device-url' }">
           <NInput v-model:value="form.serverUrl" :input-props="{ id: 'remote-device-url' }" placeholder="http://192.168.1.20:8748" :maxlength="2048" :disabled="busy" />
         </NFormItem>
-        <p class="remote-hint">{{ t('remoteDevices.urlHint') }}</p>
+        <p class="remote-hint">{{ t(editing ? 'studioNetwork.renameHint' : 'remoteDevices.urlHint') }}</p>
         <NAlert v-if="formError" type="error" role="alert">{{ formError }}</NAlert>
         <div class="remote-form-actions">
-          <NButton :disabled="busy" @click="showAdd = false">{{ t('common.cancel') }}</NButton>
+          <NButton :disabled="busy" @click="showForm = false">{{ t('common.cancel') }}</NButton>
           <NButton type="primary" attr-type="submit" :loading="busy" :disabled="busy">{{ t('common.save') }}</NButton>
         </div>
       </NForm>

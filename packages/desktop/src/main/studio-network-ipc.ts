@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, MessageChannelMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
-import { StudioNetwork } from './studio-network'
+import type { DesktopRemoteDevices } from './remote-devices'
+import { controlProxies, StudioNetwork, type StudioNetworkState } from './studio-network'
 import { isTrustedDesktopAppUrl } from './window-open-policy'
 
 interface Context {
@@ -46,15 +47,15 @@ function createPeerWindow(url: string, key: string): BrowserWindow {
   return window
 }
 
-export function registerStudioNetwork(home: string, context: () => Context) {
-  const windows = new Map<string, BrowserWindow>()
+export function registerStudioNetwork(home: string, context: () => Context, devices: () => DesktopRemoteDevices) {
+  const windows = new Map<string, { window: BrowserWindow; peer: { id: string; ip: string; name: string } }>()
   const opening = new Set<string>()
   const binary = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
     process.platform === 'win32' ? 'studio-network.exe' : 'studio-network')
   let generation = 0
   const network = new StudioNetwork(binary, home, () => {
     generation++
-    for (const window of windows.values()) if (!window.isDestroyed()) window.destroy()
+    for (const { window } of windows.values()) if (!window.isDestroyed()) window.destroy()
     windows.clear()
   })
 
@@ -66,7 +67,7 @@ export function registerStudioNetwork(home: string, context: () => Context) {
     return localURL
   }
 
-  ipcMain.handle('hermes-desktop:studio-network', async (event, op: unknown, token: unknown, peer: unknown) => {
+  ipcMain.handle('hermes-desktop:studio-network', async (event, op: unknown, token: unknown, peer: unknown, name: unknown, savedId: unknown) => {
     const origin = localOrigin(event)
     const current = generation
     if (typeof token !== 'string' || !token || token.length > 8192) throw new Error('NETWORK_FORBIDDEN')
@@ -82,13 +83,22 @@ export function registerStudioNetwork(home: string, context: () => Context) {
     if (op === 'stop') network.stop()
     if (op === 'start') {
       if (!auth.ready) throw new Error('NETWORK_PASSWORD')
-      network.start(Number(new URL(origin).port))
+      const proxies = await controlProxies(url => event.sender.session.resolveProxy(url))
+      if (current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_FORBIDDEN')
+      network.start(Number(new URL(origin).port), proxies)
     }
-    if (op === 'login') return network.state(url => shell.openExternal(url))
-    if (op !== 'open') return network.state()
+    if (op !== 'open') {
+      const state = await network.state(op === 'login' ? url => shell.openExternal(url) : undefined)
+      if (op === 'rename') {
+        const device = state.peers.find(item => item.id === peer)
+        if (!device || generation !== current || origin !== localOrigin(event)) throw new Error('REMOTE_DEVICE_NOT_FOUND')
+        devices().renamePeer(device, name, savedId)
+      }
+      return { ...state, peers: state.peers.map(item => ({ ...item, name: devices().peerAlias(item) })) }
+    }
 
     if (typeof peer !== 'string' || !peer || peer.length > 128) throw new Error('NETWORK_UNAVAILABLE')
-    const existing = windows.get(peer)
+    const existing = windows.get(peer)?.window
     if (existing && !existing.isDestroyed()) {
       activateDeviceWindow(existing)
       return
@@ -105,10 +115,10 @@ export function registerStudioNetwork(home: string, context: () => Context) {
       if (!ready.ok || (await ready.json() as { status?: string }).status !== 'ready'
         || current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_UNAVAILABLE')
       const window = createPeerWindow(url, key)
-      labelDeviceWindow(window, device.name || device.ip)
-      windows.set(peer, window)
+      labelDeviceWindow(window, devices().peerName(device))
+      windows.set(peer, { window, peer: device })
       window.once('closed', () => {
-        if (windows.get(peer) !== window) return
+        if (windows.get(peer)?.window !== window) return
         windows.delete(peer)
         if (current === generation) network.release(peer)
       })
@@ -126,5 +136,45 @@ export function registerStudioNetwork(home: string, context: () => Context) {
       opening.delete(peer)
     }
   })
-  return network
+  // The toolbar has an isolated session. Ask the trusted local preload to use
+  // the same authenticated IPC as the Studio panel, without sharing its token.
+  async function menuRequest(op: 'state' | 'open', peer?: string): Promise<StudioNetworkState | undefined> {
+    const { contents, localURL } = context()
+    if (!network.running || !contents || contents.isDestroyed() || !isTrustedDesktopAppUrl(contents.getURL(), localURL)) {
+      if (op === 'state') return { phase: 'off', peers: [] }
+      throw new Error('NETWORK_UNAVAILABLE')
+    }
+    const current = generation
+    const { port1, port2 } = new MessageChannelMain()
+    let timer: ReturnType<typeof setTimeout>
+    return new Promise<StudioNetworkState | undefined>((resolve, reject) => {
+      const fail = () => reject(new Error('NETWORK_UNAVAILABLE'))
+      timer = setTimeout(fail, op === 'state' ? 8000 : 45000)
+      port1.once('message', ({ data }) => {
+        const active = context()
+        if (!data?.ok || current !== generation || active.contents !== contents || active.localURL !== localURL
+          || contents.isDestroyed() || !isTrustedDesktopAppUrl(contents.getURL(), localURL)) return fail()
+        resolve(data.state)
+      })
+      port1.once('close', fail)
+      port1.start()
+      contents.postMessage('hermes-desktop:studio-network-menu', { op, peer }, [port2])
+    }).finally(() => {
+      clearTimeout(timer)
+      port1.close()
+    })
+  }
+
+  return {
+    menu: {
+      state: () => menuRequest('state'),
+      open: async (peer: string) => { await menuRequest('open', peer) },
+    },
+    stop: () => network.stop(),
+    refreshNames() {
+      for (const { window, peer } of windows.values()) {
+        if (!window.isDestroyed()) labelDeviceWindow(window, devices().peerName(peer))
+      }
+    },
+  }
 }

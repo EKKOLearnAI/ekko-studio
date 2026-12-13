@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,39 @@ import (
 	"github.com/coder/websocket"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
-	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
 )
+
+func TestControlRouting(t *testing.T) {
+	if newServer(t.TempDir(), "desktop").SystemDial == nil {
+		t.Fatal("control connections must follow host routing")
+	}
+	t.Setenv("STUDIO_CONTROL_HTTPS_PROXY", "http://proxy.example:8080")
+	t.Setenv("STUDIO_CONTROL_HTTP_PROXY", "")
+	for _, raw := range []string{
+		"https://controlplane.tailscale.com/key", "http://controlplane.tailscale.com/",
+		"https://controlplane.tailscale.com.example/", "https://derp1.tailscale.com/",
+		"http://127.0.0.1:8748", "https://100.88.0.2/",
+	} {
+		target, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy, err := controlProxy(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw == "https://controlplane.tailscale.com/key" {
+			if proxy == nil || proxy.String() != "http://proxy.example:8080" {
+				t.Fatal("missing control proxy")
+			}
+		} else if proxy != nil {
+			t.Fatalf("unexpected proxy for %s", raw)
+		}
+	}
+}
 
 func TestStudioIdentity(t *testing.T) {
 	p := &ipnstate.PeerStatus{ID: "stable", HostName: "unrelated", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.80.1.2")}}
@@ -82,7 +111,8 @@ func TestTwoStudios(t *testing.T) {
 			fmt.Fprint(w, name)
 		}))
 		t.Cleanup(backend.Close)
-		s := &tsnet.Server{Hostname: hostname(name), Dir: t.TempDir(), ControlURL: control.HTTPTestServer.URL, UserLogf: logger.Discard}
+		s := newServer(t.TempDir(), name)
+		s.ControlURL = control.HTTPTestServer.URL
 		t.Cleanup(func() { s.Close() })
 		lc, err := s.LocalClient()
 		if err != nil {

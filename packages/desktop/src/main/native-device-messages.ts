@@ -39,6 +39,7 @@ const extraEnglish = {
   addHint: 'Enter the Studio server address on your remote device.', saved: 'Device added',
   deleteTitle: 'Delete connection', target: 'Selected device',
   retry: 'Try again', close: 'Close',
+  rename: 'Rename', save: 'Save',
   storedLocally: 'Connections are saved on this computer.',
 }
 const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish, string>> = {
@@ -48,6 +49,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: '使用此电脑上的 Studio 服务', addHint: '填写远程设备上 Studio 的服务地址。', saved: '设备已添加',
     deleteTitle: '删除连接', target: '目标设备',
     retry: '重试', close: '关闭',
+    rename: '重命名', save: '保存',
     storedLocally: '连接配置仅保存在此电脑上。',
   },
   'zh-TW': {
@@ -55,6 +57,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: '使用此電腦上的 Studio 服務', addHint: '填寫遠端裝置上 Studio 的服務位址。', saved: '裝置已新增',
     deleteTitle: '刪除連線', target: '目標裝置',
     retry: '重試', close: '關閉',
+    rename: '重新命名', save: '儲存',
     storedLocally: '連線設定僅儲存在此電腦上。',
   },
   ja: {
@@ -62,6 +65,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'このコンピューターで実行中の Studio', addHint: 'リモートデバイスの Studio サーバーアドレスを入力してください。', saved: 'デバイスを追加しました',
     deleteTitle: '接続を削除', target: '選択したデバイス',
     retry: '再試行', close: '閉じる',
+    rename: '名前を変更', save: '保存',
     storedLocally: '接続設定はこのコンピューターに保存されます。',
   },
   ko: {
@@ -69,6 +73,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: '이 컴퓨터에서 실행 중인 Studio', addHint: '원격 기기의 Studio 서버 주소를 입력하세요.', saved: '기기가 추가되었습니다',
     deleteTitle: '연결 삭제', target: '선택한 기기',
     retry: '다시 시도', close: '닫기',
+    rename: '이름 변경', save: '저장',
     storedLocally: '연결 설정은 이 컴퓨터에 저장됩니다.',
   },
   fr: {
@@ -76,6 +81,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio sur cet ordinateur', addHint: 'Saisissez l’adresse du serveur Studio de votre appareil distant.', saved: 'Appareil ajouté',
     deleteTitle: 'Supprimer la connexion', target: 'Appareil sélectionné',
     retry: 'Réessayer', close: 'Fermer',
+    rename: 'Renommer', save: 'Enregistrer',
     storedLocally: 'Les connexions sont enregistrées sur cet ordinateur.',
   },
   es: {
@@ -83,6 +89,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio en este ordenador', addHint: 'Introduce la dirección del servidor Studio de tu dispositivo remoto.', saved: 'Dispositivo añadido',
     deleteTitle: 'Eliminar conexión', target: 'Dispositivo seleccionado',
     retry: 'Reintentar', close: 'Cerrar',
+    rename: 'Renombrar', save: 'Guardar',
     storedLocally: 'Las conexiones se guardan en este ordenador.',
   },
   de: {
@@ -90,6 +97,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio auf diesem Computer', addHint: 'Geben Sie die Studio-Serveradresse des entfernten Geräts ein.', saved: 'Gerät hinzugefügt',
     deleteTitle: 'Verbindung löschen', target: 'Ausgewähltes Gerät',
     retry: 'Erneut versuchen', close: 'Schließen',
+    rename: 'Umbenennen', save: 'Speichern',
     storedLocally: 'Verbindungen werden auf diesem Computer gespeichert.',
   },
   pt: {
@@ -97,6 +105,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio neste computador', addHint: 'Introduza o endereço do servidor Studio do dispositivo remoto.', saved: 'Dispositivo adicionado',
     deleteTitle: 'Eliminar ligação', target: 'Dispositivo selecionado',
     retry: 'Tentar novamente', close: 'Fechar',
+    rename: 'Renomear', save: 'Salvar',
     storedLocally: 'As ligações são guardadas neste computador.',
   },
   ru: {
@@ -104,6 +113,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio на этом компьютере', addHint: 'Введите адрес сервера Studio на удалённом устройстве.', saved: 'Устройство добавлено',
     deleteTitle: 'Удалить подключение', target: 'Выбранное устройство',
     retry: 'Повторить', close: 'Закрыть',
+    rename: 'Переименовать', save: 'Сохранить',
     storedLocally: 'Подключения хранятся на этом компьютере.',
   },
   ar: {
@@ -111,6 +121,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Studio يعمل على هذا الكمبيوتر', addHint: 'أدخل عنوان خادم Studio على جهازك البعيد.', saved: 'تمت إضافة الجهاز',
     deleteTitle: 'حذف الاتصال', target: 'الجهاز المحدد',
     retry: 'إعادة المحاولة', close: 'إغلاق',
+    rename: 'إعادة التسمية', save: 'حفظ',
     storedLocally: 'تُحفظ الاتصالات على هذا الكمبيوتر.',
   },
   tr: {
@@ -118,6 +129,7 @@ const extraMessages: Record<NativeDeviceLocale, Record<keyof typeof extraEnglish
     localHint: 'Bu bilgisayarda çalışan Studio', addHint: 'Uzak cihazınızdaki Studio sunucusunun adresini girin.', saved: 'Cihaz eklendi',
     deleteTitle: 'Bağlantıyı sil', target: 'Seçilen cihaz',
     retry: 'Tekrar dene', close: 'Kapat',
+    rename: 'Yeniden adlandır', save: 'Kaydet',
     storedLocally: 'Bağlantılar bu bilgisayarda saklanır.',
   },
 }
