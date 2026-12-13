@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,6 +88,7 @@ func TestTwoStudios(t *testing.T) {
 	t.Cleanup(control.HTTPTestServer.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
+	var unavailable atomic.Bool
 	start := func(name string) node {
 		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get(bridgeHeader) != "" || r.Header.Get("X-Hermes-App-Connection") != "" {
@@ -93,6 +96,14 @@ func TestTwoStudios(t *testing.T) {
 			}
 			if r.Header.Get("X-Studio-Private-Network") != "1" {
 				t.Error("remote request treated as local")
+			}
+			if r.URL.Path == "/health/ready" && r.Header.Get("Authorization") == "" {
+				if unavailable.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				fmt.Fprint(w, `{"status":"ready"}`)
+				return
 			}
 			if r.Header.Get("Authorization") != "Bearer fixture" {
 				w.WriteHeader(401)
@@ -175,7 +186,7 @@ func TestTwoStudios(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer link.close()
-		req, _ := http.NewRequestWithContext(ctx, "GET", link.URL+"/health/ready", nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", link.URL+"/", nil)
 		fetch := func(code int) string {
 			t.Helper()
 			res, err := http.DefaultClient.Do(req)
@@ -216,4 +227,67 @@ func TestTwoStudios(t *testing.T) {
 	}
 	check(a, "work")
 	check(b, "home")
+
+	// Keep the control plane's Online flag unchanged while the remote
+	// Studio stops serving requests, then recovers.
+	refresh := func(online, unreachable bool) device {
+		t.Helper()
+		var out strings.Builder
+		a.run(strings.NewReader(`{"id":1,"op":"status"}`), &out)
+		var reply struct{ Result snapshot }
+		if err := json.Unmarshal([]byte(out.String()), &reply); err != nil {
+			t.Fatal(err)
+		}
+		s := reply.Result
+		if s.Phase != "online" || len(s.Peers) != 1 || s.Peers[0].Name != "work" ||
+			s.Peers[0].Online != online || s.Peers[0].Unreachable != unreachable {
+			t.Fatalf("refresh: want work online=%v unreachable=%v, got %+v", online, unreachable, s)
+		}
+		return s.Peers[0]
+	}
+	refresh(true, false)
+	unavailable.Store(true)
+	refresh(false, true)
+
+	// Now let control report the outage, but delay its next online update.
+	st, err := a.status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, peer := range st.Peer {
+		if !control.AddRawMapResponse(st.Self.PublicKey, &tailcfg.MapResponse{
+			OnlineChange: map[tailcfg.NodeID]bool{peer.NodeID: false},
+		}) {
+			t.Fatal("could not send offline update")
+		}
+	}
+	for {
+		st, err := a.status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if peers := status(st).Peers; len(peers) == 1 && !peers[0].Online {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	refresh(false, false)
+	unavailable.Store(false)
+	peer := refresh(true, false)
+	link, err := a.open(ctx, peer.ID)
+	if err != nil {
+		t.Fatalf("recovered peer could not be opened: %v", err)
+	}
+	link.close()
+
+	// A sleeping machine may never reply. A single peer timeout must not
+	// fail the local node or exhaust the helper's five-second command budget.
+	if err := b.ts.Close(); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	refresh(false, false)
+	if elapsed := time.Since(started); elapsed >= 5*time.Second {
+		t.Fatalf("disconnected peer stalled refresh for %s", elapsed)
+	}
 }

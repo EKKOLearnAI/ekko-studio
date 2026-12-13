@@ -8,11 +8,14 @@ async function setup(page: Page, password = false, role = 'super_admin') {
     let localName: string | undefined
     const aliases: Record<string, string> = {}
     const list = () => ({ localName, activeDeviceId: null, activeServerUrl: null, devices: devices.slice() })
-    let phase = 'off'
+    let phase = sessionStorage.getItem('networkPhase') || 'off'
     const state = () => phase !== 'online' ? { phase, peers: [] } : {
       phase, network: 'Ekko Lab', self: { id: 'local', name: 'mac-mini', ip: '100.86.32.18', online: true },
       peers: [
-        { id: 'laptop', name: aliases.laptop || 'MacBook Pro', ip: '100.86.32.19', online: true },
+        {
+          id: 'laptop', name: aliases.laptop || 'MacBook Pro', ip: '100.86.32.19',
+          online: !sessionStorage.laptopStatus, unreachable: sessionStorage.laptopStatus === 'unreachable',
+        },
         { id: 'linux', name: aliases.linux || 'Linux', ip: '100.86.32.20', online: false },
       ],
     }
@@ -91,6 +94,47 @@ test('one Studio tab retains saved devices alongside discovered peers and opens 
   await manual.getByRole('button', { name: /删除/ }).click()
   await page.locator('.n-dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(manual).toHaveCount(0)
+})
+
+test('refresh and page reload update Tailscale availability and the open action', async ({ page }) => {
+  await page.clock.install()
+  await setup(page)
+  await page.getByText('开启组网').click()
+  await page.getByText('登录 Tailscale').click()
+  const laptop = page.getByTestId('peer-laptop')
+  const open = laptop.getByRole('button', { name: '在新窗口打开' })
+  const refresh = page.getByRole('button', { name: /刷新/ })
+  await expect(open).toBeEnabled()
+  await page.evaluate(() => {
+    sessionStorage.laptopStatus = 'unreachable'
+    const api = (window as any).hermesDesktop.studioNetwork
+    const state = api.state
+    api.state = () => new Promise(resolve => {
+      api.state = state
+      api.finishRefresh = () => resolve(state())
+    })
+  })
+  await refresh.click()
+  await expect(refresh).toBeDisabled()
+  await page.evaluate(() => (window as any).hermesDesktop.studioNetwork.finishRefresh())
+  await expect(laptop).toContainText('Tailscale · 无法连接')
+  await expect(open).toBeDisabled()
+  await page.evaluate(() => {
+    sessionStorage.networkPhase = 'online'
+    sessionStorage.laptopStatus = 'offline'
+  })
+  await page.reload()
+  await expect(laptop).toContainText('Tailscale · 离线')
+  await expect(open).toBeDisabled()
+  await page.evaluate(() => sessionStorage.removeItem('laptopStatus'))
+  await refresh.click()
+  await expect(laptop).toContainText('Tailscale · 在线')
+  await expect(open).toBeEnabled()
+  await page.evaluate(() => { sessionStorage.laptopStatus = 'offline' })
+  await page.clock.fastForward(10_000)
+  await expect(laptop).toContainText('Tailscale · 离线')
+  await expect(open).toBeDisabled()
+  await expect(page.getByTestId('remote-device-desk')).toContainText('工作室电脑')
 })
 
 test('default password blocks sharing without disabling manual devices', async ({ page }) => {

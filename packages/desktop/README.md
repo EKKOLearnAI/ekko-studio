@@ -20,6 +20,13 @@ Studios marked **Tailscale** alongside your saved devices. If a saved address
 matches a private Studio, its menu entry keeps your saved name and opens
 over Tailscale while the device is online.
 
+Opening the Studio tab, selecting **Refresh**, and automatic updates check
+each discovered Studio's readiness over Tailscale. **Online** means the
+Studio responded and is ready. **Unreachable** means Tailscale still reports
+the computer as online but Studio did not respond successfully. **Offline**
+means the device is offline in Tailscale and Studio could not be reached.
+The check uses the same private port as opening a window.
+
 Select **Rename** beside a device to change its display name on this computer.
 This keeps the address, sign-in and open windows intact. Names for discovered
 devices follow the Tailscale node ID, including offline nodes. Renaming a

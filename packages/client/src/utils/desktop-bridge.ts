@@ -197,6 +197,7 @@ export interface StudioNetworkDevice {
   name: string
   ip: string
   online: boolean
+  unreachable?: boolean
 }
 
 export interface StudioNetworkState {
