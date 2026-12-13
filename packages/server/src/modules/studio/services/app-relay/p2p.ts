@@ -8,6 +8,7 @@ import { logger } from '../../public/logging'
 import { P2PAssembler, P2P_EVENTS, encodeP2P, p2pFrames } from './p2p-wire'
 import { addP2PAdvertiseCandidates, getP2PNetworkConfig } from './p2p-network'
 import { resolveP2PSTUN } from './p2p-stun'
+import type { StudioBrowserStreams } from './browser-tcp'
 
 export const P2P_STUN_URLS = [
   'stun:stun.cloudflare.com:3478',
@@ -32,6 +33,7 @@ type Session = {
   expires: number
   channel?: RTCDataChannel
   readySent: boolean
+  browserDataSeen?: boolean
   unreadyLogged?: boolean
   queue: string[]
   queued: number
@@ -143,7 +145,7 @@ export function stripEndOfCandidates(sdp: string): string {
 export class P2PRelaySessions {
   private sessions = new Map<string, Session>()
   private offers = new Map<string, symbol>()
-  constructor(private readonly localBaseUrl: string) {}
+  constructor(private readonly localBaseUrl: string, private readonly browser?: StudioBrowserStreams) {}
 
   async offer(owner: string, input: Record<string, any>): Promise<Record<string, unknown>> {
     this.close(owner)
@@ -245,7 +247,7 @@ export class P2PRelaySessions {
             } : undefined,
           }, '[app-p2p] negotiation')
           session.readySent = true
-          this.send(owner, { kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false })
+          this.send(owner, { kind: 'ready', transport: 'p2p-direct', cloudSpeedLimited: false, browserTcpV1: Boolean(this.browser) })
         }
         if (state === 'closed') close()
       })
@@ -371,6 +373,20 @@ export class P2PRelaySessions {
       if (!message) return
       if (message.kind !== 'request' || typeof message.id !== 'string' || message.id.length > 128 || !P2P_EVENTS.has(message.event) || !Array.isArray(message.args) || message.args.length > 1 || session.inflight >= 32) throw new Error('p2p_invalid_request')
       session.inflight++
+      if (message.event === 'browser.tcp') {
+        // Use the signaling socket's existing page, not the internal
+        // dispatcher socket (which has a different identity).
+        try {
+          const result = await this.browser?.handlePeer(owner, message.args[0]) ?? { error: 'port_unavailable' }
+          if (this.sessions.get(owner) !== session) return
+          if (!session.browserDataSeen && 'data' in result && result.data) {
+            session.browserDataSeen = true
+            logger.info({ attemptId: session.attemptId, stage: 'browser-data' }, '[app-p2p] first browser payload')
+          }
+          this.send(owner, { kind: 'ack', id: message.id, args: [result] })
+        } finally { session.inflight-- }
+        return
+      }
       const timeout = Math.max(1000, Math.min(Number(message.timeout) || 30_000, 330_000))
       session.socket.timeout(timeout).emit(message.event, ...message.args, (error: Error | null, ...args: unknown[]) => {
         session.inflight--

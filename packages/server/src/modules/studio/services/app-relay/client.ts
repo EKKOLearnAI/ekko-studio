@@ -1,8 +1,11 @@
+import { inspectAppUserToken } from '../../middleware/auth'
+import { verifyAppEntitlementToken } from '../auth/app-entitlement'
 import { CloudModelUsageOutbox } from './model-api-usage'
 import { CloudModelApiSessions } from './model-api'
 import { randomUUID } from 'crypto'
 import { io, type Socket } from 'socket.io-client'
 import { config } from '../../public/config'
+import { StudioBrowserStreams, type BrowserFrame } from './browser-tcp'
 import { P2PRelaySessions } from './p2p'
 import {
   assignLegacyCloudAppConnectionUser,
@@ -238,6 +241,7 @@ export class AppRelayClient {
   private readonly bridges = new Map<string, LocalSocketBridge>()
   private readonly relayUrl: string
   private readonly localBaseUrl: string
+  private readonly browser: StudioBrowserStreams
   private readonly p2p: P2PRelaySessions
   private readonly fetchImpl: typeof fetch
   private pairingCode = ''
@@ -262,7 +266,8 @@ export class AppRelayClient {
   }) {
     this.relayUrl = resolveAppRelayUrl(options.relayUrl)
     this.localBaseUrl = options.localBaseUrl.replace(/\/$/, '')
-    this.p2p = new P2PRelaySessions(this.localBaseUrl)
+    this.browser = new StudioBrowserStreams(this.localBaseUrl)
+    this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.fetchImpl = options.fetchImpl
     this.modelApiUsage = new CloudModelUsageOutbox((value, done) => {
       if (!this.socket?.connected || !this.cloudSupportsModelApi) return false
@@ -382,6 +387,26 @@ export class AppRelayClient {
       void this.handleHttpRequest(request)
         .then(response => ack?.(response))
         .catch(err => ack?.(httpError(request?.id, 'relay_internal_error', err instanceof Error ? err.message : String(err), 500)))
+    })
+    // The cloud signaling service binds the P2P owner as p2p:<app socket id>.
+    this.socket.on('app.browser.release', (owner: string) => this.browser.close(`p2p:${owner}`))
+    this.socket.on('app.browser.tcp', (request: {
+      owner: string; frame: BrowserFrame; studioUserId: number; deviceCode: string; cloudUserId: number
+      token: string; entitlementToken: string
+    }, ack?: (response: unknown) => void) => {
+      if (!request || typeof ack !== 'function') return
+      const socket = this.socket
+      if (socket?.io.engine.transport.name !== 'websocket') return ack({ error: 'port_unavailable' })
+      if (typeof request.owner !== 'string' || !request.owner) return ack({ error: 'port_invalid' })
+      void this.browser.handle(`p2p:${request.owner}`, request.frame, async () => {
+        const token = await inspectAppUserToken(request.token)
+        const claims = verifyAppEntitlementToken(request.entitlementToken)
+        if (config.appRelay.entitlementRequired && !claims) return false
+        if (request.entitlementToken && (!claims || claims.deviceCode !== request.deviceCode || claims.userId !== request.cloudUserId)) return false
+        return socket.connected && token?.status === 'active' && token.connectionType === 'cloud'
+          && token.deviceCode === request.deviceCode && token.user?.id === request.studioUserId
+          && token.user?.role === 'super_admin'
+      }).then(ack, () => ack({ error: 'port_unavailable' }))
     })
     this.socket.on('app.p2p.offer', (request: Record<string, any>, ack?: (response: unknown) => void) => {
       void this.p2p.offer(request.owner, request).then(response => ack?.(response)).catch(() => ack?.({ ok: false, error: 'p2p_unavailable' }))
@@ -782,6 +807,7 @@ export class AppRelayClient {
   }
 
   private clearRelaySessionState(): void {
+    this.browser.closeAll()
     this.p2p.closeAll()
     this.modelApiSessions.cancelAll()
     this.cloudSupportsModelApi = false
