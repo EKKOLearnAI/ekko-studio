@@ -156,6 +156,10 @@ jobs:
       - name: Install desktop dependencies
         run: npm ci --prefix packages/desktop --no-audit --no-fund
 
+      - name: Compile desktop modules for the Windows overlay check
+        if: needs.validate.outputs.target_os == 'win32'
+        run: npm --prefix packages/desktop run build:main
+
       - name: Verify Windows screenshot overlay coverage
         id: screenshot_geometry
         if: needs.validate.outputs.target_os == 'win32'
