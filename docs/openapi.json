@@ -1082,6 +1082,32 @@
         }
       }
     },
+    "/api/auth/private-network": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get private-network",
+        "description": "GET /api/auth/private-network",
+        "operationId": "privateNetworkAccess",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/api/auth/setup": {
       "post": {
         "tags": [

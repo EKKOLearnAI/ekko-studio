@@ -11,6 +11,31 @@ architecture from the project
 The desktop app bundles the Web UI runtime and launches it locally from the
 native shell app.
 
+## Studio devices
+
+Open **Device Connections → Studio** to manage saved addresses and nearby
+Studios on a private Tailscale network together. **Open in new window** keeps
+your current Studio running.
+
+For private networking, use a local desktop super administrator account on
+each computer. Change any active account's factory password first. Click
+**Join network** on both, sign in to the same tailnet and approve the nodes
+if required. Each desktop embeds its own tsnet node, so neither computer
+needs a separate Tailscale client. Tailnet policies must allow TCP port 8748
+between the nodes. The Studio sign-in page is reachable on that port by
+any device allowed by those policies. Only Studio nodes appear in the list.
+Sign in to the other Studio in the new window using that Studio's credentials.
+
+**Disconnect** or quitting the desktop closes its private windows and stops
+sharing. The node identity stays under `$HERMES_WEB_UI_HOME/tsnet` for the next
+manual connection. Disconnecting leaves your saved addresses unchanged.
+
+Desktop development and packaging require Go 1.27.4 or newer. Run
+`npm run build:network` from this directory to compile the local helper alone.
+`npm run dev` builds it automatically and electron-builder builds it per
+target before signing. Run `go test ./...` from `tsnet` to test two real nodes
+against a local test control server without a Tailscale account.
+
 ## Remote server mode
 
 By default the desktop app spawns the bundled Web UI server locally. Remote
@@ -18,7 +43,7 @@ mode points every window at an already-running deployment instead — for
 example the [Docker Compose setup](../../docs/docker.md) — and skips all local
 server and runtime bootstrap work.
 
-In the desktop app, open **Device Connections → Remote devices**. Add a name
+In **Device Connections → Studio**, choose **Add manually**. Enter a name
 and the HTTP or HTTPS address of another running Studio server. Saved devices
 are kept on this computer, including when connected to a remote server. Adding
 a device saves its connection without switching immediately.

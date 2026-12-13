@@ -1,5 +1,6 @@
 import { navigationMessages } from '../navigation-locales'
 import { personMessages } from '../person-messages'
+import { studioNetworkMessages } from '../studio-network-messages'
 import { remoteDeviceMessages } from '../remote-device-messages'
 import { themePresetMessages } from '../theme-preset-locales'
 import { themeAppearanceMessages } from '../theme-appearance-locales'
@@ -41,6 +42,7 @@ export default {
       "jumpUnavailable": "الرسالة المرتبطة غير متاحة. تم فتح المحادثة."
   },
 
+  studioNetwork: studioNetworkMessages["ar"],
   remoteDevices: remoteDeviceMessages["ar"],
   modelApi: {
     "localRoute": "عنوان محلي",

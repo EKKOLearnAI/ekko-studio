@@ -186,11 +186,33 @@ export interface DesktopRemoteDevicesBridge {
   list: () => Promise<DesktopRemoteDevicesState>
   add: (input: { name: string; serverUrl: string }) => Promise<DesktopRemoteDevicesState>
   remove: (id: string) => Promise<DesktopRemoteDevicesState>
+  open?: (id: string) => Promise<void>
   switchTo: (id: string | null) => Promise<void>
   returnLocal: () => Promise<void>
 }
 
+export interface StudioNetworkDevice {
+  id: string
+  name: string
+  ip: string
+  online: boolean
+}
+
+export interface StudioNetworkState {
+  phase: 'off' | 'starting' | 'login' | 'approval' | 'online' | 'failed'
+  network?: string
+  self?: StudioNetworkDevice
+  peers: StudioNetworkDevice[]
+}
+
 export interface HermesDesktopBridge {
+  studioNetwork?: {
+    state: () => Promise<StudioNetworkState>
+    start: () => Promise<StudioNetworkState>
+    login: () => Promise<StudioNetworkState>
+    stop: () => Promise<StudioNetworkState>
+    open: (peer: string) => Promise<void>
+  }
   remoteDevices?: DesktopRemoteDevicesBridge
   computerUsePermissions?: {
     claimReminder?: () => Promise<DesktopComputerUsePermissions | null>

@@ -38,6 +38,10 @@ export function registerRemoteDevicesIpc(
     context().onChanged?.()
     return state
   })
+  ipcMain.handle('hermes-desktop:remote-devices-open', (event, id: unknown) => {
+    authorize(event)
+    return devices().openInNewInstance(id)
+  })
   ipcMain.handle('hermes-desktop:remote-devices-switch', (event, id: unknown) => {
     authorize(event)
     return devices().switchTo(id)

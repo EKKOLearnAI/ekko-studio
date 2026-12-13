@@ -146,6 +146,7 @@ function allowsServerTokenPath(path: string): boolean {
 }
 
 function isLoopbackRequest(ctx: Context): boolean {
+  if (ctx.get('x-studio-private-network') === '1') return false
   const ip = String(ctx.ip || ctx.request.ip || '').trim()
   const remote = String(ctx.req.socket.remoteAddress || '').trim()
   const values = [ip, remote].map(value => value.startsWith('::ffff:') ? value.slice(7) : value)

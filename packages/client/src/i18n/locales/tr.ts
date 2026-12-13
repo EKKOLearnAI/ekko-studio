@@ -1,5 +1,6 @@
 import { navigationMessages } from '../navigation-locales'
 import { personMessages } from '../person-messages'
+import { studioNetworkMessages } from '../studio-network-messages'
 import { remoteDeviceMessages } from '../remote-device-messages'
 import { themePresetMessages } from '../theme-preset-locales'
 import { themeAppearanceMessages } from '../theme-appearance-locales'
@@ -67,6 +68,7 @@ export default {
       "jumpUnavailable": "Bağlantılı mesaj kullanılamıyor. Sohbet açıldı."
   },
 
+  studioNetwork: studioNetworkMessages["tr"],
   remoteDevices: remoteDeviceMessages["tr"],
   modelApi: {
     "localRoute": "Yerel adres",

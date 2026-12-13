@@ -50,6 +50,7 @@ import { isTrustedDesktopAppUrl, normalizeExternalHttpUrl } from './window-open-
 import { desktopPreloadArguments, remoteReadyTimeoutMs, resolveRemoteServerUrl, waitForRemoteServerReady } from './remote-server'
 import { DesktopRemoteDevices } from './remote-devices'
 import { NativeDeviceSwitcher } from './native-device-switcher'
+import { registerStudioNetwork } from './studio-network-ipc'
 import { registerRemoteDevicesIpc } from './remote-devices-ipc'
 import { desktopDeviceStoragePaths, desktopWindowSession } from './desktop-device-storage'
 import {
@@ -240,6 +241,7 @@ async function prepareAppShutdown(): Promise<void> {
   appLifecycle.prepareShutdown()
   if (!appShutdownPromise) {
     appShutdownPromise = (async () => {
+      studioNetwork.stop()
       cancelWindowFade()
       screenshotShortcut.dispose()
       await showShutdownSplash()
@@ -472,6 +474,7 @@ async function handleResetDefaultLogin() {
   showMainWindow()
 
   try {
+    studioNetwork.stop()
     await clearWebLoginSession()
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(splashHtml(t('loginReset.resetting')))
@@ -1192,6 +1195,7 @@ async function loadServiceFailurePage(error: unknown, title = t('desktop.failedS
 
 async function recoverUnexpectedWebUiExit(details: { code: number | null; signal: NodeJS.Signals | null }): Promise<void> {
   if (appLifecycle.isQuitting) return
+  studioNetwork.stop()
   serverUrl = null
   updateTrayMenu()
 
@@ -1226,6 +1230,10 @@ ipcMain.handle('hermes-desktop:restart-app', event => {
   }
   return scheduleAppRestart()
 })
+const studioNetwork = registerStudioNetwork(webUiHome(), () => ({
+  contents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+  localURL: activeRemoteServerUrl || isResettingLogin || appLifecycle.isQuitting ? null : serverUrl,
+}))
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,

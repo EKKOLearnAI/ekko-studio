@@ -19,10 +19,18 @@ function desktopWindowKind(): DesktopWindowKind {
 const REMOTE_SERVER_MODE = process.argv.includes('--hermes-remote-mode')
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
+  ...(!REMOTE_SERVER_MODE && desktopWindowKind() === 'main' ? { studioNetwork: {
+    state: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'state', localStorage.getItem(API_KEY_LS)),
+    start: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'start', localStorage.getItem(API_KEY_LS)),
+    login: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'login', localStorage.getItem(API_KEY_LS)),
+    stop: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'stop', localStorage.getItem(API_KEY_LS)),
+    open: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'open', localStorage.getItem(API_KEY_LS), peer),
+  } } : {}),
   ...(desktopWindowKind() === 'main' ? { remoteDevices: {
     list: (): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-list'),
     add: (input: { name: string; serverUrl: string }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
     remove: (id: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-remove', id),
+    open: (id: string): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-open', id),
     switchTo: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-switch', id),
     returnLocal: (): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-return-local'),
   } } : {}),

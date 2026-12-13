@@ -9,7 +9,7 @@ import McuDevicesPanel from '@/components/hermes/connections/McuDevicesPanel.vue
 import RemoteDevicesPanel from '@/components/hermes/connections/RemoteDevicesPanel.vue'
 import { desktopBridge } from '@/utils/desktop-bridge'
 
-type ConnectionTab = 'app' | 'mcu' | 'remote'
+type ConnectionTab = 'app' | 'mcu' | 'studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,7 +17,7 @@ const { t } = useI18n()
 const hasRemoteDevices = desktopBridge()?.isDesktop === true && !!desktopBridge()?.remoteDevices
 
 function normalizeTab(value: unknown): ConnectionTab {
-  if (value === 'remote' && hasRemoteDevices) return value
+  if ((value === 'studio' || value === 'remote') && hasRemoteDevices) return 'studio'
   if (value === 'mcu') return value
   return 'app'
 }
@@ -67,7 +67,7 @@ function updateTab(value: string | number) {
       <NTabPane name="mcu" :tab="t('connections.tabs.mcu')" display-directive="if">
         <McuDevicesPanel />
       </NTabPane>
-      <NTabPane v-if="hasRemoteDevices" name="remote" :tab="t('remoteDevices.title')" display-directive="if">
+      <NTabPane v-if="hasRemoteDevices" name="studio" :tab="t('studioNetwork.title')" display-directive="if">
         <RemoteDevicesPanel />
       </NTabPane>
     </NTabs>
