@@ -3631,6 +3631,12 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_43_1: "Unter Geräteverbindungen → Studio erscheinen gespeicherte Geräte neben Geräten, die Tailscale findet. Mehrere Studios lassen sich in eigenen Fenstern nebeneinander öffnen. Beim erneuten Öffnen eines Geräts wird sein Fenster aktiviert. Lokale Superadministratoren können das integrierte Tailscale ohne zusätzlichen VPN-Client einschalten. (#4027)",
+    new_0_8_43_2: "Über das Kontomenü der Seitenleiste können Sie sich bei EkkoCloud anmelden. Nach dem Abgleich des Bestätigungscodes im Browser sehen Sie den App-Zugang, den Status der Cloud-Dienste und gegebenenfalls das Ablaufdatum. Lassen sich die Berechtigungen nicht laden, können Sie es direkt in der Karte erneut versuchen. (#4019, #4024)",
+    new_0_8_43_3: "Der Browser einer kompatiblen mobilen App kann Studio-Seiten eines gekoppelten Computers über eine bestehende P2P-Verbindung öffnen. Ohne Direktverbindung werden die Seiten über WebSocket geladen. Cloud-Verbindungen benötigen einen kompatiblen Relay-Dienst. (#4026)",
+    new_0_8_43_4: "Beim Speichern von Bot-Vorlagen werden unveränderte Modelle nicht erneut abgefragt. Kann ein neu gewähltes Modell noch nicht bestätigt werden, bleiben Ihre Änderungen für einen weiteren Versuch im Formular erhalten. (#4018)",
+    new_0_8_43_5: "Kündigt das Modell in einer gestreamten Antwort einen Werkzeugaufruf an, liefert den Aufruf aber nicht, markiert Studio die Antwort als unvollständig. So wird eine Fortschrittsmeldung nicht als endgültige Antwort gewertet. (#4022)",
+    new_0_8_43_6: "Die Kompatibilität mit Claude-OAuth-Abonnements in normalen Chats wurde verbessert. Das Anfrageformat wurde angepasst, um 429-Fehler bei einigen Modellen zu beheben. (#4021)",
     new_0_8_42_1: "In der Person-Seitenleiste lassen sich leere Projekte anlegen sowie Projekte umbenennen oder löschen. Sobald alle Bots ihre Arbeit beendet haben, verschiebt das Löschen sie nach „Nicht zugeordnet“ und entfernt den gemeinsamen Projektspeicher dauerhaft. (#4005)",
     new_0_8_42_2: "Die Auswahl für den Denkaufwand zeigt jetzt die Stufennamen des Modells. Bestehende globale Codex-Sitzungen können ultra oder persistent speichern, sofern das Modell die Stufe unterstützt, und denselben Chat fortsetzen. (#4016)",
     new_0_8_42_3: "Workflow-Knoten wählen Skills jetzt anhand ihrer aktuellen Aufgabe aus. Schlüsselwörter in vorgelagerten Ergebnissen oder in Anleitungen bereits ausgewählter Skills lösen keine unpassenden Skills mehr aus. (#4008)",

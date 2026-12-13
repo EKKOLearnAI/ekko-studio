@@ -175,6 +175,12 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_43_1: "Masaüstünde Cihaz Bağlantıları → Studio, kayıtlı cihazlarla Tailscale üzerinden bulunanları birlikte gösterir. Birden fazla Studio’yu ayrı pencerelerde yan yana açabilirsiniz. Aynı cihazı yeniden açtığınızda mevcut penceresine dönersiniz. Yerel süper yöneticiler ayrı bir VPN istemcisi kurmadan yerleşik Tailscale’i etkinleştirebilir. (#4027)",
+    new_0_8_43_2: "Kenar çubuğundaki hesap menüsünden EkkoCloud’a giriş yapıp tarayıcıdaki onay kodunu karşılaştırarak uygulama erişiminizi, bulut hizmetlerinin durumunu ve varsa bitiş tarihini görebilirsiniz. Haklarınız yüklenemezse karttan yeniden deneyebilirsiniz. (#4019, #4024)",
+    new_0_8_43_3: "Uyumlu mobil uygulamanın tarayıcısı, eşleştirilmiş bilgisayardaki Studio sayfalarını açmak için mevcut P2P bağlantısını kullanabilir. Doğrudan bağlantı yoksa sayfalar WebSocket üzerinden yüklenebilir. Bulut bağlantıları uyumlu bir aktarma hizmeti gerektirir. (#4026)",
+    new_0_8_43_4: "Bot önayarları kaydedilirken değişmeyen model seçimleri yeniden sorgulanmaz. Yeni seçtiğiniz model geçici olarak doğrulanamazsa form değişikliklerinizi saklar ve yeniden deneyebilirsiniz. (#4018)",
+    new_0_8_43_5: "Model akış yanıtında araç çağrısı bildirip çağrının kendisini göndermezse Studio yanıtı eksik olarak işaretler. Böylece ilerleme mesajı son yanıt olarak değerlendirilmez. (#4022)",
+    new_0_8_43_6: "Normal sohbetlerde Claude OAuth abonelik hesaplarıyla uyumluluk iyileştirildi. Bazı modellerden dönen 429 hatalarını gidermek için istek biçimi güncellendi. (#4021)",
     new_0_8_42_1: "Person kenar çubuğunda boş proje oluşturabilir, projeleri yeniden adlandırabilir veya silebilirsiniz. Botlar işlerini bitirdikten sonra projeyi silerseniz Botlar “Projesiz” grubuna taşınır ve projenin ortak belleği kalıcı olarak silinir. (#4005)",
     new_0_8_42_2: "Akıl yürütme seçeneklerinde artık modelin kendi seviye adları gösterilir. Mevcut genel Codex oturumlarında, model destekliyorsa ultra veya persistent kaydedilebilir ve aynı konuşmaya devam edilebilir. (#4016)",
     new_0_8_42_3: "İş akışı düğümleri becerileri kendi güncel görevlerine göre otomatik seçer. Önceki düğümlerin sonuçlarındaki veya seçilmiş becerilerin yönergelerindeki anahtar kelimeler ilgisiz becerileri tetiklemez. (#4008)",

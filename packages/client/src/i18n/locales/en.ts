@@ -4048,6 +4048,12 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_43_1: "Device Connections → Studio on desktop lists saved devices alongside devices discovered through Tailscale. Open several Studios in separate windows, or reopen a device to return to its window. Local super administrators can enable built-in Tailscale without installing a separate VPN client. (#4027)",
+    new_0_8_43_2: "Sign in to EkkoCloud from the sidebar account menu and check the confirmation code in your browser to see App access, cloud service status and expiry dates where applicable. If your benefits cannot be loaded, you can retry from the card. (#4019, #4024)",
+    new_0_8_43_3: "The browser in a compatible mobile app can use an existing P2P connection to open Studio on a paired computer. Without a direct connection, pages can still load over WebSocket. Cloud connections require a compatible relay. (#4026)",
+    new_0_8_43_4: "Saving Bot presets skips model lookups for unchanged selections. If a newly selected model cannot yet be confirmed, the form keeps your edits so you can retry. (#4018)",
+    new_0_8_43_5: "If a streaming model reply announces a tool call but supplies no call, Studio marks the reply as incomplete so a progress message is not mistaken for the final answer. (#4022)",
+    new_0_8_43_6: "Improved compatibility with Claude OAuth subscription accounts in regular chats. The request format was updated to address 429 errors from some models. (#4021)",
     new_0_8_42_1: "Create empty projects, rename them or delete them from the Person sidebar. Once the project’s Bots are idle, deleting it moves them to Unassigned and permanently clears the project’s shared memory. (#4005)",
     new_0_8_42_2: "Reasoning options now show the model’s own level names. Existing global Codex sessions can save ultra or persistent when the model supports it and continue on the same thread. (#4016)",
     new_0_8_42_3: "Workflow nodes now choose skills automatically from their current task. Keywords in upstream results or the instructions for selected skills no longer trigger unrelated skills. (#4008)",
