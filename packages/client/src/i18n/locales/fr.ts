@@ -3631,6 +3631,12 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_43_1: "Sur ordinateur, Connexions aux appareils → Studio regroupe les appareils enregistrés et ceux détectés par Tailscale. Ouvrez plusieurs Studios côte à côte dans des fenêtres distinctes. Rouvrir un appareil ramène sa fenêtre au premier plan. Les superadministrateurs locaux peuvent activer Tailscale sans installer de client VPN supplémentaire. (#4027)",
+    new_0_8_43_2: "Depuis le menu du compte dans la barre latérale, connectez-vous à EkkoCloud et vérifiez le code dans le navigateur pour consulter vos droits d’accès à l’application, l’état des services cloud et leur date d’expiration éventuelle. Si les droits ne se chargent pas, vous pouvez réessayer depuis la carte. (#4019, #4024)",
+    new_0_8_43_3: "Le navigateur d’une application mobile compatible peut réutiliser une connexion P2P pour ouvrir Studio sur un ordinateur associé. Sans connexion directe, les pages se chargent via WebSocket. Les connexions cloud nécessitent un relais compatible. (#4026)",
+    new_0_8_43_4: "L’enregistrement des préréglages de Bot ne relance plus la recherche des modèles inchangés. Si un modèle nouvellement choisi ne peut pas encore être confirmé, le formulaire conserve vos modifications pour un nouvel essai. (#4018)",
+    new_0_8_43_5: "Si une réponse en streaming annonce un appel d’outil sans en transmettre le contenu, Studio marque la réponse comme incomplète pour éviter de présenter un message de progression comme une réponse définitive. (#4022)",
+    new_0_8_43_6: "La compatibilité avec les abonnements Claude OAuth a été améliorée dans les discussions ordinaires. Le format des requêtes a été ajusté pour traiter les erreurs 429 renvoyées par certains modèles. (#4021)",
     new_0_8_42_1: "La barre latérale de Person permet de créer un projet vide, de le renommer ou de le supprimer. Une fois le travail de ses Bots terminé, la suppression les déplace vers « Sans projet » et efface définitivement la mémoire partagée du projet. (#4005)",
     new_0_8_42_2: "Les options de raisonnement affichent les noms des niveaux fournis par le modèle. Dans une session globale Codex existante, vous pouvez enregistrer ultra ou persistent si le modèle le permet et poursuivre la même conversation. (#4016)",
     new_0_8_42_3: "Les nœuds de workflow choisissent automatiquement les compétences selon leur tâche en cours. Les mots-clés des résultats en amont ou des instructions des compétences déjà sélectionnées ne déclenchent plus de compétences sans rapport. (#4008)",

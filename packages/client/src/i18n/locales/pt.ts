@@ -3631,6 +3631,12 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_43_1: "No desktop, Conexões de dispositivos → Studio reúne os dispositivos salvos e os descobertos pelo Tailscale. Abra vários Studios lado a lado em janelas independentes. Reabrir um dispositivo traz sua janela de volta. Superadministradores locais podem ativar o Tailscale integrado sem instalar outro cliente VPN. (#4027)",
+    new_0_8_43_2: "Entre no EkkoCloud pelo menu da conta na barra lateral e confira o código no navegador para ver o acesso ao app, o status dos serviços de nuvem e as datas de validade aplicáveis. Se os benefícios não carregarem, tente novamente no próprio cartão. (#4019, #4024)",
+    new_0_8_43_3: "O navegador de um app móvel compatível pode usar uma conexão P2P existente para abrir o Studio em um computador pareado. Sem conexão direta, as páginas podem ser carregadas via WebSocket. As conexões pela nuvem exigem um serviço de retransmissão compatível. (#4026)",
+    new_0_8_43_4: "Ao salvar predefinições de Bot, os modelos cuja seleção não mudou deixam de ser consultados novamente. Se não for possível confirmar um novo modelo, o formulário mantém as alterações para você tentar de novo. (#4018)",
+    new_0_8_43_5: "Quando uma resposta em streaming anuncia uma chamada de ferramenta sem enviar a chamada, o Studio marca a resposta como incompleta. Assim, uma mensagem de progresso não é tratada como resposta final. (#4022)",
+    new_0_8_43_6: "Melhoramos a compatibilidade com contas de assinatura Claude OAuth nos chats comuns. O formato das solicitações foi ajustado para tratar erros 429 retornados por alguns modelos. (#4021)",
     new_0_8_42_1: "Na barra lateral do Person, você pode criar projetos vazios, renomeá-los ou excluí-los. Quando os Bots terminarem o trabalho, excluir o projeto os moverá para “Sem projeto” e apagará permanentemente a memória compartilhada do projeto. (#4005)",
     new_0_8_42_2: "As opções de raciocínio mostram os nomes dos níveis fornecidos pelo modelo. Sessões globais existentes do Codex podem salvar ultra ou persistent quando o modelo oferecer suporte e continuar na mesma conversa. (#4016)",
     new_0_8_42_3: "Cada nó do fluxo de trabalho seleciona habilidades automaticamente com base na tarefa atual. Palavras-chave de resultados anteriores ou das instruções de habilidades já selecionadas deixaram de acionar habilidades sem relação com a tarefa. (#4008)",

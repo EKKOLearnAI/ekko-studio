@@ -3631,6 +3631,12 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_43_1: "En el escritorio, Conexiones de dispositivos → Studio reúne los dispositivos guardados y los detectados mediante Tailscale. Puedes abrir varios Studios en ventanas independientes y volver a la ventana de un dispositivo al abrirlo de nuevo. Los superadministradores locales pueden activar Tailscale sin instalar otro cliente VPN. (#4027)",
+    new_0_8_43_2: "Inicia sesión en EkkoCloud desde el menú de cuenta de la barra lateral y comprueba el código en el navegador para ver el acceso a la app, el estado de los servicios en la nube y las fechas de vencimiento que correspondan. Si no se cargan tus derechos de acceso, puedes reintentarlo desde la tarjeta. (#4019, #4024)",
+    new_0_8_43_3: "El navegador de una app móvil compatible puede reutilizar una conexión P2P para abrir Studio en un ordenador emparejado. Sin conexión directa, las páginas pueden cargarse por WebSocket. Las conexiones en la nube requieren un servicio de retransmisión compatible. (#4026)",
+    new_0_8_43_4: "Al guardar los preajustes de un Bot, se omite la consulta de modelos que no hayan cambiado. Si aún no se puede confirmar un modelo recién seleccionado, el formulario conserva tus cambios para que puedas reintentarlo. (#4018)",
+    new_0_8_43_5: "Si una respuesta en streaming anuncia una llamada a una herramienta pero no la envía, Studio marca la respuesta como incompleta y evita que un mensaje de progreso se presente como respuesta final. (#4022)",
+    new_0_8_43_6: "Se ha mejorado la compatibilidad con las cuentas de suscripción Claude OAuth en los chats normales. Se ajustó el formato de las solicitudes para abordar los errores 429 de algunos modelos. (#4021)",
     new_0_8_42_1: "Desde la barra lateral de Person puedes crear proyectos vacíos, cambiarles el nombre o eliminarlos. Cuando los Bots hayan terminado su trabajo, eliminar el proyecto los moverá a «Sin proyecto» y borrará permanentemente la memoria compartida del proyecto. (#4005)",
     new_0_8_42_2: "Las opciones de razonamiento muestran los nombres de los niveles que ofrece el modelo. Las sesiones globales de Codex existentes pueden guardar ultra o persistent si el modelo lo admite y continuar en la misma conversación. (#4016)",
     new_0_8_42_3: "Cada nodo del flujo de trabajo selecciona las habilidades automáticamente según su tarea actual. Las palabras clave de los resultados anteriores o de las instrucciones de habilidades ya seleccionadas ya no activan habilidades ajenas a la tarea. (#4008)",
