@@ -11,27 +11,63 @@ architecture from the project
 The desktop app bundles the Web UI runtime and launches it locally from the
 native shell app.
 
+## Studio devices
+
+Open **Device Connections → Studio** to manage saved addresses and nearby
+Studios on a private Tailscale network together. **Open in new window** keeps
+your current Studio running. The local desktop header also lists online
+Studios marked **Tailscale** alongside your saved devices. If a saved address
+matches a private Studio, its menu entry keeps your saved name and opens
+over Tailscale while the device is online.
+
+Select **Rename** beside a device to change its display name on this computer.
+This keeps the address, sign-in and open windows intact. Names for discovered
+devices follow the Tailscale node ID, including offline nodes. Renaming a
+combined entry updates the saved address label and the node alias together.
+
+For private networking, use a local desktop super administrator account on
+each computer. Change any active account's factory password first. Click
+**Join network** on both, sign in to the same tailnet and approve the nodes
+if required. Each desktop embeds its own tsnet node, so neither computer
+needs a separate Tailscale client. Tailnet policies must allow TCP port 8748
+between the nodes. The Studio sign-in page is reachable on that port by
+any device allowed by those policies. Only Studio nodes appear in the list.
+Sign in to the other Studio in the new window using that Studio's credentials.
+
+Control connections use the host routing table, including VPN and TUN routes.
+On each start, Studio also checks the system HTTP and HTTPS proxy rules for
+the Tailscale control server. Only the first HTTP(S) proxy for that request
+is used. Peer traffic and relays still use tsnet. If initial connection takes
+more than 30 seconds, check the network and select **Retry**. Time spent
+signing in or awaiting administrator approval does not count toward this limit.
+
+**Disconnect** or quitting the desktop closes its private windows and stops
+sharing. The node identity stays under `$HERMES_WEB_UI_HOME/tsnet` for the next
+manual connection. Disconnecting leaves your saved addresses unchanged.
+
+Desktop development and packaging require Go 1.27.4 or newer. Run
+`npm run build:network` from this directory to compile the local helper alone.
+`npm run dev` builds it automatically and electron-builder builds it per
+target before signing. Run `go test ./...` from `tsnet` to test two real nodes
+against a local test control server without a Tailscale account.
+
 ## Remote server mode
 
-By default the desktop app spawns the bundled Web UI server locally. Remote
-mode points every window at an already-running deployment instead — for
-example the [Docker Compose setup](../../docs/docker.md) — and skips all local
-server and runtime bootstrap work.
+The primary desktop normally runs the bundled Studio server locally. Each
+remote instance connects to a running deployment such as the
+[Docker Compose setup](../../docs/docker.md) and skips local server startup.
 
-In the desktop app, open **Device Connections → Remote devices**. Add a name
-and the HTTP or HTTPS address of another running Studio server. Saved devices
-are kept on this computer, including when connected to a remote server. Adding
-a device saves its connection without switching immediately.
+In **Device Connections → Studio**, choose **Add manually** and enter a name
+and the HTTP or HTTPS address of a running Studio server. Select **Open in new
+window** for each device you want to use. The desktop checks each connection
+independently. If the device already has a window, it comes to the front.
+Remote window titles include the device name. The original window and its
+work stay open, even if a connection fails.
 
-Use **Switch to device** to check its connection and restart all desktop windows
-on that server. Save your work before switching. If the connection check fails,
-the current device stays selected. Choose **This computer** to return to the
-local server. Switch away from a device before deleting its connection; deletion
-only removes the saved connection, preserving the server and its data.
-
-When a remote server is unavailable or its Web UI is too old to show this tab,
-use **Switch to this computer (restart)** in the system tray menu. The remote
-startup failure page also offers this action without requiring a login.
+From a remote instance, use the local Studio row, the tray's **Open local
+Studio** action or the connection failure page to open the local Studio.
+Delete a saved address from a different device's window. Removing a saved
+connection leaves the server and its data intact.
 
 The existing configuration sources remain supported (the environment variable
 wins on launch):
@@ -60,14 +96,13 @@ JSON without an authentication or canonical-URL redirect; configure the final
 server address directly. The device manager extends this same file with a
 `devices` list and keeps `serverUrl` as the selected server (or `null` for local
 mode). Existing single-URL settings and the active environment URL appear in
-the device list automatically. A switch from the UI clears the one-off
-environment override for its relaunch; a fresh launch with an explicit
-environment variable can still override the saved selection.
+the device list automatically. Opening a window leaves the startup address
+and environment override unchanged.
 
 A desktop-owned device button stays in the main window's upper-right corner on
 macOS, and immediately before the window controls on Windows/Linux, with 8px
 spacing. It opens a desktop-owned themed menu and a local management window for
-adding, deleting and switching servers. These views are shipped with Desktop and remain usable
+adding, deleting and opening saved connections. These views are shipped with Desktop and remain usable
 when an older remote UI lacks device management, the server is offline, or the
 remote renderer crashes. The desktop reserves header space in older pages too.
 The toolbar, manager and confirmation windows use isolated local documents and a restricted preload;
@@ -85,7 +120,7 @@ separate management window cannot sample the main window's wallpaper backdrop.
 
 The desktop device UI follows the language selected in Studio (the main page's
 `html.lang`) across all twelve supported locales. Open menus, window titles,
-forms, existing errors and switching progress update live; Arabic uses RTL layout
+forms, existing errors and connection status update live; Arabic uses RTL layout
 with left-to-right server addresses. Before Studio provides a supported language,
 the desktop uses the OS locale, falling back to English. If the remote page goes
 offline or crashes, the desktop keeps the last language for that running window.
@@ -94,12 +129,10 @@ The local device is consistently named `localhost` in all languages; only the
 display name changes, and local mode still uses a null remote server URL.
 The header button is 120px wide and its menu is 224px; long names truncate with
 full-name/address tooltips. The manager uses device cards and a collapsible add
-form. Switch and delete confirmation use a compact local themed window. Only
-that exact window and its current operation token can confirm or cancel the
-operation. Once confirmed, connection checking and restart have explicit spinner,
-stage and elapsed-time feedback; duplicate operations are blocked. A failed
-check keeps the old connection and offers retry in the same window. Checking
-cannot be dismissed by closing the child window; quitting the app is preserved.
+form. Choose a device in the menu to open it directly. While one device
+is connecting you can open others or retry failed connections. A compact
+desktop-owned confirmation window protects deletion. Only that window with
+its current operation token can confirm or cancel deletion.
 
 Each remote server has its own persistent Electron session and embedded-browser
 profile directory under `desktop-remote-devices/<address-hash>/` in the Web UI
@@ -107,7 +140,7 @@ home. The hash includes the normalized full server address, including scheme,
 port and base path. Cookies, login tokens, localStorage, IndexedDB, service
 workers, theme caches and embedded-browser tabs/site logins therefore stay with
 their device, including servers that share a hostname or origin. Main, chat and
-pet windows share only the current device's session. Switching back reuses that
+pet windows share only the current device's session. Reopening a device reuses that
 device's saved login and preferences.
 
 Existing local storage and local browser profiles keep their original locations.
@@ -133,8 +166,7 @@ Behavior differences in remote mode:
   and legacy Windows data migration prompts are unavailable in remote mode.
   The native bridge also withholds local service restart and Runtime directory
   APIs from older remote pages. Update the remote Web UI to use the corrected
-  server restart flow; desktop updates and explicit device switching still
-  restart this computer's desktop app through their own operations.
+  server restart flow. Desktop updates still restart the desktop app.
 - Server-side password policies apply unchanged; the desktop patch that hides
   the "change the default password" prompt is local-mode only.
 - Desktop integrations (embedded browser, screenshots, update controls) remain
@@ -225,5 +257,5 @@ python-build-standalone release mirror:
 export PBS_BASE_URL=https://github.com/astral-sh/python-build-standalone/releases/download
 ```
 
-For new device-switching features, add focused tests and verify switching between
-isolated local and remote device state. See `../../tests/README.md`.
+For new device features, add focused tests and verify that concurrent local and
+remote windows keep their state isolated. See `../../tests/README.md`.

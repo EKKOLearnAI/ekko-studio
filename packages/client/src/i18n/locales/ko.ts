@@ -1,5 +1,6 @@
 import { navigationMessages } from '../navigation-locales'
 import { personMessages } from '../person-messages'
+import { studioNetworkMessages } from '../studio-network-messages'
 import { remoteDeviceMessages } from '../remote-device-messages'
 import { themePresetMessages } from '../theme-preset-locales'
 import { themeAppearanceMessages } from '../theme-appearance-locales'
@@ -41,6 +42,7 @@ export default {
       "jumpUnavailable": "연결된 메시지를 사용할 수 없어 대화를 열었습니다."
   },
 
+  studioNetwork: studioNetworkMessages["ko"],
   remoteDevices: remoteDeviceMessages["ko"],
   modelApi: {
     "localRoute": "로컬 주소",

@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  studio-network:
+    name: Studio network
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/tsnet/go.mod
+          cache-dependency-path: packages/desktop/tsnet/go.sum
+      - run: go test -mod=readonly ./...
+        working-directory: packages/desktop/tsnet
+
   test:
     name: Test
     runs-on: ubuntu-latest

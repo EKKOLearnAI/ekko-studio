@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { buildStudioNetwork } from './build-studio-network.mjs'
 
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64', 'universal']
 const EKKO_BUILTIN_SKILLS = [
@@ -179,5 +180,6 @@ export default async function verifyPackagedWebUi(context) {
     throw new Error(`Packaged Web UI is incomplete; missing: ${missing.join(', ')}`)
   }
 
+  buildStudioNetwork(packagedResourcesDirectory(context), context.electronPlatformName, targetArchName(context.arch))
   console.log(`[package] verified bundled Web UI and production dependencies at ${webUiRoot}`)
 }

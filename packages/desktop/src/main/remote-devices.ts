@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { normalizeRemoteServerUrl, requireRemoteServerRootUrl, REMOTE_SERVER_SETTINGS_NAME, REMOTE_SERVER_URL_ENV } from './remote-server'
+import { peerServerUrl } from './studio-network'
+import { normalizeRemoteServerUrl, requireRemoteServerRootUrl, REMOTE_SERVER_SETTINGS_NAME } from './remote-server'
 
 export interface DesktopRemoteDevice {
   id: string
@@ -11,41 +12,49 @@ export interface DesktopRemoteDevice {
 
 export interface DesktopRemoteDevicesState {
   devices: DesktopRemoteDevice[]
+  localName?: string
   activeDeviceId: string | null
   activeServerUrl: string | null
 }
 
 interface Settings {
+  localName?: string
+  peerNames?: Record<string, string>
   serverUrl: string | null
   devices: DesktopRemoteDevice[]
 }
 
 interface Options {
   home: string
+  onNamesChanged?: () => void
   activeServerUrl: string | null
-  env: NodeJS.ProcessEnv
   checkReady: (url: string) => Promise<void>
-  restart: () => boolean
-  immutableDevice?: boolean
-  focusInstance?: (serverUrl: string | null) => Promise<boolean>
-  openInstance?: (serverUrl: string | null, devices: DesktopRemoteDevice[]) => Promise<void>
+  focusInstance: (serverUrl: string | null) => Promise<boolean>
+  openInstance: (serverUrl: string | null, devices: DesktopRemoteDevice[]) => Promise<void>
 }
 
 function fail(code: string): never {
   throw new Error(`REMOTE_DEVICE_${code}`)
 }
 
+function deviceName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name.length > 80 || /[\r\n\t]/.test(name)) return fail('INVALID_NAME')
+  return name
+}
+
+type Peer = { id: string; ip: string; name: string }
+
 // Desktop-owned state: never store this list or local credentials on a remote server.
 export class DesktopRemoteDevices {
   private readonly file: string
   private settings: Settings
-  private switching = false
+  private readonly pending = new Map<string | null, Promise<void>>()
 
   constructor(private readonly options: Options) {
     this.file = join(options.home, REMOTE_SERVER_SETTINGS_NAME)
     this.settings = this.read()
-    // Import the legacy single URL and the current environment override, so both
-    // remain available after the first switch back to the local device.
+    // Import legacy startup addresses without changing the launch preference.
     for (const url of [this.settings.serverUrl, options.activeServerUrl]) {
       if (url && !this.settings.devices.some(device => device.serverUrl === url)) {
         this.settings.devices.push({ id: randomUUID(), name: new URL(url).host, serverUrl: url })
@@ -53,10 +62,10 @@ export class DesktopRemoteDevices {
     }
   }
 
-  private read(): Settings {
+  private read(file = this.file): Settings {
     let raw: string
     try {
-      raw = readFileSync(this.file, 'utf8')
+      raw = readFileSync(file, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { serverUrl: null, devices: [] }
       return fail('LOAD_FAILED')
@@ -73,10 +82,36 @@ export class DesktopRemoteDevices {
           || devices.some(row => row.id === device.id || row.serverUrl === serverUrl)) return fail('LOAD_FAILED')
         devices.push({ id: device.id, name: device.name, serverUrl })
       }
-      return { devices, serverUrl: normalizeRemoteServerUrl(data.serverUrl) }
+      const settings: Settings = { devices, serverUrl: normalizeRemoteServerUrl(data.serverUrl) }
+      if (data.localName !== undefined) settings.localName = deviceName(data.localName)
+      if (data.peerNames !== undefined) {
+        if (!data.peerNames || typeof data.peerNames !== 'object' || Array.isArray(data.peerNames)) return fail('LOAD_FAILED')
+        settings.peerNames = Object.fromEntries(Object.entries(data.peerNames).map(([id, value]) => [id, deviceName(value)]))
+      }
+      return settings
     } catch {
       return fail('LOAD_FAILED')
     }
+  }
+
+  // Manual devices run in separate processes. Observe only the matching label
+  // from the launching desktop, never its credentials or connection settings.
+  followActiveName(root: string): () => void {
+    const file = join(root, REMOTE_SERVER_SETTINGS_NAME)
+    const sync = () => {
+      const active = this.settings.devices.find(device => device.serverUrl === this.options.activeServerUrl)
+      if (!active) return
+      let source: Settings
+      try { source = this.read(file) } catch { return }
+      const name = source.devices.find(device => device.serverUrl === active.serverUrl)?.name
+      if (name && name !== active.name) {
+        active.name = name
+        this.options.onNamesChanged?.()
+      }
+    }
+    watchFile(file, { persistent: false, interval: 1000 }, sync)
+    sync()
+    return () => unwatchFile(file, sync)
   }
 
   private persist(settings: Settings): void {
@@ -96,16 +131,15 @@ export class DesktopRemoteDevices {
   state(): DesktopRemoteDevicesState {
     return {
       devices: this.settings.devices.map(device => ({ ...device })),
+      localName: this.settings.localName,
       activeDeviceId: this.settings.devices.find(device => device.serverUrl === this.options.activeServerUrl)?.id ?? null,
       activeServerUrl: this.options.activeServerUrl,
     }
   }
 
   add(input: unknown): DesktopRemoteDevicesState {
-    if (this.switching) return fail('BUSY')
     const value = input as Partial<DesktopRemoteDevice> | null
-    const name = typeof value?.name === 'string' ? value.name.trim() : ''
-    if (!name || name.length > 80) return fail('INVALID_NAME')
+    const name = deviceName(value?.name)
     const serverUrl = normalizeRemoteServerUrl(value?.serverUrl)
     if (!serverUrl || serverUrl.length > 2048) return fail('INVALID_URL')
     const parsed = new URL(value!.serverUrl!)
@@ -117,65 +151,80 @@ export class DesktopRemoteDevices {
     return this.state()
   }
 
-  remove(id: unknown): DesktopRemoteDevicesState {
-    if (this.switching) return fail('BUSY')
-    const device = this.settings.devices.find(row => row.id === id)
-    if (!device) return fail('NOT_FOUND')
-    if (device.serverUrl === this.options.activeServerUrl) return fail('ACTIVE')
-    const devices = this.settings.devices.filter(row => row !== device)
-    this.persist({ devices, serverUrl: this.settings.serverUrl === device.serverUrl ? null : this.settings.serverUrl })
+  rename(id: unknown, value: unknown): DesktopRemoteDevicesState {
+    const name = deviceName(value)
+    if (id === null) {
+      this.persist({ ...this.settings, localName: name })
+    } else {
+      if (!this.settings.devices.some(device => device.id === id)) return fail('NOT_FOUND')
+      const devices = this.settings.devices.map(device => device.id === id ? { ...device, name } : device)
+      this.persist({ ...this.settings, devices })
+    }
+    this.options.onNamesChanged?.()
     return this.state()
   }
 
+  private savedPeer(peer: Peer) {
+    const url = peerServerUrl(peer.ip)
+    return this.settings.devices.find(device => device.serverUrl === url)
+  }
+
+  peerAlias(peer: Peer): string {
+    const names = this.settings.peerNames
+    return names && Object.hasOwn(names, peer.id) ? names[peer.id] : peer.name || peer.ip
+  }
+
+  peerName(peer: Peer): string {
+    return this.savedPeer(peer)?.name || this.peerAlias(peer)
+  }
+
+  // The caller resolves the peer from the current tailnet, including offline nodes.
+  // Keep a merged manual entry and stable node alias in the same atomic write.
+  renamePeer(peer: Peer, value: unknown, savedId?: unknown): void {
+    const name = deviceName(value)
+    const saved = this.savedPeer(peer)
+    if (saved?.id !== savedId) return fail('NOT_FOUND')
+    const devices = this.settings.devices.map(device => device === saved ? { ...device, name } : device)
+    this.persist({ ...this.settings, devices, peerNames: { ...this.settings.peerNames, [peer.id]: name } })
+    this.options.onNamesChanged?.()
+  }
+
+  remove(id: unknown): DesktopRemoteDevicesState {
+    const device = this.settings.devices.find(row => row.id === id)
+    if (!device) return fail('NOT_FOUND')
+    if (device.serverUrl === this.options.activeServerUrl) return fail('ACTIVE')
+    if (this.pending.has(device.id)) return fail('BUSY')
+    const devices = this.settings.devices.filter(row => row !== device)
+    this.persist({ ...this.settings, devices, serverUrl: this.settings.serverUrl === device.serverUrl ? null : this.settings.serverUrl })
+    return this.state()
+  }
+
+  get openingIds(): (string | null)[] {
+    return [...this.pending.keys()]
+  }
+
   async openInNewInstance(id: unknown): Promise<void> {
-    if (this.switching) return fail('BUSY')
     const device = id === null ? null : this.settings.devices.find(row => row.id === id)
     if (device === undefined) return fail('NOT_FOUND')
-    if (!this.options.openInstance) return fail('RESTART_FAILED')
     const url = device?.serverUrl ?? null
+    if (url === this.options.activeServerUrl) return
+    // The toolbar and the Studio list can request the same target together.
+    // Only that device waits for its health check. Never change the source URL.
+    const key = device?.id ?? null
+    const existing = this.pending.get(key)
+    if (existing) return existing
+    const request = this.openWindow(url)
+    this.pending.set(key, request)
+    try { await request } finally { this.pending.delete(key) }
+  }
+
+  private async openWindow(url: string | null) {
+    if (await this.options.focusInstance(url)) return
     if (url) {
       requireRemoteServerRootUrl(url)
       try { await this.options.checkReady(url) } catch { return fail('UNREACHABLE') }
     }
     try { await this.options.openInstance(url, this.state().devices) }
-    catch { return fail('RESTART_FAILED') }
-  }
-
-  async switchTo(id: unknown): Promise<void | 'focused'> {
-    if (this.switching) return fail('BUSY')
-    const device = id === null ? null : this.settings.devices.find(row => row.id === id)
-    if (device === undefined) return fail('NOT_FOUND')
-    const serverUrl = device?.serverUrl ?? null
-    if (serverUrl === this.options.activeServerUrl) return
-    if (this.options.focusInstance && await this.options.focusInstance(serverUrl)) return 'focused'
-    // A fixed device process must not mutate its identity directory into a
-    // different device. Route to that device owner instead.
-    if (this.options.immutableDevice) {
-      await this.openInNewInstance(id)
-      return 'focused'
-    }
-    if (serverUrl) requireRemoteServerRootUrl(serverUrl)
-    this.switching = true
-    try {
-      if (serverUrl) {
-        try { await this.options.checkReady(serverUrl) } catch { return fail('UNREACHABLE') }
-      }
-      const previous = this.settings
-      const envOverride = this.options.env[REMOTE_SERVER_URL_ENV]
-      this.persist({ ...this.settings, serverUrl })
-      // A one-off environment launch must not pin the next UI-requested restart
-      // to the old server. Fresh automated launches can still override the file.
-      delete this.options.env[REMOTE_SERVER_URL_ENV]
-      try {
-        if (!this.options.restart()) return fail('RESTART_FAILED')
-      } catch (error) {
-        if (envOverride !== undefined) this.options.env[REMOTE_SERVER_URL_ENV] = envOverride
-        this.persist(previous)
-        throw error
-      }
-    } catch (error) {
-      this.switching = false
-      throw error
-    }
+    catch { return fail('OPEN_FAILED') }
   }
 }

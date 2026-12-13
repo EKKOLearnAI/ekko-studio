@@ -120,6 +120,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Go for the embedded Studio network
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/tsnet/go.mod
+          cache-dependency-path: packages/desktop/tsnet/go.sum
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -149,6 +155,10 @@ jobs:
 
       - name: Install desktop dependencies
         run: npm ci --prefix packages/desktop --no-audit --no-fund
+
+      - name: Compile desktop modules for the Windows overlay check
+        if: needs.validate.outputs.target_os == 'win32'
+        run: npm --prefix packages/desktop run build:main
 
       - name: Verify Windows screenshot overlay coverage
         id: screenshot_geometry

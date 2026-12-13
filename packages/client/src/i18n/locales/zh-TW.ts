@@ -1,5 +1,6 @@
 import { navigationMessages } from '../navigation-locales'
 import { personMessages } from '../person-messages'
+import { studioNetworkMessages } from '../studio-network-messages'
 import { remoteDeviceMessages } from '../remote-device-messages'
 import { themePresetMessages } from '../theme-preset-locales'
 import { themeAppearanceMessages } from '../theme-appearance-locales'
@@ -41,6 +42,7 @@ export default {
       "jumpUnavailable": "關聯訊息已無法使用，已開啟所屬對話"
   },
 
+  studioNetwork: studioNetworkMessages["zh-TW"],
   remoteDevices: remoteDeviceMessages["zh-TW"],
   modelApi: {
     "localRoute": "本機位址",

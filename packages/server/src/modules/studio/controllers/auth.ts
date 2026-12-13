@@ -76,6 +76,22 @@ export async function currentUser(ctx: Context) {
   }
 }
 
+// The desktop normally suppresses the default-password prompt. A private
+// network must not publish a Studio that still accepts the factory password.
+export async function privateNetworkAccess(ctx: Context) {
+  if (ctx.state.agentRunCredential || ctx.state.sessionShare || !(ctx.state.interactiveLogin || ctx.state.legacyAccountLogin)) {
+    ctx.status = 403
+    return
+  }
+  const active = listUsers().filter(user => user.status === 'active')
+  const ready = active.length > 0 && active.every(({ id }) => {
+    const user = findUserById(id)
+    return user && !verifyPassword(DEFAULT_PASSWORD, user.password_hash)
+  })
+  ctx.set('Cache-Control', 'no-store')
+  ctx.body = { user: { role: ctx.state.user?.role }, ready }
+}
+
 const MAX_AVATAR_BYTES = 500 * 1024
 
 function isValidAvatarPayload(value: unknown): { ok: true; json: string } | { ok: false; error: string } {
@@ -183,6 +199,12 @@ async function authenticatePasswordUser(
   }
 
   const existingUserCount = countUsers()
+  // An account can be created or reset after the desktop preflight check.
+  if (ctx.get('x-studio-private-network') === '1' && (existingUserCount === 0 || password === DEFAULT_PASSWORD)) {
+    ctx.status = 401
+    ctx.body = { error: 'Invalid username or password' }
+    return { ok: false }
+  }
   const user = existingUserCount === 0
     ? bootstrapDefaultSuperAdmin(username, password)
     : findUserByUsername(username)

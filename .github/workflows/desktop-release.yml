@@ -84,6 +84,12 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag }}
 
+      - name: Setup Go for the embedded Studio network
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/tsnet/go.mod
+          cache-dependency-path: packages/desktop/tsnet/go.sum
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

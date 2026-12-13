@@ -19,12 +19,27 @@ function desktopWindowKind(): DesktopWindowKind {
 const REMOTE_SERVER_MODE = process.argv.includes('--hermes-remote-mode')
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
+  ...(!REMOTE_SERVER_MODE && desktopWindowKind() === 'main' ? { studioNetwork: {
+    state: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'state', localStorage.getItem(API_KEY_LS)),
+    start: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'start', localStorage.getItem(API_KEY_LS)),
+    login: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'login', localStorage.getItem(API_KEY_LS)),
+    stop: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'stop', localStorage.getItem(API_KEY_LS)),
+    rename: (peer: string, name: string, savedId?: string) => ipcRenderer.invoke(
+      'hermes-desktop:studio-network', 'rename', localStorage.getItem(API_KEY_LS), peer, name, savedId,
+    ),
+    open: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'open', localStorage.getItem(API_KEY_LS), peer),
+  } } : {}),
   ...(desktopWindowKind() === 'main' ? { remoteDevices: {
     list: (): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-list'),
     add: (input: { name: string; serverUrl: string }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
+    rename: (id: string | null, name: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-rename', id, name),
+    onNamesChanged: (callback: () => void) => {
+      const listener = () => callback()
+      ipcRenderer.on('hermes-desktop:device-names-changed', listener)
+      return () => ipcRenderer.removeListener('hermes-desktop:device-names-changed', listener)
+    },
     remove: (id: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-remove', id),
-    switchTo: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-switch', id),
-    returnLocal: (): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-return-local'),
+    open: (id: string | null): Promise<void> => ipcRenderer.invoke('hermes-desktop:remote-devices-open', id),
   } } : {}),
   ...(!REMOTE_SERVER_MODE && process.platform === 'darwin' ? { computerUsePermissions: {
     claimReminder: (): Promise<ComputerUsePermissions | null> => ipcRenderer.invoke('hermes-desktop:computer-use-claim-reminder'),
@@ -153,6 +168,21 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
 })
 
 const API_KEY_LS = 'hermes_api_key'
+
+if (!REMOTE_SERVER_MODE && desktopWindowKind() === 'main') {
+  ipcRenderer.on('hermes-desktop:studio-network-menu', async (event, { op, peer }) => {
+    const port = event.ports[0]
+    try {
+      if (op !== 'state' && op !== 'open') return
+      const state = await ipcRenderer.invoke('hermes-desktop:studio-network', op, localStorage.getItem(API_KEY_LS), peer)
+      port.postMessage({ ok: true, state })
+    } catch {
+      port.postMessage({ ok: false })
+    } finally {
+      port.close()
+    }
+  })
+}
 
 // Silently strip the "你必须修改默认密码" flag from /api/auth/me responses on
 // desktop. Users on a single-machine install don't benefit from a managed

@@ -44,6 +44,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Go for the embedded Studio network
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/tsnet/go.mod
+          cache-dependency-path: packages/desktop/tsnet/go.sum
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
