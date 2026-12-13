@@ -33,6 +33,7 @@ export interface PerformanceRuntimeSnapshot {
   }
   bridge: {
     endpoint: string
+    installed?: boolean
     reachable: boolean
     error?: string
     broker: {
