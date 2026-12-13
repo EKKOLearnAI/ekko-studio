@@ -33,6 +33,7 @@ export interface ProfileRuntimeStatus {
     running: boolean
     profile: string
     mode?: string
+    installed?: boolean
     reachable?: boolean
     error?: string
   }

@@ -148,7 +148,8 @@ onBeforeUnmount(() => {
               <span>{{ formatPercent(snapshot.bridge.broker.process?.cpuPercent) }}</span>
               <span>{{ formatBytes(brokerMemory) }}</span>
               <span class="status" :class="{ running: snapshot.bridge.reachable && snapshot.bridge.broker.running }">
-                {{ snapshot.bridge.reachable && snapshot.bridge.broker.running ? statusText(true) : statusText(false) }}
+                <template v-if="snapshot.bridge.installed === false">{{ t('codingAgents.notInstalled') }}</template>
+                <template v-else>{{ statusText(snapshot.bridge.reachable && snapshot.bridge.broker.running) }}</template>
               </span>
             </div>
           </div>
