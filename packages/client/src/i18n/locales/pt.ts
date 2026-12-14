@@ -840,6 +840,9 @@ export default {
     quotaRemaining: "{percent} disponível",
     quotaUsed: "{percent} utilizado",
     quotaExtraUsage: "Gasto adicional (valor gasto / limite)",
+    quotaReauth: "Entre novamente",
+    quotaReauthHint: "Abra o agy no dispositivo que executa o Studio, entre se necessário e atualize a cota.",
+    quotaQueryFailed: "Falha ao consultar a cota",
     quotaNoReading: "Cota indisponível",
     quotaModalTitle: "Cota de {name}",
     quotaBalance: "Saldo",
@@ -3393,6 +3396,9 @@ jobTriggered: 'Job acionado',
 
   // Registro de alteracoes
   groupChat: {
+    profileForbidden: "A conta do remetente não pode usar este perfil. Peça ao administrador que verifique a conta e as permissões do perfil.",
+    profileNotFound: "O perfil do agente não foi encontrado no primeiro nível do diretório de perfis do Hermes. Peça ao administrador que verifique a montagem do volume de dados ou edite o agente original no grupo e selecione um perfil disponível.",
+    profileDirectoryUnreadable: "Não foi possível ler o diretório de perfis do Hermes. Peça ao administrador que verifique a montagem do volume de dados e as permissões de leitura e tente novamente.",
     messageAlreadySummarized: "Já resumido; não é possível excluir",
     messageSummaryBoundaryUnknown: "Limite do resumo indisponível; exclusão desativada",
     messageSelectionHint: "Selecione mensagens de membros ou execuções completas do agente. Mensagens resumidas não podem ser selecionadas.",

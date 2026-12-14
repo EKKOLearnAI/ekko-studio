@@ -3,11 +3,17 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { io } from 'socket.io-client'
 import { AgentClient, AgentClients, type GroupChatRunService, type MentionMessage } from '../../packages/server/src/modules/studio/services/group-chat/agent-clients'
-import { providerAccountId, providerRequestProfile, withProviderAccount } from '../../packages/server/src/modules/studio/public/provider-account'
+import { configureProviderSources, providerAccountId, providerRequestProfile, withProviderAccount } from '../../packages/server/src/modules/studio/public/provider-account'
 import { GroupChatServer, type RoomInfo } from '../../packages/server/src/modules/studio/sockets/group-chat'
 
 const { bridgeChat } = vi.hoisted(() => ({ bridgeChat: vi.fn() }))
-beforeEach(() => { bridgeChat.mockReset() })
+beforeEach(() => {
+  bridgeChat.mockReset()
+  configureProviderSources({
+    profileDir: name => name, environmentKeys: [],
+    profiles: () => ({ names: ['target-profile'] }),
+  })
+})
 
 vi.mock('../../packages/server/src/modules/studio/infrastructure/database', () => ({
   getDb: () => null,

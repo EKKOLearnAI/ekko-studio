@@ -828,6 +828,9 @@ export default {
     quotaRemaining: "剩余 {percent}",
     quotaUsed: "已用 {percent}",
     quotaExtraUsage: "额外支出（已花 / 上限）",
+    quotaReauth: "需重新认证",
+    quotaReauthHint: "请在运行 Studio 的设备上打开 agy，确认已登录后再刷新额度。",
+    quotaQueryFailed: "额度查询失败",
     quotaNoReading: "暂无额度数据",
     quotaModalTitle: "{name} 套餐额度",
     quotaBalance: "账户余额",
@@ -3673,6 +3676,9 @@ export default {
 
   // 群聊
   groupChat: {
+    profileForbidden: "发起消息的账号无权使用该配置。请管理员核对账号状态和配置授权。",
+    profileNotFound: "在 Hermes 顶层配置目录中找不到此角色的配置。请管理员核对数据卷挂载，或在群聊中点击原角色头像，选择可用配置并保存。",
+    profileDirectoryUnreadable: "无法读取 Hermes 配置目录。请管理员核对数据卷挂载和目录读取权限后重试。",
     messageAlreadySummarized: "已被总结，无法删除",
     messageSummaryBoundaryUnknown: "无法确定总结边界，暂不可删除",
     messageSelectionHint: "可选择成员消息或整次 Agent 回复；已总结的消息不可选择。",

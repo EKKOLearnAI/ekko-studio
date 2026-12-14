@@ -2,10 +2,10 @@ import type { Context } from 'koa'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { miniMaxImageToVideo } from '../../packages/server/src/modules/studio/controllers/media'
 
-const state = vi.hoisted(() => ({ dir: '' }))
+const state = vi.hoisted(() => ({ home: '', dir: '' }))
 vi.mock('../../packages/server/src/modules/studio/public/profile-config', () => ({
   getProfileDir: () => state.dir,
   listProfileNamesFromDisk: () => ['default'],
@@ -13,7 +13,13 @@ vi.mock('../../packages/server/src/modules/studio/public/profile-config', () => 
 vi.mock('../../packages/server/src/modules/studio/public/media-profile-config', () => ({
   readConfigYamlForProfile: async () => ({}),
 }))
-vi.mock('../../packages/server/src/modules/studio/public/config', () => ({ config: {} }))
+vi.mock('../../packages/server/src/modules/studio/public/config', () => {
+  // The media controller loads the app config path before any test runs.
+  state.home = mkdtempSync(join(tmpdir(), 'minimax-video-'))
+  return { config: { appHome: state.home } }
+})
+
+afterAll(() => rmSync(state.home, { recursive: true, force: true }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -23,7 +29,7 @@ afterEach(() => {
 })
 
 function context(body: Record<string, unknown>): Context {
-  state.dir = mkdtempSync(join(tmpdir(), 'minimax-video-'))
+  state.dir = mkdtempSync(join(state.home, 'profile-'))
   return {
     state: { serverTokenAuth: true },
     get: () => 'default',

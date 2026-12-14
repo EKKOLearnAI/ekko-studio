@@ -828,6 +828,9 @@ export default {
     quotaRemaining: "{percent} remaining",
     quotaUsed: "{percent} used",
     quotaExtraUsage: "Extra spend (spent / limit)",
+    quotaReauth: "Sign-in required",
+    quotaReauthHint: "Open agy on the Studio host, sign in if needed, then refresh the quota.",
+    quotaQueryFailed: "Quota check failed",
     quotaNoReading: "Quota unavailable",
     quotaModalTitle: "{name} quota",
     quotaBalance: "Balance",
@@ -3625,6 +3628,9 @@ export default {
 
   // Group Chat
   groupChat: {
+    profileForbidden: "The sender cannot use this profile. Ask an administrator to check the account and its profile permissions.",
+    profileNotFound: "The agent’s profile was not found at the top level. Ask an administrator to check the Hermes data mount or edit this agent in the room and select an available profile.",
+    profileDirectoryUnreadable: "Cannot read the Hermes profiles directory. Ask an administrator to check the data mount and directory permissions, then retry.",
     messageAlreadySummarized: "Already summarized; cannot delete",
     messageSummaryBoundaryUnknown: "Summary boundary unavailable; deletion disabled",
     messageSelectionHint: "Select member messages or entire agent runs. Summarized messages cannot be selected.",

@@ -840,6 +840,9 @@ export default {
     quotaRemaining: "{percent} 남음",
     quotaUsed: "{percent} 사용",
     quotaExtraUsage: "추가 지출 (사용액 / 한도)",
+    quotaReauth: "재인증 필요",
+    quotaReauthHint: "Studio를 실행하는 기기에서 agy를 열고 로그인 상태를 확인한 후 할당량을 새로 고치세요.",
+    quotaQueryFailed: "할당량 조회 실패",
     quotaNoReading: "할당량 정보 없음",
     quotaModalTitle: "{name} 할당량",
     quotaBalance: "잔액",
@@ -3392,6 +3395,9 @@ export default {
 
   // 변경 이력
   groupChat: {
+    profileForbidden: "보낸 사람의 계정은 이 프로필을 사용할 수 없습니다. 관리자에게 계정 상태와 프로필 권한 확인을 요청하세요.",
+    profileNotFound: "Hermes 최상위 프로필 디렉터리에서 이 에이전트의 프로필을 찾을 수 없습니다. 관리자는 데이터 마운트를 확인하거나 그룹 채팅에서 기존 에이전트를 편집해 사용 가능한 프로필을 선택하고 저장하세요.",
+    profileDirectoryUnreadable: "Hermes 프로필 디렉터리를 읽을 수 없습니다. 관리자가 데이터 마운트와 디렉터리 읽기 권한을 확인한 후 다시 시도하세요.",
     messageAlreadySummarized: "이미 요약되어 삭제할 수 없습니다",
     messageSummaryBoundaryUnknown: "요약 경계를 확인할 수 없어 삭제할 수 없습니다",
     messageSelectionHint: "멤버 메시지 또는 에이전트 실행 전체를 선택하세요. 요약된 메시지는 선택할 수 없습니다.",

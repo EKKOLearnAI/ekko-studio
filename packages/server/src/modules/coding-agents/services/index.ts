@@ -2622,6 +2622,18 @@ export async function codingAgentAccountEnvironment() {
 
 export async function resolveCodingAgentAccountOptions(id: CodingAgentId, env: NodeJS.ProcessEnv) {
   const definition = getCodingAgentDefinition(id)
+  if (definition && id === 'antigravity') {
+    // Only resolve the CLI when the session marker exists and no explicit setting decides it.
+    return {
+      env,
+      antigravityUnifiedDefault: async () => {
+        const resolved = await resolveNativeCommand(definition, env)
+        if (!resolved) return undefined
+        const version = extractVersion(await readCliVersion(resolved.command, env))
+        return /^\d+\.\d+\.\d+/.test(version) ? versionGte(version, '1.5.30', true) : undefined
+      },
+    }
+  }
   if (!definition || !['claude-code', 'copilot', 'cursor', 'grok', 'kimi', 'qoder', 'codebuddy'].includes(id)) return { env }
   const resolved = await resolveNativeCommand(definition, env).catch(() => null)
   const unifiedCursor = id === 'cursor' && resolved && isGrokBuildCli(await readCliVersion(resolved.command, env).catch(() => ''))

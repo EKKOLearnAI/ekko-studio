@@ -97,7 +97,10 @@ it.each([
     expect(result.bridge.error).toBeUndefined()
     expect(JSON.stringify(result)).not.toContain('private activation details')
   }
-  expect(single.gateway.running).toBe(false)
+  for (const profile of [single, ...batch.profiles]) {
+    expect(profile.bridge.running).toBe(false)
+    expect(profile.gateway.running).toBe(false)
+  }
   for (const action of [restartProfileRuntime, restartGatewayForProfile]) {
     expect(await call(action)).toMatchObject({ status: 409, body: { success: false, code, error: expect.any(String) } })
   }
@@ -131,8 +134,10 @@ it('preserves connection diagnostics and drops stale errors after uninstall, inc
   fixture.ping.mockRejectedValue(missingSocket)
   fixture.destroy.mockRejectedValue(missingSocket)
   const snapshot = (await call(performanceRuntime)).body
+  expect(fixture.ping).toHaveBeenCalledTimes(1)
   expect(fixture.ping).toHaveBeenCalledWith(snapshot.bridge.endpoint)
   const single = (await call(runtimeStatus)).body
+  expect(fixture.ping).toHaveBeenCalledTimes(2)
   for (const { bridge } of [snapshot, single]) {
     expect(bridge).toMatchObject({ installed: true, reachable: false, error: missingSocket.message })
     expect(bridge.unavailableReason).toBeUndefined()

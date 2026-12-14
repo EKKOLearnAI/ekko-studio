@@ -828,6 +828,9 @@ export default {
     quotaRemaining: "المتبقي {percent}",
     quotaUsed: "المستخدم {percent}",
     quotaExtraUsage: "الإنفاق الإضافي (المصروف / الحد)",
+    quotaReauth: "يلزم تسجيل الدخول مجددًا",
+    quotaReauthHint: "افتح agy على الجهاز الذي يشغّل Studio، وسجّل الدخول عند الحاجة، ثم حدّث الحصة.",
+    quotaQueryFailed: "تعذّر التحقق من الحصة",
     quotaNoReading: "بيانات الحصة غير متاحة",
     quotaModalTitle: "حصة {name}",
     quotaBalance: "الرصيد",
@@ -3607,6 +3610,9 @@ export default {
 
   // Group Chat
   groupChat: {
+    profileForbidden: "لا يمكن لحساب المرسل استخدام هذا الملف الشخصي. اطلب من المسؤول التحقق من حالة الحساب وصلاحياته.",
+    profileNotFound: "لم يُعثر على ملف الوكيل في المستوى الأعلى من دليل ملفات Hermes الشخصية. اطلب من المسؤول التحقق من تركيب وحدة البيانات أو تعديل الوكيل الحالي في المجموعة واختيار ملف شخصي متاح.",
+    profileDirectoryUnreadable: "تعذرت قراءة دليل ملفات Hermes الشخصية. اطلب من المسؤول التحقق من تركيب وحدة البيانات وأذونات قراءة الدليل ثم أعد المحاولة.",
     messageAlreadySummarized: "تم تلخيصها بالفعل؛ لا يمكن حذفها",
     messageSummaryBoundaryUnknown: "حد الملخص غير متاح؛ الحذف معطل",
     messageSelectionHint: "حدد رسائل الأعضاء أو عمليات تشغيل الوكيل كاملة. لا يمكن تحديد الرسائل الملخصة.",

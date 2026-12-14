@@ -46,7 +46,7 @@ beforeEach(async () => {
     await writeFile(join(dir, '.env'), 'DEEPSEEK_API_KEY=legacy-key\nRELAY_KEY=relay-key\nTOOL_SECRET=keep-tool-secret\n')
     await writeFile(join(dir, 'auth.json'), JSON.stringify({ providers: { 'openai-codex': { tokens: { access_token: 'private-token' } } }, unrelated: 'kept' }))
   }
-  configureProviderSources({ profileDir: profile => join(source, profile), profiles: userId => userId === 1 ? ['work', 'default'] : ['default'], environmentKeys: ['DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'], environmentMap: { deepseek: { api_key_env: 'DEEPSEEK_API_KEY', base_url_env: 'DEEPSEEK_BASE_URL' } } })
+  configureProviderSources({ profileDir: profile => join(source, profile), profiles: userId => ({ names: userId === 1 ? ['work', 'default'] : ['default'] }), environmentKeys: ['DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'], environmentMap: { deepseek: { api_key_env: 'DEEPSEEK_API_KEY', base_url_env: 'DEEPSEEK_BASE_URL' } } })
   configureProviderProjection(async () => [{ provider: 'deepseek', models: ['family/model'] }])
 })
 afterEach(async () => {

@@ -54,7 +54,7 @@ const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quot
                 aria-hidden="true"
               />
               <strong class="agent-quota-account-name">
-                {{ account?.signedIn ? (account.label || agentName) : t('agentManager.accountNotSignedIn') }}
+                {{ account && !account.signedIn ? t('agentManager.accountNotSignedIn') : (account?.label || agentName) }}
               </strong>
               <span v-if="account?.plan" class="agent-quota-plan-chip">{{ account.plan }}</span>
             </div>
@@ -75,6 +75,10 @@ const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quot
           {{ account.expired ? t('agentManager.accountReSignIn') : t('agentManager.accountSignIn') }}
         </NButton>
       </div>
+
+      <p v-if="quota?.asOfText && hasContent" class="agent-quota-stale" :title="quota.error">
+        {{ quota.asOfText }}
+      </p>
 
       <div v-if="windows.length" class="agent-quota-list">
         <div
@@ -124,7 +128,7 @@ const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quot
         <strong class="agent-quota-balance-value">{{ quota.extraUsageText }}</strong>
       </div>
 
-      <div v-if="quota?.error && !hasContent" class="agent-quota-error-box" role="alert">
+      <div v-if="quota?.error && (!hasContent || quota.statusText)" class="agent-quota-error-box" role="alert">
         <p class="agent-quota-error-text">{{ quota.error }}</p>
       </div>
 
@@ -138,10 +142,6 @@ const hasContent = computed(() => windows.value.length > 0 || Boolean(props.quot
       <NButton v-if="quota?.hasTerminal" secondary @click="emit('open-terminal')">
         {{ t('agentManager.nativeUsage') }}
       </NButton>
-
-      <p v-if="quota?.asOfText && hasContent" class="agent-quota-stale" :title="quota.error">
-        {{ quota.asOfText }}
-      </p>
     </div>
 
     <template #footer>

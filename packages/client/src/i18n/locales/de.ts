@@ -840,6 +840,9 @@ export default {
     quotaRemaining: "{percent} übrig",
     quotaUsed: "{percent} verbraucht",
     quotaExtraUsage: "Zusatzausgaben (Verbrauch / Limit)",
+    quotaReauth: "Erneute Anmeldung nötig",
+    quotaReauthHint: "Öffne agy auf dem Gerät, auf dem Studio läuft. Melde dich bei Bedarf an und aktualisiere das Kontingent.",
+    quotaQueryFailed: "Kontingentabfrage fehlgeschlagen",
     quotaNoReading: "Keine Kontingentdaten",
     quotaModalTitle: "Kontingent für {name}",
     quotaBalance: "Guthaben",
@@ -3393,6 +3396,9 @@ jobTriggered: 'Job ausgelost',
 
   // Anderungsprotokoll
   groupChat: {
+    profileForbidden: "Das Absenderkonto darf dieses Profil nicht verwenden. Bitte die Administration, das Konto und die Profilrechte zu prüfen.",
+    profileNotFound: "Das Profil fehlt auf der obersten Ebene des Hermes-Profilverzeichnisses. Die Administration kann den eingebundenen Datenträger prüfen oder den bisherigen Agenten im Gruppenchat bearbeiten und ein verfügbares Profil auswählen.",
+    profileDirectoryUnreadable: "Das Hermes-Profilverzeichnis ist nicht lesbar. Bitte die Administration, den eingebundenen Datenträger und die Leserechte zu prüfen. Versuche es dann erneut.",
     messageAlreadySummarized: "Bereits zusammengefasst; Löschen nicht möglich",
     messageSummaryBoundaryUnknown: "Zusammenfassungsgrenze unbekannt; Löschen deaktiviert",
     messageSelectionHint: "Mitgliedernachrichten oder ganze Agentenläufe auswählen. Zusammengefasste Nachrichten können nicht ausgewählt werden.",
