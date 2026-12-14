@@ -71,19 +71,30 @@ export function getProfileDir(name: string): string {
 }
 
 export function listProfileNamesFromDisk(): string[] {
+  return inspectProfileDirectory().names
+}
+
+// Keep the best-effort list for existing callers, but preserve I/O failures for
+// callers that need to distinguish a missing name from a failed directory read.
+export function inspectProfileDirectory(): { names: string[]; readFailed: boolean } {
   const hermesBase = getHermesBaseDir()
   const names = new Set<string>(['default'])
   const profilesDir = join(hermesBase, 'profiles')
+  let readFailed = false
   try {
     for (const entry of readdirSync(profilesDir, { withFileTypes: true })) {
       if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name.trim()) {
         names.add(entry.name)
       }
     }
-  } catch {}
-  return [...names].sort((a, b) => {
+  } catch (error) {
+    // A new installation with no named profiles need not have a profiles/ directory.
+    readFailed = (error as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+  const sorted = [...names].sort((a, b) => {
     if (a === 'default') return -1
     if (b === 'default') return 1
     return a.localeCompare(b)
   })
+  return { names: sorted, readFailed }
 }

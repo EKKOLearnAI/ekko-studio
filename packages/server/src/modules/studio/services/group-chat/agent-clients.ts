@@ -9,10 +9,10 @@ import { groupTaskPlanMessage } from './task-plan'
 import { groupRunUsageMessage } from './run-usage'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { recordBridgeModelUsage } from '../usage/bridge-model-usage'
-import { groupRunUser } from './run-user'
+import { groupRunAccess } from './run-user'
 import { runMcpCredentials } from '../auth/run-mcp-credentials'
 import type { AuthenticatedUser } from '../../public/auth'
-import { withProviderAccount, withoutProviderAccount } from '../../public/provider-account'
+import { assertProviderProfileAccess, ProviderProfileError, withProviderAccount, withoutProviderAccount } from '../../public/provider-account'
 import { io, Socket } from 'socket.io-client'
 import { createHash, randomBytes, randomUUID } from 'crypto'
 import { getToken } from '../../public/auth'
@@ -43,6 +43,14 @@ import {
     stripMentionRoutingTokens,
 } from './mention-routing'
 import { buildAgentInstructions, buildNonOwnerRequestSecurityPrompt } from './agent-prompt'
+
+// Room history also reaches clients that do not translate the error code.
+// Never include a user's profile name, filesystem path, or OS error here.
+const groupProfileGuidance: Record<ProviderProfileError['code'], string> = {
+    PROFILE_FORBIDDEN: 'The sender cannot use this profile. Ask an administrator to check the account and its profile permissions.',
+    PROFILE_NOT_FOUND: 'The agent’s profile was not found at the top level. Ask an administrator to check the Hermes data mount or edit this agent in the room and select an available profile.',
+    PROFILE_DIRECTORY_UNREADABLE: 'Cannot read the Hermes profiles directory. Ask an administrator to check the data mount and directory permissions, then retry.',
+}
 
 export const GROUP_CHAT_AGENT_SOCKET_SECRET = randomBytes(32).toString('hex')
 
@@ -1278,7 +1286,7 @@ export class AgentClient implements GroupAgentExecutor {
                 profile: this.profile,
                 user: executionUser,
                 groupRunIsCurrent: () => isCurrent() && (!executionUser
-                    || groupRunUser(this.storage, roomId, this.profile, msg)?.id === executionUser.id),
+                    || groupRunAccess(this.storage, roomId, this.profile, msg)?.user?.id === executionUser.id),
                 ...(pushRoot ? { pushRoot: { kind: pushRoot.kind, profile: pushRoot.profile, runId: pushRoot.run_id } } : {}),
                 onEvent: (event, payload = {}) => {
                     if (payload.run_usage && ['run.completed', 'run.failed', 'abort.completed', 'run.usage.updated'].includes(event)
@@ -1410,9 +1418,10 @@ export class AgentClient implements GroupAgentExecutor {
         onStatus?: (status: 'compressing' | 'replying' | 'ready', extra?: Record<string, unknown>) => void,
     ): Promise<void> {
         logger.debug(`[AgentClients] ${this.name} mentioned by ${msg.senderName}: "${msg.content.slice(0, 50)}"`)
-        const executionUser = groupRunUser(this.storage, roomId, this.profile, msg)
+        const access = groupRunAccess(this.storage, roomId, this.profile, msg)
+        const executionUser = access?.user
         const reply = () => this.agent === 'hermes'
-            ? this.replyToMentionWithHermes(roomId, msg, runtimeContext, onStatus)
+            ? this.replyToMentionWithHermes(roomId, msg, runtimeContext, !!access?.denied, onStatus)
             : this.replyToMentionWithChatRun(roomId, msg, runtimeContext, executionUser, onStatus)
         // A queue can drain messages from several senders in the same async scope.
         return executionUser
@@ -1424,6 +1433,7 @@ export class AgentClient implements GroupAgentExecutor {
         roomId: string,
         msg: MentionMessage,
         runtimeContext: GroupRuntimeContext,
+        profileDenied: boolean,
         onStatus?: (status: 'compressing' | 'replying' | 'ready', extra?: Record<string, unknown>) => void,
     ): Promise<void> {
         const runMessageId = groupMessageId(roomId, this.profile, this.name)
@@ -1440,6 +1450,7 @@ export class AgentClient implements GroupAgentExecutor {
         const runStartedAt = Date.now()
         let workspaceRunState: WorkspaceDiffRunState | null = null
         let activeSessionId = ''
+        let bridgeForCleanup: GroupPrimaryAgentBridge | undefined
         let activeReplyInterruptVersion = 0
         let groupPlan: ReturnType<NonNullable<GroupChatRunService['beginGroupTaskPlanRun']>> | undefined
         let mcpContextId: string | undefined
@@ -1452,9 +1463,7 @@ export class AgentClient implements GroupAgentExecutor {
             this.startTyping(roomId)
 
             const conversationHistory = this.groupConversationHistory(runtimeContext)
-            const mcpCapabilities = await hermesStudioMcpCapabilities(this.profile)
-            let instructions = [this.groupSystemPrompt(roomId, msg), studioMcpUsageGuidelines(mcpCapabilities)].filter(Boolean).join('\n\n')
-            const bridge = createGroupPrimaryAgentBridge()
+            // Even a rejected reply needs a current room session for message persistence.
             const sessionId = groupRuntimeSessionId(roomId, this.profile, this.name)
             this.activeSessions.set(roomId, sessionId)
             const replyInterruptVersion = this.interruptVersion(sessionId)
@@ -1463,6 +1472,18 @@ export class AgentClient implements GroupAgentExecutor {
             }
             activeSessionId = sessionId
             activeReplyInterruptVersion = replyInterruptVersion
+            // Validate before getProfileDir can fall back to the default home's MCP settings.
+            if (profileDenied) throw new ProviderProfileError('PROFILE_FORBIDDEN')
+            assertProviderProfileAccess(this.profile)
+            const mcpCapabilities = await hermesStudioMcpCapabilities(this.profile).catch(error => {
+                if (['EACCES', 'EPERM', 'EIO', 'EISDIR', 'ENOTDIR'].includes(error?.code)) {
+                    throw new ProviderProfileError('PROFILE_DIRECTORY_UNREADABLE')
+                }
+                throw error
+            })
+            let instructions = [this.groupSystemPrompt(roomId, msg), studioMcpUsageGuidelines(mcpCapabilities)].filter(Boolean).join('\n\n')
+            const bridge = createGroupPrimaryAgentBridge()
+            bridgeForCleanup = bridge
             stopStaleStartedRun = async (reason = 'Interrupted because group chat room state changed') => {
                 if (staleStartedRunStopped) return
                 staleStartedRunStopped = true
@@ -1727,7 +1748,7 @@ export class AgentClient implements GroupAgentExecutor {
             } catch (error) { logger.warn(error, '[GroupChat] task plan finalization failed') }
             if (activeSessionId) {
                 if (this.activeSessions.get(roomId) === activeSessionId) this.activeSessions.delete(roomId)
-                await createGroupPrimaryAgentBridge().destroy(activeSessionId, this.profile).catch((err: any) => {
+                await bridgeForCleanup?.destroy(activeSessionId, this.profile).catch((err: any) => {
                     if (!isUnknownBridgeSessionError(err)) {
                         logger.warn(`[AgentClients] ${this.name}: failed to destroy temporary bridge session: ${err.message || err}`)
                     }
@@ -1745,7 +1766,9 @@ export class AgentClient implements GroupAgentExecutor {
         sessionId?: string,
         responseRunId?: string,
     ): Promise<void> {
-        const detail = error instanceof Error ? error.message : String(error || 'Run failed')
+        const detail = error instanceof ProviderProfileError
+            ? `[${error.code}] ${groupProfileGuidance[error.code]}`
+            : error instanceof Error ? error.message : String(error || 'Run failed')
         const content = detail.startsWith('Error:') ? detail : `Error: ${detail}`
         await this.sendMessage(roomId, content, messageId, {
             role: 'assistant',

@@ -2,7 +2,7 @@ import { findUserById, userCanAccessProfile } from '../../repositories/users-sto
 import { toAuthenticatedUser, type AuthenticatedUser } from '../../middleware/auth'
 
 /** Resolve only locally persisted member identities, never an ID from a relay payload. */
-export function groupRunUser(
+export function groupRunAccess(
   storage: {
     getMemberByUserId?: (roomId: string, senderId: string) => { authUserId?: number | null } | null
     getMessage?: (id: string) => { roomId: string; role?: string; senderId: string } | null
@@ -10,7 +10,7 @@ export function groupRunUser(
   roomId: string,
   profile: string,
   message: { role?: string; senderId: string; handoffChainId?: string },
-): AuthenticatedUser | undefined {
+): { user: AuthenticatedUser; denied?: never } | { user?: never; denied: true } | undefined {
   if (!storage?.getMemberByUserId) return undefined
   let senderId = message.senderId
   if (message.role === 'assistant' && message.handoffChainId) {
@@ -24,6 +24,8 @@ export function groupRunUser(
   const userId = storage.getMemberByUserId(roomId, senderId)?.authUserId
   if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId <= 0) return undefined
   const user = findUserById(userId)
-  if (!user || user.status !== 'active' || (user.role !== 'super_admin' && !userCanAccessProfile(user.id, profile))) return undefined
-  return toAuthenticatedUser(user)
+  if (!user || user.status !== 'active' || (user.role !== 'super_admin' && !userCanAccessProfile(user.id, profile))) {
+    return { denied: true }
+  }
+  return { user: toAuthenticatedUser(user) }
 }

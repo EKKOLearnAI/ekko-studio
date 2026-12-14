@@ -18,3 +18,21 @@ for (const empty of [false, true]) {
     await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0)
   })
 }
+
+test('shows localized Hermes profile remedies only on tagged group errors', async ({ page }) => {
+  const entry = '/@fs/' + resolve('tests/e2e/fixtures/group-profile-errors.ts').replaceAll('\\', '/').replace(/^\//, '')
+  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json: {} }))
+  await page.route('**/__group_profile_errors__', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><meta charset="utf-8"><div id="app"></div><script type="module" src="${entry}"></script>`,
+  }))
+  await page.goto('/__group_profile_errors__')
+  const bodies = page.locator('.msg-content')
+  await expect(bodies).toHaveCount(5)
+  await expect(bodies.nth(0)).toContainText('核对账号状态和配置授权')
+  await expect(bodies.nth(0)).not.toContainText('挂载')
+  await expect(bodies.nth(1)).toContainText('点击原角色头像，选择可用配置并保存')
+  await expect(bodies.nth(2)).toContainText('核对数据卷挂载和目录读取权限')
+  await expect(bodies.nth(3)).toContainText('Error: unrelated')
+  await expect(bodies.nth(4)).toContainText('ordinary reply')
+})

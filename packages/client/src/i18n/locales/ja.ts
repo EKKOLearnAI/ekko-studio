@@ -3387,6 +3387,9 @@ export default {
 
   // 更新履歴
   groupChat: {
+    profileForbidden: "送信者のアカウントはこのプロファイルを使用できません。管理者にアカウントの状態とアクセス権の確認を依頼してください。",
+    profileNotFound: "Hermes のプロファイルディレクトリ直下に対象のプロファイルが見つかりません。管理者はデータのマウントを確認するか、グループ内で元のエージェントを編集し、利用可能なプロファイルを選んで保存してください。",
+    profileDirectoryUnreadable: "Hermes のプロファイルディレクトリを読み取れません。管理者がデータのマウントとディレクトリの読み取り権限を確認してから再試行してください。",
     messageAlreadySummarized: "要約済みのため削除できません",
     messageSummaryBoundaryUnknown: "要約の境界を確認できないため削除できません",
     messageSelectionHint: "メンバーのメッセージまたはエージェントの実行全体を選択できます。要約済みのメッセージは選択できません。",

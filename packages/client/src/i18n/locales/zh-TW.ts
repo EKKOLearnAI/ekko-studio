@@ -3563,6 +3563,9 @@ export default {
 
   // 群聊
   groupChat: {
+    profileForbidden: "發起訊息的帳號無權使用此設定。請管理員確認帳號狀態和設定授權。",
+    profileNotFound: "在 Hermes 頂層設定目錄中找不到此角色的設定。請管理員檢查資料卷掛載，或在群聊中點選原角色頭像，選擇可用設定並儲存。",
+    profileDirectoryUnreadable: "無法讀取 Hermes 設定目錄。請管理員檢查資料卷掛載和目錄讀取權限後重試。",
     messageAlreadySummarized: "已被總結，無法刪除",
     messageSummaryBoundaryUnknown: "無法確定總結邊界，暫不可刪除",
     messageSelectionHint: "可選擇成員訊息或整次 Agent 回覆；已總結的訊息不可選擇。",

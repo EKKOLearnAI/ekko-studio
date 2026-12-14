@@ -3668,6 +3668,9 @@ export default {
 
   // 群聊
   groupChat: {
+    profileForbidden: "发起消息的账号无权使用该配置。请管理员核对账号状态和配置授权。",
+    profileNotFound: "在 Hermes 顶层配置目录中找不到此角色的配置。请管理员核对数据卷挂载，或在群聊中点击原角色头像，选择可用配置并保存。",
+    profileDirectoryUnreadable: "无法读取 Hermes 配置目录。请管理员核对数据卷挂载和目录读取权限后重试。",
     messageAlreadySummarized: "已被总结，无法删除",
     messageSummaryBoundaryUnknown: "无法确定总结边界，暂不可删除",
     messageSelectionHint: "可选择成员消息或整次 Agent 回复；已总结的消息不可选择。",

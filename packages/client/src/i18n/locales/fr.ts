@@ -3388,6 +3388,9 @@ jobTriggered: 'Job declenche',
 
   // Journal des modifications
   groupChat: {
+    profileForbidden: "Le compte de l’expéditeur ne peut pas utiliser ce profil. Demandez à un administrateur de vérifier le compte et ses droits d’accès.",
+    profileNotFound: "Profil introuvable au premier niveau du dossier des profils Hermes. Demandez à un administrateur de vérifier le montage des données ou de modifier cet agent dans le groupe en sélectionnant un profil disponible.",
+    profileDirectoryUnreadable: "Impossible de lire le dossier des profils Hermes. Demandez à un administrateur de vérifier le montage des données et les droits de lecture du dossier, puis réessayez.",
     messageAlreadySummarized: "Déjà résumé ; suppression impossible",
     messageSummaryBoundaryUnknown: "Limite du résumé indisponible ; suppression désactivée",
     messageSelectionHint: "Sélectionnez des messages de membres ou des exécutions complètes. Les messages résumés ne peuvent pas être sélectionnés.",

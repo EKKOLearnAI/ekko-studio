@@ -775,6 +775,9 @@ export default {
     runUsageOutput: 'Çıktı jetonları', runUsageInput: 'Girdi jetonları', runUsageCache: 'Önbellek isabetleri', runUsageCost: 'Tahmini maliyet', runUsageSpeed: 'Jeton hızı', runUsageAverageSpeed: 'Ortalama hız', runUsageEstimatedSpeed: 'Tahmini hız',
   },
   groupChat: {
+    profileForbidden: "Gönderenin hesabı bu profili kullanamıyor. Yöneticiden hesabı ve profil izinlerini kontrol etmesini isteyin.",
+    profileNotFound: "Aracının profili Hermes profil dizininin en üst düzeyinde bulunamadı. Yöneticiden veri biriminin bağlantısını kontrol etmesini veya grupta mevcut aracıyı düzenleyip kullanılabilir bir profil seçmesini isteyin.",
+    profileDirectoryUnreadable: "Hermes profil dizini okunamıyor. Yöneticiden veri biriminin bağlantısını ve dizin okuma izinlerini kontrol etmesini isteyin ve yeniden deneyin.",
     messageAlreadySummarized: "Zaten özetlendi; silinemez",
     messageSummaryBoundaryUnknown: "Özet sınırı bilinmiyor; silme devre dışı",
     messageSelectionHint: "Üye mesajlarını veya tüm ajan çalıştırmalarını seçin. Özetlenmiş mesajlar seçilemez.",
