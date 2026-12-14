@@ -3221,6 +3221,7 @@ export default {
   },
 
   workflow: {
+    inheritProfile: 'ワークフローから継承（{profile}）',
     listActions: 'ワークフロー一覧の操作',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'ワークフロー',

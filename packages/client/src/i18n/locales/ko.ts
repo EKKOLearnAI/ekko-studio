@@ -3221,6 +3221,7 @@ export default {
   },
 
   workflow: {
+    inheritProfile: '워크플로에서 상속 ({profile})',
     listActions: '워크플로 목록 작업',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: '워크플로',

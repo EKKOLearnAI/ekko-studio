@@ -1617,6 +1617,7 @@ export default {
   },
 
   workflow: {
+    inheritProfile: 'استخدام ملف سير العمل ({profile})',
     listActions: 'إجراءات قائمة سير العمل',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'مسار العمل',

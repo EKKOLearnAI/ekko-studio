@@ -1624,6 +1624,7 @@ export default {
   },
 
   workflow: {
+    inheritProfile: 'Inherit workflow ({profile})',
     listActions: 'Workflow list actions',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'Workflow',

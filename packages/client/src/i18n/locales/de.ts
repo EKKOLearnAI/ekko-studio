@@ -3222,6 +3222,7 @@ jobTriggered: 'Job ausgelost',
   },
 
   workflow: {
+    inheritProfile: 'Vom Workflow übernehmen ({profile})',
     listActions: 'Aktionen für die Workflow-Liste',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'Workflow',

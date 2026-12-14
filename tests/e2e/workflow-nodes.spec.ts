@@ -3,14 +3,14 @@ import { resolve } from 'node:path'
 
 const node = (page: Page, id: number) => page.locator(`.vue-flow__node[data-id="agent-${id}"]`)
 
-async function openWorkflow(page: Page, { empty = false, protocolMismatch = false, switchable = false, withRun = false, plugins = false, pluginAgent = false } = {}) {
+async function openWorkflow(page: Page, { empty = false, protocolMismatch = false, switchable = false, withRun = false, withProfiles = false, unboundWriter = false, plugins = false, pluginAgent = false } = {}) {
   const saves: any[] = [], errors: string[] = []
   const workflow = {
-    id: 'workflow-fixture', name: '节点编辑验证', profile: 'default', workspace: null,
+    id: 'workflow-fixture', name: '节点编辑验证', profile: unboundWriter ? 'writer' : 'default', workspace: null,
     nodes: empty ? [] : [{
       id: 'agent-1', type: 'agent', position: { x: 340, y: 20 },
-      data: { title: '已有节点', agent: 'ekko-agent', agentMode: 'scoped', provider: 'fixture',
-        model: 'fixture-model', apiMode: 'chat_completions', reasoningEffort: 'low',
+      data: { title: '已有节点', agent: withProfiles ? 'hermes' : 'ekko-agent', agentMode: 'scoped',
+        ...(unboundWriter ? {} : { provider: 'fixture', model: 'fixture-model', apiMode: 'chat_completions', reasoningEffort: 'low' }),
         input: 'fixture input', skills: [], images: [], approvalRequired: false, orchestration: { join: 'all' } },
     }],
     edges: [], viewport: { x: 80, y: 80, zoom: 0.75 }, created_at: 1, updated_at: 1,
@@ -18,7 +18,9 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
   const other = { ...workflow, id: 'other-workflow', name: '另一个工作流', nodes: [], updated_at: 0 }
   const run = { id: 'run-fixture', workflow_id: workflow.id, profile: 'default', status: 'completed',
     created_at: 1, started_at: 1, completed_at: 2, start_node_ids: [], node_sessions: [],
-    snapshot_nodes: workflow.nodes.map(item => ({ ...item, data: { ...item.data, title: '执行快照标题' } })), snapshot_edges: [],
+    snapshot_nodes: workflow.nodes.map(item => ({ ...item, data: {
+      ...item.data, title: '执行快照标题', ...(withProfiles ? { hermesProfile: 'writer', model: 'writer-model' } : {}),
+    } })), snapshot_edges: [],
   }
   page.on('pageerror', error => errors.push(error.message))
   await page.setViewportSize({ width: 1600, height: 1000 })
@@ -38,15 +40,22 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
   }))
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const { pathname } = new URL(route.request().url())
+    const selected = new URL(route.request().url()).searchParams.get('profile')
     let json: any = {}
     if (pathname === '/api/auth/me') json = { user: { id: 1, username: 'fixture', role: 'super_admin' } }
     else if (pathname === '/api/auth/avatar') json = { avatar: null }
-    else if (pathname === '/api/hermes/profiles') json = { profiles: [{ name: 'default', alias: 'Default', active: true, model: 'fixture-model' }] }
+    else if (pathname === '/api/hermes/profiles') json = { profiles: [{ name: 'default', alias: 'Default', active: true, model: 'fixture-model' },
+      ...(withProfiles ? [{ name: 'writer', active: false, model: 'writer-model' }] : [])] }
     else if (pathname === '/api/hermes/available-models') json = {
       groups: [{ provider: 'fixture', label: 'Fixture', base_url: 'http://fixture.invalid', api_key: '',
-        api_mode: 'chat_completions', models: ['fixture-model'],
+        api_mode: 'chat_completions', models: selected === 'writer' ? ['alternate-model', 'writer-model'] : ['fixture-model'],
         ...(protocolMismatch ? { api_mode_by_model: { 'fixture-model': 'codex_responses' }, model_meta: { 'fixture-model': { reasoning: false } } } : {}),
-      }], profiles: [], allProviders: [], default: 'fixture-model', default_provider: 'fixture',
+      }],
+      profiles: unboundWriter ? [{
+        profile: 'writer', default_provider: 'fixture', default: 'writer-model',
+        groups: [{ provider: 'fixture', label: 'Fixture', api_mode: 'chat_completions', models: ['alternate-model', 'writer-model'] }],
+      }] : [],
+      allProviders: [], default: selected === 'writer' ? 'writer-model' : 'fixture-model', default_provider: 'fixture',
     }
     else if (pathname === '/api/agents/availability') json = { revision: 1, updatedAt: '2026-11-03',
       agents: [...['ekko-agent', 'hermes', 'codex'].map(id => ({ id, available: true, installed: true, source: 'built-in' })),
@@ -57,16 +66,17 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
     else if (pathname === '/api/studio/workflows/workflow-fixture' && route.request().method() === 'PATCH') {
       const input = route.request().postDataJSON()
       saves.push(input)
-      json = { ...workflow, ...input }
+      Object.assign(workflow, input)
+      json = { workflow }
     }
     else if (pathname === '/api/studio/workflows/workflow-fixture/runs') json = { runs: withRun ? [run] : [] }
-    else if (pathname.endsWith('/runs/run-fixture')) json = run
+    else if (pathname.endsWith('/runs/run-fixture')) json = { run }
     else if (pathname.endsWith('/runs')) json = { runs: [] }
     else if (pathname.endsWith('/schedules')) json = { schedules: [] }
     else if (pathname.includes('/skills')) {
       // Exercise the asynchronous skill-options refresh as well as field updates.
       await new Promise(done => setTimeout(done, 50))
-      json = { categories: [], archived: [] }
+      json = { categories: selected === 'writer' ? [{ skills: [{ name: 'writer-only', enabled: true }] }] : [], archived: [] }
     }
     else if (pathname.startsWith('/api/studio/sessions')) json = { sessions: [] }
     else if (pathname.startsWith('/api/studio/agents/') && pathname.endsWith('/models')) {
@@ -262,5 +272,67 @@ test('keeps a node created from a connection visible and undoes the canvas trans
   await expect(node(page, 2)).toHaveCount(0)
   await expect(page.locator('.vue-flow__edge')).toHaveCount(0)
   await expect(node(page, 1)).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('selects a Hermes Profile, refreshes its models and skills, reloads and restores inheritance', async ({ page }) => {
+  const { saves, errors } = await openWorkflow(page, { withProfiles: true })
+  const target = node(page, 1)
+  const choice = target.getByTestId('workflow-node-profile')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  await expect(choice).toContainText('继承工作流（default）')
+  await choice.click()
+  await page.locator('.n-base-select-option').filter({ hasText: /^writer$/ }).click()
+  await expect(target).toContainText('writer-model')
+  await target.locator('.n-select').last().click()
+  await page.locator('.n-base-select-option').filter({ hasText: 'writer-only' }).click()
+  await page.keyboard.press('Escape')
+  await save.click()
+  await expect.poll(() => saves.at(-1)?.nodes[0].data).toMatchObject({
+    agent: 'hermes', hermesProfile: 'writer', skills: ['writer-only'], model: 'writer-model',
+  })
+  expect(saves.at(-1).nodes[0].data).not.toHaveProperty('profile')
+  await page.reload()
+  await expect(choice).toContainText('writer')
+  await expect(target).toContainText('writer-only')
+  await choice.click()
+  await page.locator('.n-base-select-option').filter({ hasText: '继承工作流' }).click()
+  await expect(target).toContainText('fixture-model')
+  await save.click()
+  await expect.poll(() => saves.at(-1).nodes[0].data.hermesProfile).toBeUndefined()
+  expect(saves.at(-1).nodes[0].data.skills).toEqual([])
+  await selectAgent(page, target, 'Codex')
+  await expect(choice).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('resolves an imported node’s inherited model from the workflow even when a different Profile is active', async ({ page }) => {
+  const { saves, errors } = await openWorkflow(page, { withProfiles: true, unboundWriter: true })
+  const target = node(page, 1)
+  await expect(target.getByTestId('workflow-node-profile')).toContainText('继承工作流（writer）')
+  await expect(target).toContainText('writer-model')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(() => saves.at(-1)?.nodes[0].data.model).toBe('writer-model')
+  expect(saves.at(-1).nodes[0].data).not.toHaveProperty('hermesProfile')
+  await page.reload()
+  await expect(target).toContainText('writer-model')
+  expect(errors).toEqual([])
+})
+
+test('shows the frozen Hermes Profile on a readonly snapshot without changing the editable node', async ({ page }) => {
+  const { saves, errors } = await openWorkflow(page, { withProfiles: true, withRun: true })
+  const target = node(page, 1)
+  const choice = target.getByTestId('workflow-node-profile')
+  await expect(choice).toContainText('继承工作流（default）')
+  await page.locator('.workflow-run-item').click()
+  await expect(choice).toContainText('writer')
+  await expect(target).toContainText('writer-model')
+  await expect(choice.getByRole('textbox')).toBeDisabled()
+  await page.getByRole('button', { name: '隐藏执行记录', exact: true }).click()
+  await expect(choice).toContainText('继承工作流（default）')
+  await expect(choice.getByRole('textbox')).toBeEnabled()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(() => saves.at(-1)?.nodes[0].data.model).toBe('fixture-model')
+  expect(saves.at(-1).nodes[0].data).not.toHaveProperty('hermesProfile')
   expect(errors).toEqual([])
 })

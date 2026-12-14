@@ -11,7 +11,7 @@ const PREVIEW_TTL_MS = 5 * 60 * 1000
 const MAX_PENDING_PREVIEWS = 1000
 const CREDENTIAL_KEYS = new Set(['token', 'accesstoken', 'access_token', 'refreshtoken', 'refresh_token', 'apikey', 'api_key', 'password', 'secret', 'clientsecret', 'client_secret', 'privatekey', 'private_key', 'authorization', 'bearer', 'cookie', 'sessionid', 'session_id', 'runid', 'run_id'])
 const NODE_KEYS = ['id', 'type', 'position']
-const NODE_DATA_KEYS = ['title', 'agent', 'agentMode', 'agentPreset', 'pluginAction', 'pluginInput', 'input', 'skills', 'approvalRequired', 'orchestration']
+const NODE_DATA_KEYS = ['title', 'agent', 'hermesProfile', 'agentMode', 'agentPreset', 'pluginAction', 'pluginInput', 'input', 'skills', 'approvalRequired', 'orchestration']
 const LEGACY_NODE_RUNTIME_BINDING_KEYS = ['provider', 'model', 'apiMode', 'reasoningEffort']
 const IMPORT_NODE_DATA_KEYS = [...NODE_DATA_KEYS, ...LEGACY_NODE_RUNTIME_BINDING_KEYS, 'executionPolicy']
 const DEFINITION_KEYS = ['name', 'nodes', 'edges', 'viewport']
@@ -76,7 +76,8 @@ function exportEdge(raw: any): any {
 export function exportWorkflowDefinition(workflow: WorkflowRecord): WorkflowExportEnvelope {
   const envelope: WorkflowExportEnvelope = { format: WORKFLOW_EXPORT_FORMAT, version: WORKFLOW_EXPORT_VERSION, definition: {
     name: workflow.name, nodes: workflow.nodes.map(exportNode), edges: workflow.edges.map(exportEdge),
-    viewport: workflow.viewport ? structuredClone(workflow.viewport) : null,
+    // Stored definitions without a viewport use {}. The portable format requires null or finite coordinates.
+    viewport: workflow.viewport && Object.keys(workflow.viewport).length ? structuredClone(workflow.viewport) : null,
   } }
   assertDepthAndCredentials(envelope)
   return envelope

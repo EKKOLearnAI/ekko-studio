@@ -1509,6 +1509,7 @@ export default {
 
 
   workflow: {
+    inheritProfile: 'Как в процессе ({profile})',
     listActions: 'Действия со списком рабочих процессов',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'Рабочий процесс',

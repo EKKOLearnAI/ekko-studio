@@ -399,6 +399,7 @@ export const WORKFLOWS_SCHEMA: Record<string, string> = {
   id: 'TEXT PRIMARY KEY',
   name: 'TEXT NOT NULL',
   profile: "TEXT NOT NULL DEFAULT 'default'",
+  profile_owner_id: 'INTEGER',
   workspace: 'TEXT',
   nodes_json: "TEXT NOT NULL DEFAULT '[]'",
   edges_json: "TEXT NOT NULL DEFAULT '[]'",

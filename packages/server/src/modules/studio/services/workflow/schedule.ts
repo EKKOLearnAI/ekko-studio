@@ -1,11 +1,10 @@
 import type { WorkflowRecord, WorkflowRunNowInput } from './manager'
-import { getWorkflowManager, preflightWorkflowExecutionDefinition } from './manager'
+import { assertWorkflowExecutionCapabilities, getWorkflowManager, preflightWorkflowExecutionDefinition } from './manager'
 import { createWorkflowScheduleEvent, claimWorkflowScheduleTrigger, listWorkflowSchedules, updateWorkflowSchedule, type WorkflowScheduleRecord } from '../../repositories/workflow-schedule-store'
 import { listActiveWorkflowRuns } from '../../repositories/workflow-run-store'
 import { findUserById, userCanAccessProfile } from '../../repositories/users-store'
-import { assertWorkflowImportCapabilities } from './import-capabilities'
+import { assertWorkflowProfiles } from './node-profile'
 import { logger } from '../../public/logging'
-import { getWorkflowAvailableModelGroups } from '../../public/workflow-runtime'
 
 type Dependencies = {
   getWorkflow?: (id: string) => WorkflowRecord | null
@@ -115,8 +114,9 @@ async function validateScheduledExecution(workflow: WorkflowRecord, schedule: Wo
     }
   }
 
+  assertWorkflowProfiles(schedule.owner_user_id == null ? undefined : { id: schedule.owner_user_id }, workflow)
   const preflight = await preflightWorkflowExecutionDefinition(workflow.nodes, workflow.edges, schedule.profile, schedule.start_node_ids)
-  assertWorkflowImportCapabilities(preflight.activeNodes, await getWorkflowAvailableModelGroups(schedule.profile))
+  await assertWorkflowExecutionCapabilities(schedule.profile, preflight.activeNodes)
 }
 
 export class WorkflowScheduleService {

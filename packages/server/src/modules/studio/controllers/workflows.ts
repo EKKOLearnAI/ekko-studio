@@ -1,12 +1,11 @@
+import { canAccessWorkflow, canAccessWorkflowRun, workflowProfileOwner } from '../services/workflow/node-profile'
 import { authenticatedPushActor, prepareRunPushSnapshot } from '../services/notifications/push-registration'
 import type { Context } from 'koa'
-import { assertWorkflowNodeSkillDependencies, getWorkflowManager, preflightWorkflowExecutionDefinition, preflightWorkflowRerunDefinition, type WorkflowRerunFromNodeInput, type WorkflowRunNowInput, type WorkflowUpdateInput, compileWorkflowGraphPreflight } from '../services/workflow/manager'
-import { getWorkflowRunWithEvidence, listWorkflowRunsWithEvidence, createWorkflowSchedule, deleteWorkflowSchedule, getWorkflowSchedule, listWorkflowSchedules, updateWorkflowSchedule } from '../public/workflows'
+import { type WorkflowRecord, getWorkflowManager, type WorkflowRerunFromNodeInput, type WorkflowRunNowInput, type WorkflowUpdateInput, compileWorkflowGraphPreflight } from '../services/workflow/manager'
+import { listAllWorkflowRuns, getWorkflowRunWithEvidence, listWorkflowRunsWithEvidence, createWorkflowSchedule, deleteWorkflowSchedule, getWorkflowSchedule, listWorkflowSchedules, updateWorkflowSchedule } from '../public/workflows'
 import { listUserProfiles } from '../public/users'
 import { logger } from '../public/logging'
 import { cancelWorkflowImport, consumeWorkflowImportPreview, exportWorkflowDefinition, finalizeConsumedWorkflowImport, previewWorkflowImport } from '../services/workflow/portability'
-import { assertWorkflowImportCapabilities } from '../services/workflow/import-capabilities'
-import { getWorkflowAvailableModelGroups } from '../public/workflow-runtime'
 import { assertWorkflowScheduleCron, nextWorkflowScheduleAt, normalizeWorkflowSchedule } from '../services/workflow/schedule'
 
 const MAX_BATCH_DELETE = 200
@@ -56,10 +55,37 @@ function denyProfileAccess(ctx: Context, profile: string | null | undefined): bo
   return true
 }
 
-function filterByAllowedProfiles<T extends { profile: string }>(ctx: Context, items: T[]): T[] {
-  const allowed = allowedProfileSet(ctx)
-  if (!allowed) return items
-  return items.filter(item => allowed.has(profileName(item.profile)))
+function denyWorkflowAccess(ctx: Context, workflow: WorkflowRecord): boolean {
+  if (denyProfileAccess(ctx, workflow.profile)) return true
+  if (canAccessWorkflow(ctx.state.user, workflow)) return false
+  ctx.status = 403
+  ctx.body = { error: 'Workflow access denied' }
+  return true
+}
+
+function denyRunAccess(ctx: Context, id: string, runId: string): boolean {
+  const run = getWorkflowRunWithEvidence(runId)
+  if (!run || run.workflow_id !== id) {
+    ctx.status = 404
+    ctx.body = { error: 'workflow run not found' }
+    return true
+  }
+  if (canAccessProfile(ctx, run.profile) && canAccessWorkflowRun(ctx.state.user, run)) return false
+  ctx.status = 403
+  ctx.body = { error: 'Workflow run access denied' }
+  return true
+}
+
+function canRemoveWorkflow(ctx: Context, workflow: WorkflowRecord): boolean {
+  return listAllWorkflowRuns(workflow.id).every(run => canAccessProfile(ctx, run.profile) && canAccessWorkflowRun(ctx.state.user, run))
+}
+
+function validateImport(ctx: Context, profile: string) {
+  return (nodes: unknown[], edges: unknown[], starts?: string[]) => {
+    const compiled = compileWorkflowGraphPreflight(nodes, edges, starts)
+    workflowProfileOwner(ctx.state.user, profile, compiled.nodes)
+    return compiled
+  }
 }
 
 function requiredId(ctx: Context): string | null {
@@ -127,11 +153,6 @@ function importOwnerId(ctx: Context): string {
   return String(ctx.state?.user?.id || 'anonymous')
 }
 
-async function assertWorkflowExecutionCapabilities(profile: string, nodes: unknown[]): Promise<void> {
-  const capabilityGroups = await getWorkflowAvailableModelGroups(profile)
-  assertWorkflowImportCapabilities(nodes, capabilityGroups)
-}
-
 function validateWorkflowDefinitionMutation(nodes: unknown[], edges: unknown[]): void {
   if (nodes.length === 0) {
     if (edges.length > 0) throw new Error('workflow edges require Agent nodes')
@@ -169,7 +190,7 @@ export async function listSchedules(ctx: Context) {
   if (!id) return
   const workflow = getWorkflowManager().get(id)
   if (!workflow) { ctx.status = 404; ctx.body = { error: 'workflow not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   ctx.body = { schedules: listWorkflowSchedules(id) }
 }
 
@@ -178,7 +199,7 @@ export async function createSchedule(ctx: Context) {
   if (!id) return
   const workflow = getWorkflowManager().get(id)
   if (!workflow) { ctx.status = 404; ctx.body = { error: 'workflow not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   try {
     const value = workflowScheduleInput(bodyRecord(ctx), workflow)
     ctx.status = 201
@@ -193,7 +214,7 @@ export async function updateSchedule(ctx: Context) {
   const workflow = getWorkflowManager().get(id)
   const current = getWorkflowSchedule(sid)
   if (!workflow || !current || current.workflow_id !== id) { ctx.status = 404; ctx.body = { error: 'workflow schedule not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   try {
     const value = workflowScheduleInput({ ...current, ...bodyRecord(ctx) }, workflow)
     ctx.body = { schedule: updateWorkflowSchedule(sid, value) }
@@ -207,7 +228,7 @@ export async function removeSchedule(ctx: Context) {
   const workflow = getWorkflowManager().get(id)
   const current = getWorkflowSchedule(sid)
   if (!workflow || !current || current.workflow_id !== id) { ctx.status = 404; ctx.body = { error: 'workflow schedule not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   deleteWorkflowSchedule(sid)
   ctx.body = { ok: true }
 }
@@ -217,7 +238,7 @@ export async function exportDefinition(ctx: Context) {
   if (!id) return
   const workflow = getWorkflowManager().get(id)
   if (!workflow) { ctx.status = 404; ctx.body = { error: 'workflow not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   ctx.body = exportWorkflowDefinition(workflow)
 }
 
@@ -227,12 +248,12 @@ export async function previewImport(ctx: Context) {
   if (denyProfileAccess(ctx, profile)) return
   if (typeof body.document !== 'string') { ctx.status = 400; ctx.body = { error: 'document must be a JSON string' }; return }
   try {
-    const validateGraph = (nodes: unknown[], edges: unknown[], starts?: string[]) => compileWorkflowGraphPreflight(nodes, edges, starts)
+    const validateGraph = validateImport(ctx, profile)
     const preview = previewWorkflowImport(body.document, {
       ownerId: importOwnerId(ctx), profile, validateGraph,
     })
     ctx.body = { ok: true, preview }
-  } catch (err: any) { ctx.status = err?.status === 409 ? 409 : 400; ctx.body = { error: err?.message || 'invalid workflow import' } }
+  } catch (err: any) { ctx.status = err?.status === 403 || err?.status === 409 ? err.status : 400; ctx.body = { error: err?.message || 'invalid workflow import' } }
 }
 
 export async function cancelImport(ctx: Context) {
@@ -251,20 +272,22 @@ export async function confirmImport(ctx: Context) {
   if (typeof body.token !== 'string' || !body.token.trim()) { ctx.status = 400; ctx.body = { error: 'token is required' }; return }
   try {
     const consumed = consumeWorkflowImportPreview(body.token.trim(), importOwnerId(ctx), profile)
-    const validateGraph = (nodes: unknown[], edges: unknown[], starts?: string[]) => compileWorkflowGraphPreflight(nodes, edges, starts)
+    const validateGraph = validateImport(ctx, profile)
     const input = finalizeConsumedWorkflowImport(consumed, {
       ownerId: importOwnerId(ctx), profile, validateGraph,
     })
-    const workflow = getWorkflowManager().create(input)
+    const workflow = getWorkflowManager().create(input, ctx.state.user)
     ctx.status = 201
     ctx.body = { ok: true, workflow }
-  } catch (err: any) { ctx.status = 409; ctx.body = { error: err?.message || 'workflow import confirmation failed' } }
+  } catch (err: any) { ctx.status = err?.status === 403 ? 403 : 409; ctx.body = { error: err?.message || 'workflow import confirmation failed' } }
 }
 
 export async function list(ctx: Context) {
   const profile = explicitListProfile(ctx)
   if (profile && denyProfileAccess(ctx, profile)) return
-  const workflows = filterByAllowedProfiles(ctx, getWorkflowManager().list(profile))
+  const allowed = allowedProfileSet(ctx)
+  const workflows = getWorkflowManager().list(profile).filter(item =>
+    (!allowed || allowed.has(item.profile)) && canAccessWorkflow(ctx.state.user, item))
   ctx.body = { workflows }
 }
 
@@ -278,7 +301,7 @@ export async function get(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   ctx.body = { workflow }
 }
 
@@ -292,11 +315,12 @@ export async function listRuns(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
 
   const limitValue = firstQueryValue(ctx.query.limit as string | string[] | undefined)
   const limit = limitValue ? Number(limitValue) : 100
   const runs = listWorkflowRunsWithEvidence(id, Number.isFinite(limit) ? limit : 100)
+    .filter(run => canAccessProfile(ctx, run.profile) && canAccessWorkflowRun(ctx.state.user, run))
   ctx.body = { runs }
 }
 
@@ -307,9 +331,11 @@ export async function getRun(ctx: Context) {
   if (!runId) { ctx.status = 400; ctx.body = { error: 'runId is required' }; return }
   const workflow = getWorkflowManager().get(id)
   if (!workflow) { ctx.status = 404; ctx.body = { error: 'workflow not found' }; return }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
   const run = getWorkflowRunWithEvidence(runId)
   if (!run || run.workflow_id !== id) { ctx.status = 404; ctx.body = { error: 'workflow run not found' }; return }
+  if (denyProfileAccess(ctx, run.profile)) return
+  if (!canAccessWorkflowRun(ctx.state.user, run)) { ctx.status = 403; ctx.body = { error: 'Workflow run access denied' }; return }
   ctx.body = { run }
 }
 
@@ -329,7 +355,7 @@ export async function stopRun(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow) || denyRunAccess(ctx, id, runId)) return
 
   const run = await getWorkflowManager().stopRun(id, runId, 'Workflow run canceled by user')
   if (!run) {
@@ -356,7 +382,7 @@ export async function deleteRun(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow) || denyRunAccess(ctx, id, runId)) return
 
   const deleted = await getWorkflowManager().deleteRun(id, runId)
   if (!deleted) {
@@ -389,7 +415,7 @@ export async function approveNode(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow) || denyRunAccess(ctx, id, runId)) return
 
   const body = bodyRecord(ctx)
   const approved = optionalBoolean(body.approved, 'approved')
@@ -423,7 +449,7 @@ export async function rerunFromNode(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow) || denyRunAccess(ctx, id, runId)) return
 
   const body = bodyRecord(ctx)
   const nodeId = typeof (body.node_id ?? body.nodeId) === 'string' ? String(body.node_id ?? body.nodeId).trim() : ''
@@ -445,24 +471,6 @@ export async function rerunFromNode(ctx: Context) {
 
   const manager = getWorkflowManager()
   try {
-    const frozenRun = getWorkflowRunWithEvidence(runId)
-    if (!frozenRun || frozenRun.workflow_id !== id) {
-      ctx.status = 404
-      ctx.body = { error: 'workflow run not found' }
-      return
-    }
-    if (frozenRun.status === 'queued' || frozenRun.status === 'running') {
-      ctx.status = 409
-      ctx.body = { error: 'workflow run is still active' }
-      return
-    }
-    const preflight = await preflightWorkflowRerunDefinition({
-      run: frozenRun,
-      nodeId,
-      profile: frozenRun.profile,
-      preserveStartNode: runInput.preserveStartNode,
-    })
-    await assertWorkflowExecutionCapabilities(frozenRun.profile, preflight.activeNodes)
     let accept!: (run: unknown) => void
     const accepted = new Promise<{ kind: 'accepted' }>(resolve => {
       accept = () => resolve({ kind: 'accepted' })
@@ -523,11 +531,11 @@ export async function create(ctx: Context) {
       nodes: nodes.value || [],
       edges: edges.value || [],
       viewport: viewport.value || null,
-    })
+    }, ctx.state.user)
     ctx.status = 201
     ctx.body = { workflow }
   } catch (err: any) {
-    ctx.status = err?.status === 409 ? 409 : 400
+    ctx.status = err?.status === 403 || err?.status === 409 ? err.status : 400
     ctx.body = { error: err?.message || 'failed to create workflow' }
   }
 }
@@ -542,7 +550,7 @@ export async function update(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, existing.profile)) return
+  if (denyWorkflowAccess(ctx, existing)) return
 
   const body = bodyRecord(ctx)
   const patch: WorkflowUpdateInput = {}
@@ -569,13 +577,13 @@ export async function update(ctx: Context) {
       (patch.nodes ?? existing.nodes) as unknown[],
       (patch.edges ?? existing.edges) as unknown[],
     )
+    const workflow = getWorkflowManager().update(id, patch, ctx.state.user)
+    ctx.body = { workflow }
   } catch (err: any) {
-    ctx.status = 400
+    ctx.status = err?.status === 403 || err?.status === 409 ? err.status : 400
     ctx.body = { error: err?.message || 'invalid workflow definition' }
     return
   }
-  const workflow = getWorkflowManager().update(id, patch)
-  ctx.body = { workflow }
 }
 
 export async function remove(ctx: Context) {
@@ -588,8 +596,9 @@ export async function remove(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
 
+  if (!canRemoveWorkflow(ctx, workflow)) { ctx.status = 403; ctx.body = { error: 'Workflow run access denied' }; return }
   await getWorkflowManager().delete(id)
   ctx.body = { ok: true }
 }
@@ -619,7 +628,7 @@ export async function batchRemove(ctx: Context) {
       errors.push({ id, error: 'workflow not found' })
       continue
     }
-    if (!canAccessProfile(ctx, workflow.profile)) {
+    if (!canAccessProfile(ctx, workflow.profile) || !canAccessWorkflow(ctx.state.user, workflow) || !canRemoveWorkflow(ctx, workflow)) {
       errors.push({ id, error: `Profile "${profileName(workflow.profile)}" is not available for this user` })
       continue
     }
@@ -644,7 +653,7 @@ export async function runNow(ctx: Context) {
     ctx.body = { error: 'workflow not found' }
     return
   }
-  if (denyProfileAccess(ctx, workflow.profile)) return
+  if (denyWorkflowAccess(ctx, workflow)) return
 
   const body = bodyRecord(ctx)
   const startNodeIds = optionalStringArray(body.start_node_ids ?? body.startNodeIds, 'start_node_ids')
@@ -662,8 +671,6 @@ export async function runNow(ctx: Context) {
 
   const manager = getWorkflowManager()
   try {
-    const preflight = await preflightWorkflowExecutionDefinition(workflow.nodes, workflow.edges, workflow.profile, runInput.startNodeIds || [])
-    await assertWorkflowExecutionCapabilities(workflow.profile, preflight.activeNodes)
     let accept!: (run: unknown) => void
     const accepted = new Promise<{ kind: 'accepted' }>(resolve => {
       accept = () => resolve({ kind: 'accepted' })
