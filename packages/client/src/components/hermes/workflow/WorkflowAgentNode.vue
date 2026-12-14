@@ -209,6 +209,19 @@ async function uploadImages(files: File[]) {
         :placeholder="t('workflow.node.agent')"
         @update:value="value => updateField('agent', value as string)"
       />
+      <label v-if="data.agent === 'hermes'" class="node-field-row">
+        <span class="node-field-label-row">{{ t('workflow.profile') }}</span>
+        <NSelect
+          data-testid="workflow-node-profile"
+          :aria-label="t('workflow.profile')"
+          :value="data.hermesProfile || ''"
+          :options="data.profileOptions"
+          :disabled="data.readonly"
+          size="small"
+          filterable
+          @update:value="value => updateField('hermesProfile', value || undefined)"
+        />
+      </label>
       <DshSessionPresetSelect v-if="data.agent === 'dsh'" :model-value="data.agentPreset" :disabled="data.readonly"
         @update:model-value="updateField('agentPreset', $event)" @valid="updateField('agentPresetReady', $event)" />
       <NSelect

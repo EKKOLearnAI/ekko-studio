@@ -131,7 +131,7 @@ import type {
   WorkflowNodeStatus,
   WorkflowSelectOption,
 } from '@/components/hermes/workflow/types'
-import type { AvailableModelGroup } from '@/api/hermes/system'
+import { fetchAvailableModelsForProfile, type AvailableModelGroup } from '@/api/hermes/system'
 import {
   fetchAgentAvailabilitySnapshot,
   isAgentAvailable,
@@ -582,14 +582,34 @@ function skillsLoadingForAgent(agent: string, profile = activeWorkflowProfile.va
   return Boolean(skillOptionsLoadingByKey.value[skillOptionsCacheKey(agent, profile)])
 }
 
+const profileModels = new Map<string, AvailableModelGroup[]>()
+const profileModelRequests = new Map<string, Promise<void>>()
+
+function effectiveProfile(data: Partial<WorkflowAgentNodeData>): string {
+  return (data.agent === 'hermes' && !data.pluginAction && data.hermesProfile)
+    || (data.readonly && selectedWorkflowRun.value?.profile) || activeWorkflowProfile.value
+}
+
+function nodeModelGroups(data: Partial<WorkflowAgentNodeData>): AvailableModelGroup[] {
+  const profile = effectiveProfile(data)
+  if (data.agent !== 'hermes' || profile === defaultWorkflowProfile.value) return modelGroups.value
+  return profileModels.get(profile) || []
+}
+
+function profileChoices(inherited: string): WorkflowSelectOption[] {
+  return [{ label: t('workflow.inheritProfile', { profile: inherited }), value: '' }, ...workflowProfileOptions.value]
+}
+
 function withRuntimeNodeData(data: WorkflowAgentNodeData): WorkflowAgentNodeData {
+  const profile = effectiveProfile(data)
   return {
     ...data,
     agentOptions: agentOptions.value,
-    skillOptions: skillOptionsForAgent(data.agent),
-    skillsLoading: skillsLoadingForAgent(data.agent),
-    modelGroups: modelGroups.value,
-    profile: activeWorkflowProfile.value,
+    skillOptions: skillOptionsForAgent(data.agent, profile),
+    skillsLoading: skillsLoadingForAgent(data.agent, profile),
+    modelGroups: nodeModelGroups(data),
+    profile,
+    profileOptions: profileChoices((data.readonly && selectedWorkflowRun.value?.profile) || activeWorkflowProfile.value),
     onUpdate: updateNodeData,
     onUploadImages: uploadNodeImages,
   }
@@ -632,9 +652,35 @@ async function ensureSkillOptionsForAgent(agent: string, profile = activeWorkflo
   return request
 }
 
+async function ensureNodeOptions(data: WorkflowAgentNodeData): Promise<void> {
+  const profile = effectiveProfile(data)
+  const skills = ensureSkillOptionsForAgent(data.agent, profile)
+  if (data.agent !== 'hermes' || data.pluginAction) return skills
+  if (profile !== defaultWorkflowProfile.value && !profileModels.has(profile)) {
+    if (!profileModelRequests.has(profile)) {
+      const request = fetchAvailableModelsForProfile(profile).then(response => {
+        profileModels.set(profile, response.groups.filter(group => group.provider !== 'moa'))
+      }).catch(error => {
+        console.error('Failed to load workflow Profile models:', error)
+      }).finally(() => profileModelRequests.delete(profile))
+      profileModelRequests.set(profile, request)
+    }
+    await profileModelRequests.get(profile)
+  }
+  // A late response must never reset another selection or an immutable run snapshot.
+  nodes.value = nodes.value.map(node => {
+    const current = node.data
+    if (current.agent !== 'hermes' || current.pluginAction || effectiveProfile(current) !== profile) return node
+    const next = withRuntimeNodeData(current)
+    if (!next.readonly && !next.model && next.modelGroups.length) Object.assign(next, normalizeNodeModel(next))
+    return { ...node, data: next }
+  })
+  await skills
+}
+
 function ensureSkillOptionsForVisibleNodes() {
-  const agents = new Set(nodes.value.map(node => node.data.agent))
-  return Promise.all([...agents].map(agent => ensureSkillOptionsForAgent(agent)))
+  const targets = new Map(nodes.value.map(({ data }) => [data.agent + ':' + effectiveProfile(data), data]))
+  return Promise.all([...targets.values()].map(ensureNodeOptions))
 }
 
 function makeNode(
@@ -644,6 +690,9 @@ function makeNode(
   data: Partial<WorkflowAgentNodeEditableData> & { status?: WorkflowNodeStatus } = {},
 ): WorkflowNode {
   const agent = data.agent || firstAvailableWorkflowAgent.value || 'hermes'
+  const hermesProfile = agent === 'hermes' && !data.pluginAction ? data.hermesProfile?.trim() || undefined : undefined
+  const profile = effectiveProfile({ agent, hermesProfile })
+  const useAppDefaults = agent !== 'hermes' || profile === defaultWorkflowProfile.value
   const usesGlobal = isGlobalOnlyCodingAgent(agent) || (agent !== 'hermes' && agent !== 'ekko-agent' && data.agentMode === 'global')
   // Match server migration before clearing the provider: old Global nodes kept
   // ignored Model-mode values, while native selections have no Studio provider.
@@ -663,8 +712,9 @@ function makeNode(
       agent,
       agentMode: isGlobalOnlyCodingAgent(agent) || (data.agentMode === 'global' && (agent.startsWith('plugin:') || ['claude-code', 'codex', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'].includes(agent))) ? 'global' : 'scoped',
       priorAgentMode: data.priorAgentMode === 'global' || data.priorAgentMode === 'scoped' ? data.priorAgentMode : undefined,
-      provider: usesGlobal ? '' : data.provider || defaultModelSelection.value.provider,
-      model: usesGlobal ? (hasLegacyGlobalSelection ? '' : data.model || '') : data.model || defaultModelSelection.value.model,
+      hermesProfile,
+      provider: usesGlobal ? '' : data.provider || (useAppDefaults ? defaultModelSelection.value.provider : ''),
+      model: usesGlobal ? (hasLegacyGlobalSelection ? '' : data.model || '') : data.model || (useAppDefaults ? defaultModelSelection.value.model : ''),
       apiMode: data.apiMode || defaultApiMode(data.provider || defaultModelSelection.value.provider),
       agentPreset: data.agentPreset,
       reasoningEffort: hasLegacyGlobalSelection ? 'default' : data.reasoningEffort || 'default',
@@ -675,10 +725,11 @@ function makeNode(
       orchestration: { join: data.orchestration?.join === 'any' ? 'any' : 'all' },
       status: data.status || 'idle',
       agentOptions: agentOptions.value,
-      skillOptions: skillOptionsForAgent(agent),
-      skillsLoading: skillsLoadingForAgent(agent),
-      modelGroups: modelGroups.value,
-      profile: activeWorkflowProfile.value,
+      skillOptions: skillOptionsForAgent(agent, profile),
+      skillsLoading: skillsLoadingForAgent(agent, profile),
+      modelGroups: nodeModelGroups({ agent, hermesProfile }),
+      profile,
+      profileOptions: profileChoices(activeWorkflowProfile.value),
       onUpdate: updateNodeData,
       onUploadImages: uploadNodeImages,
     },
@@ -1069,11 +1120,14 @@ function normalizeNodeModel(data: WorkflowAgentNodeData): Pick<WorkflowAgentNode
     return { provider: '', model: data.model, apiMode: data.apiMode }
   }
   const availableGroups = data.agent === 'hermes'
-    ? modelGroups.value
+    ? nodeModelGroups(data)
     : modelGroups.value.filter(group => canScopedCodingAgentUseProvider(
         data.agent as ChatCodingAgentId,
         group.provider,
       ))
+  if (!availableGroups.length && data.agent === 'hermes') {
+    return { provider: data.provider, model: data.model, apiMode: data.apiMode }
+  }
   const currentGroup = availableGroups.find(group => group.provider === data.provider)
   // A workflow can retain a manually entered model under a supported provider.
   if (currentGroup && data.model) {
@@ -1083,7 +1137,7 @@ function normalizeNodeModel(data: WorkflowAgentNodeData): Pick<WorkflowAgentNode
   return {
     provider: fallbackGroup?.provider || '',
     model: fallbackGroup?.models[0] || '',
-    apiMode: defaultApiMode(fallbackGroup?.provider || ''),
+    apiMode: configuredProviderApiMode(fallbackGroup, fallbackGroup?.models[0] || '') || defaultApiMode(fallbackGroup?.provider || ''),
   }
 }
 
@@ -1126,6 +1180,8 @@ function serializeWorkflowNodes(source: WorkflowNode[]): unknown[] {
     style: { ...node.style },
     data: {
       title: node.data.title,
+      ...(node.data.agent === 'hermes' && !node.data.pluginAction && node.data.hermesProfile
+        ? { hermesProfile: node.data.hermesProfile } : {}),
       pluginAction: node.data.pluginAction,
       pluginInput: node.data.pluginInput,
       ...workflowSavedAgentFields({
@@ -1191,7 +1247,8 @@ function normalizeStoredNode(raw: unknown, index: number): WorkflowNode {
     typeof data.title === 'string' && data.title ? data.title : t('workflow.newNodeTitle', { count: index + 1 }),
     position,
     {
-      agent: data.agent,
+      agent: data.agent || (data.hermesProfile ? 'hermes' : undefined),
+      hermesProfile: typeof data.hermesProfile === 'string' ? data.hermesProfile : undefined,
       pluginAction: data.pluginAction,
       pluginInput: data.pluginInput,
       agentMode: data.agentMode === 'global' ? 'global' : 'scoped',
@@ -1691,7 +1748,7 @@ async function openWorkflowNodeSession(nodeId: string, targetNodeSession?: Workf
     return
   }
 
-  workflowChatPanelTitle.value = t('workflow.runs.nodeSessionTitle', { node: workflowEditorNodeName(nodeId) })
+  workflowChatPanelTitle.value = t('workflow.runs.nodeSessionTitle', { node: workflowEditorNodeName(nodeId) }) + ' · ' + (nodeSession.profile || run.profile)
   workflowChatPanelNodeId.value = nodeId
   workflowChatPanelSessionId.value = nodeSession.session_id
   workflowChatPanelExecutionId.value = nodeSession.execution_id || nodeId
@@ -2892,9 +2949,13 @@ function updateNodeData(id: string, patch: Partial<WorkflowAgentNodeEditableData
       ...(switched ? { agentMode: switched.agentMode, priorAgentMode: switched.priorAgentMode } : {}),
       skills: agentChanged ? [] : patch.skills ?? node.data.skills,
     }
+    if (data.agent !== 'hermes' || data.pluginAction) data.hermesProfile = undefined
+    if (data.hermesProfile !== node.data.hermesProfile && !agentChanged && effectiveProfile(data) !== effectiveProfile(node.data)) {
+      Object.assign(data, { skills: [], provider: '', model: '', reasoningEffort: 'default' })
+    }
     const modeChanged = data.agentMode !== node.data.agentMode
     if (agentChanged || modeChanged) {
-      workflowModelSelections.set(workflowModelSelectionKey(id, node.data.agent, node.data.agentMode), {
+      if (!node.data.hermesProfile) workflowModelSelections.set(workflowModelSelectionKey(id, node.data.agent, node.data.agentMode), {
         provider: node.data.provider, model: node.data.model, apiMode: node.data.apiMode, reasoningEffort: node.data.reasoningEffort,
       })
       const saved = workflowModelSelections.get(workflowModelSelectionKey(id, data.agent, data.agentMode))
@@ -2910,7 +2971,10 @@ function updateNodeData(id: string, patch: Partial<WorkflowAgentNodeEditableData
       }),
     }
   })
-  if (typeof patch.agent === 'string') void ensureSkillOptionsForAgent(patch.agent)
+  if ('agent' in patch || 'hermesProfile' in patch || 'pluginAction' in patch) {
+    const edited = nodes.value.find(item => item.id === id)
+    if (edited) void ensureNodeOptions(edited.data)
+  }
 }
 
 function expandNodeHeightForImages(style: WorkflowNode['style'], imageCount: number): WorkflowNode['style'] {
@@ -4074,7 +4138,7 @@ function nodeColor(node: { data: WorkflowAgentNodeData }) {
           <span>{{ workflowRunBudgetTitle(selectedWorkflowRun) }}</span>
           <ul v-if="selectedWorkflowRunBudgetSessions.length > 0">
             <li v-for="session in selectedWorkflowRunBudgetSessions" :key="session.id">
-              {{ workflowEditorNodeName(session.node_id) }} · {{ workflowNodeStartBudgetLabel(session.remaining_timeout_ms_at_start) }}
+              {{ workflowEditorNodeName(session.node_id) }} · {{ session.profile || selectedWorkflowRun.profile }} · {{ workflowNodeStartBudgetLabel(session.remaining_timeout_ms_at_start) }}
             </li>
           </ul>
         </section>

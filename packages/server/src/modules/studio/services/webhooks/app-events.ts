@@ -1,3 +1,4 @@
+import { canAccessWorkflowRun } from '../workflow/node-profile'
 import type { Socket } from 'socket.io'
 import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../../contracts/person-session'
 import { randomUUID } from 'crypto'
@@ -114,7 +115,7 @@ export function canReceiveAppEvent(user: AuthenticatedUser | undefined, event: B
     const run = event.subject.session_id
       ? getWorkflowRunForSession(event.subject.session_id, event.profile)
       : event.subject.run_id ? getWorkflowRun(event.subject.run_id) : null
-    return Boolean(run && run.workflow_id === event.subject.workflow_id && run.user_id === user.id
+    return Boolean(run && run.workflow_id === event.subject.workflow_id && run.user_id === user.id && canAccessWorkflowRun(user, run)
       && (event.subject.session_id || run.profile === event.profile))
   }
   const session = event.subject.session_id ? getSession(event.subject.session_id) : null

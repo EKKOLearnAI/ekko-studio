@@ -3219,6 +3219,7 @@ jobTriggered: 'Job declenche',
   },
 
   workflow: {
+    inheritProfile: 'Hériter du workflow ({profile})',
     listActions: 'Actions de la liste des workflows',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'Workflow',

@@ -1079,6 +1079,7 @@ export default {
   },
   journey: { nodeKinds: 'Düğüm türleri' },
   workflow: {
+    inheritProfile: 'İş akışından devral ({profile})',
     schedule: {
       title: 'İş akışı zamanlamaları',
       manage: 'Zamanlamaları yönet',

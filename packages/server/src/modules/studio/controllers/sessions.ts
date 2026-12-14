@@ -1,3 +1,4 @@
+import { canAccessWorkflowSession } from '../services/workflow/node-profile'
 import { isSessionReasoningEffort } from '../contracts/agents/reasoning-effort'
 import { personDisplayMessages, personDisplayPage, personDisplayMetadata, PERSON_DISPLAY_PROJECTION } from '../services/chat-run/person-display'
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
@@ -157,15 +158,17 @@ function canAccessProfile(ctx: any, profile: string | null | undefined): boolean
 
 function filterByAllowedProfiles<T>(ctx: any, items: T[]): T[] {
   const allowed = allowedProfileSet(ctx)
-  if (!allowed) return items
-  return items.filter(item => allowed.has(((item as any).profile as string | null | undefined) || 'default'))
+  return items.filter(item => {
+    const session = item as { id: string; profile?: string | null; source?: string | null }
+    return (!allowed || allowed.has(session.profile || 'default')) && canAccessWorkflowSession(ctx.state?.user, session)
+  })
 }
 
 function denySessionAccess(ctx: any, session: any | null | undefined): boolean {
   if (ctx.method === 'GET' && ctx.state?.personTaskRead === session?.id) return false
   if (isPersonSession(session?.id) && ownsPersonSession(ctx.state?.user?.id, session)) return false
   if (isPrivatePersonSession(session?.id)) { ctx.status = 404; ctx.body = { error: 'Session not found' }; return true }
-  if (!session || canAccessProfile(ctx, session.profile)) return false
+  if (!session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))) return false
   ctx.status = 403
   ctx.body = { error: `Profile "${session.profile || 'default'}" is not available for this user` }
   return true
@@ -226,8 +229,22 @@ function mergeHermesHistorySessions(
   }
 
   const localSessionsById = new Map(localSessions.map(session => [session.id, session]))
+  // Hermes can label a node conversation as api_server. Use the local workflow
+  // identity for authorization even when source filters excluded it from this page.
+  const missing = [...historySessionsById.keys()].filter(id => !localSessionsById.has(id))
+  for (let i = 0; i < missing.length; i += 500) {
+    const includeSessionIds = missing.slice(i, i + 500)
+    for (const item of localListSessions(undefined, 'workflow', includeSessionIds.length, { includeSessionIds })) {
+      localSessionsById.set(item.id, item)
+    }
+  }
   for (const [id, session] of historySessionsById) {
     const localSession = localSessionsById.get(id)
+    if (localSession?.source === 'workflow' && (!canAccessProfile(ctx, localSession.profile)
+      || !canAccessWorkflowSession(ctx.state?.user, localSession))) {
+      historySessionsById.delete(id)
+      continue
+    }
     if (localSession?.is_archived != null) session.is_archived = localSession.is_archived
     session.is_pinned = Number(localSession?.is_pinned || 0)
     session.push_enabled = Number(localSession?.push_enabled || 0) !== 0 ? 1 : 0
@@ -1221,6 +1238,7 @@ export async function getHermesSession(ctx: any) {
   // miss messages for Bridge-backed runs, while the local store is the source
   // used by chat rendering and compression.
   const localSession = localGetSessionDetail(ctx.params.id)
+  if (localSession?.source === 'workflow' && denySessionAccess(ctx, localSession)) return
   const localSessionProfile = (localSession?.profile || 'default') as string
   if (localSession && isHermesHistorySessionSource(localSession.source) && (!profile || localSessionProfile === profile)) {
     if (denySessionAccess(ctx, localSession)) return
@@ -1284,6 +1302,7 @@ export async function importHermesSession(ctx: any) {
 
   const existing = localGetSessionDetail(sessionId)
   if (existing) {
+    if (denySessionAccess(ctx, existing)) return
     ctx.body = { ok: true, imported: false, session: existing }
     return
   }
@@ -1507,6 +1526,12 @@ export async function batchRemove(ctx: any) {
       }
       continue
     }
+    if (existing?.source === 'workflow' && (!canAccessWorkflowSession(ctx.state?.user, existing)
+      || !canAccessProfile(ctx, existing.profile) || (target.profile && target.profile !== existing.profile))) {
+      results.failed++
+      results.errors.push({ id, error: 'Workflow session access denied' })
+      continue
+    }
     const targetProfile = target.profile || existing?.profile
     if (targetProfile && !canAccessProfile(ctx, targetProfile)) {
       results.failed++
@@ -1559,7 +1584,10 @@ export async function usageBatch(ctx: any) {
     ctx.body = {}
     return
   }
-  const idList = ids.split(',').filter(Boolean)
+  const idList = ids.split(',').filter(Boolean).filter(id => {
+    const session = localGetSession(id)
+    return !session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))
+  })
   ctx.body = getUsageBatch(idList)
 }
 
@@ -2350,6 +2378,7 @@ export async function getConversationMessagesPaginated(ctx: any) {
 
   const { getSessionDetailPaginated } = await import('../public/sessions')
   const localResult = getSessionDetailPaginated(ctx.params.id, offset, limit)
+  if (localResult?.session.source === 'workflow' && denySessionAccess(ctx, localResult.session)) return
   const result = localResult && (!profile || localResult.session.profile === profile)
     ? localResult
     : isHermesAgentAvailable()

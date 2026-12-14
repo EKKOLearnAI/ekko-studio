@@ -1,3 +1,4 @@
+import { canAccessWorkflowSession } from '../services/workflow/node-profile'
 import { bindProviderSocket } from '../public/provider-account'
 import { stripLegacyProviderCredential } from '../contracts/legacy-provider-credential'
 import { respondAgentInteraction } from '../services/agents/interactions'
@@ -952,7 +953,9 @@ export class ChatRunSocket {
       profile: currentProfile(),
       sessions: Array.from(this.sessionMap.entries()).flatMap(([sessionId, state]) => {
         if (isPrivatePersonSession(sessionId) || !state.isWorking || (shared && sessionId !== shared.share.session_id)) return []
-        const profile = state.profile || getSession(sessionId)?.profile || 'default'
+        const session = getSession(sessionId)
+        if (session && !canAccessWorkflowSession(socketUser, session)) return []
+        const profile = state.profile || session?.profile || 'default'
         return profile === currentProfile() ? [{ session_id: sessionId, status: 'running' }] : []
       }),
       timestamp: Date.now(),
@@ -998,7 +1001,7 @@ export class ChatRunSocket {
       }
       if (sessionId.startsWith('person-task-')) throw new Error('Session not found')
       const session = getSession(sessionId)
-      if (!session) throw new Error('Session not found')
+      if (!session || !canAccessWorkflowSession(socketUser, session)) throw new Error('Session not found')
       const sessionProfile = String(session.profile || 'default').trim() || 'default'
       if (sessionProfile !== authorizedProfile) {
         throw new Error(`Profile "${sessionProfile}" is not available on this connection`)
@@ -1027,7 +1030,7 @@ export class ChatRunSocket {
         return ownedPersonTaskSession(socketUser?.id, sessionId).session.profile || 'default'
       }
       const session = getSession(sessionId)
-      if (!session) throw new Error('Session not found')
+      if (!session || !canAccessWorkflowSession(socketUser, session)) throw new Error('Session not found')
       const sessionProfile = String(session.profile || 'default').trim() || 'default'
       if (!profileExists(sessionProfile)) {
         throw new Error(`Profile "${sessionProfile}" does not exist`)
@@ -3817,6 +3820,7 @@ export class ChatRunSocket {
       const runProfile = state.profile || session?.profile || 'default'
       const sessionProfile = session?.profile || runProfile
       if ((state.source || session?.source) === 'group_chat' || (profile && runProfile !== profile)
+        || (session && !canAccessWorkflowSession(user, session))
         || !this.canAccessProfile(user, sessionProfile) || (sessionProfile !== runProfile && !this.canAccessProfile(user, runProfile))) continue
       for (const { event, data } of this.pendingChatInteractions.snapshot(state)) {
         events.push({ ...data, event, session_id: sid, profile: sessionProfile, session_source: session?.source })
@@ -3886,17 +3890,18 @@ export class ChatRunSocket {
     }
     const session = getSession(payload.session_id)
     const sessionProfile = session?.profile || profile
-    if (sessionProfile === profile) {
+    if (sessionProfile === profile && session?.source !== 'workflow') {
       this.nsp.to(inbox).emit(event, payload)
     } else {
       // A run can execute on a different Profile from the session that owns its reply.
       for (const id of this.nsp.adapter.rooms.get(inbox) || []) {
         const recipient = this.nsp.sockets.get(id)
-        if (recipient?.data.user && this.canAccessProfile(recipient.data.user, sessionProfile)) recipient.emit(event, payload)
+        if (recipient?.data.user && this.canAccessProfile(recipient.data.user, sessionProfile)
+          && (!session || canAccessWorkflowSession(recipient.data.user, session))) recipient.emit(event, payload)
       }
     }
     this.accountInbox.publish({ ...payload, event, profile: sessionProfile, session_source: session?.source }, user =>
-      this.canAccessProfile(user, sessionProfile) && (sessionProfile === profile || this.canAccessProfile(user, profile)))
+      (!session || canAccessWorkflowSession(user, session)) && this.canAccessProfile(user, sessionProfile) && (sessionProfile === profile || this.canAccessProfile(user, profile)))
   }
 
   private emitSessionActivity(profile: string, event: string, payload: any) {
@@ -3930,12 +3935,24 @@ export class ChatRunSocket {
       { state: { session_id: sessionId, status, timestamp: Date.now(), started_at: state?.runStartedAt,
         reset_progress: event === 'run.started' } }))
 
-    this.nsp.to(isPrivatePersonSession(sessionId) ? `session:${sessionId}` : [`pending-interactions:${profile}`, `session:${sessionId}`]).emit('session.activity', {
-      event: 'session.activity',
-      session_id: sessionId,
-      status,
-      timestamp: Date.now(),
-    })
+    const activity = { event: 'session.activity', session_id: sessionId, status, timestamp: Date.now() }
+    if (source === 'workflow') {
+      const session = getSession(sessionId)
+      if (!session) return
+      const recipients = new Set([
+        ...this.nsp.adapter.rooms.get(`pending-interactions:${profile}`) || [],
+        ...this.nsp.adapter.rooms.get(`session:${sessionId}`) || [],
+      ])
+      for (const id of recipients) {
+        const recipient = this.nsp.sockets.get(id)
+        const user = recipient?.data.user
+        if (user && this.canAccessProfile(user, profile) && canAccessWorkflowSession(user, session)) {
+          recipient?.emit('session.activity', activity)
+        }
+      }
+      return
+    }
+    this.nsp.to(isPrivatePersonSession(sessionId) ? `session:${sessionId}` : [`pending-interactions:${profile}`, `session:${sessionId}`]).emit('session.activity', activity)
   }
 
   private serializeQueuedMessages(queue: QueuedRun[]) {

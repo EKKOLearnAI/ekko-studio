@@ -3219,6 +3219,7 @@ jobTriggered: 'Job ejecutado',
   },
 
   workflow: {
+    inheritProfile: 'Heredar del flujo ({profile})',
     listActions: 'Acciones de la lista de flujos de trabajo',
     quality: { results: "JEV quality observations", rerun: "Edit and rerun from this node", decision: { pass: "Passed", needs_improvement: "Needs improvement", unknown: "Unknown" } },
     title: 'Workflow',

@@ -1621,6 +1621,7 @@ export default {
   },
 
   workflow: {
+    inheritProfile: '继承工作流（{profile}）',
     listActions: '工作流列表操作',
     quality: { results: "JEV 质量观察", rerun: "编辑并从此节点重跑", decision: { pass: "已通过", needs_improvement: "需要改进", unknown: "未知" } },
     title: '工作流',
