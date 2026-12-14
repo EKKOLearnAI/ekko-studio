@@ -2677,6 +2677,11 @@ export default {
       resetFailed: 'Failed to restore default avatar',
     },
     runtime: {
+      hermesNotInstalled: 'Hermes not installed',
+      hermesPathMissing: 'Hermes executable path missing',
+      hermesActivationFailed: 'Hermes activation failed',
+      hermesInventoryFailed: 'Hermes detection failed',
+      bridgeUnreachable: 'Bridge unreachable',
       activeProfile: 'Active: {name}',
       bridgeWorker: 'Bridge worker',
       gateway: 'Gateway',

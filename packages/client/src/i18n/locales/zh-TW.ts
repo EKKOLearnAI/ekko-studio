@@ -2664,6 +2664,11 @@ export default {
       resetFailed: '恢復預設頭像失敗',
     },
     runtime: {
+      hermesNotInstalled: '尚未安裝 Hermes',
+      hermesPathMissing: '缺少 Hermes 執行檔路徑',
+      hermesActivationFailed: 'Hermes 啟用失敗',
+      hermesInventoryFailed: 'Hermes 偵測失敗',
+      bridgeUnreachable: '無法連線至 Bridge',
       activeProfile: '目前：{name}',
       bridgeWorker: '橋接狀態',
       gateway: '閘道',

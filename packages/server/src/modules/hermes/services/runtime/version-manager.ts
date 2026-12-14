@@ -550,7 +550,8 @@ export async function getRuntimeVersionStatus(
       remoteVersions: [],
     },
   }
-  recordHermesAgentStatus(status)
+  // A Web UI-only read omits the active manifest and its activation error.
+  if (probeRuntime) recordHermesAgentStatus(status)
   return status
 }
 
@@ -573,6 +574,7 @@ function recordHermesAgentStatus(status: RuntimeVersionStatus): void {
     source: installed ? selected?.source || (activeRuntime ? 'managed-runtime' : 'user-cli') : 'not-installed',
     path: selected?.path || '',
     error: status.hermes.source === 'none' ? status.hermes.activationError : '',
+    inventoryFailed: false,
     installations: status.hermes.cliInstallations,
   })
 }

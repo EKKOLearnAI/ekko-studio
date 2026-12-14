@@ -1,105 +1,179 @@
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => {
   const home = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'hermes-uninstalled-'))
-  process.env.HERMES_HOME = home
-  process.env.HERMES_WEB_UI_HOME = home
-  delete process.env.HERMES_AGENT_BRIDGE_ENDPOINT
-  return { home, pings: 0, endpoints: [] as string[] }
+  vi.stubEnv('HERMES_RUNTIME_SOURCE', 'none')
+  vi.stubEnv('HERMES_HOME', home)
+  vi.stubEnv('HERMES_WEB_UI_HOME', home)
+  vi.stubEnv('HERMES_WEBUI_STATE_DIR', home)
+  vi.stubEnv('HERMES_AGENT_BRIDGE_ENDPOINT', 'ipc://fixture-only')
+  return {
+    home,
+    profiles: ['default', 'second'].map(name => ({ name, active: name === 'default', model: '', alias: '' })),
+    ping: vi.fn(),
+    destroy: vi.fn(),
+    gateway: vi.fn(),
+    restartGateway: vi.fn(),
+    list: vi.fn(),
+  }
 })
 
-function missingSocket(): Error {
-  return Object.assign(new Error('connect ENOENT /tmp/hermes-agent-bridge.sock'), { code: 'ENOENT' })
-}
-
-// Keep the real bridge manager singleton; only the socket client is synthetic.
+// Exercise the actual performance adapter and manager without a socket, CLI or real service.
 vi.mock('../../packages/server/src/modules/hermes/services/bridge', async importOriginal => ({
   ...await importOriginal<typeof import('../../packages/server/src/modules/hermes/services/bridge')>(),
   AgentBridgeClient: class {
     constructor(private readonly options: { endpoint?: string } = {}) {}
-    async ping() {
-      fixture.pings += 1
-      if (this.options.endpoint) fixture.endpoints.push(this.options.endpoint)
-      throw missingSocket()
-    }
+    ping() { return fixture.ping(this.options.endpoint) }
+    destroyProfile(name: string) { return fixture.destroy(name) }
   },
 }))
 vi.mock('../../packages/server/src/modules/hermes/services/gateway/autostart', () => ({
-  getGatewayRuntimeStatusForProfile: async (profile: string) => ({ running: false, profile, unified: false }),
-  prepareGatewayForProfileDelete: async () => {},
-  restartGatewayForProfile: async () => ({ running: false }),
+  getGatewayRuntimeStatusForProfile: fixture.gateway,
+  restartGatewayForProfile: fixture.restartGateway,
 }))
+vi.mock('../../packages/server/src/modules/hermes/services/runtime/discovery', () => ({
+  discoverHermesCliInstallations: async () => [],
+}))
+vi.mock('../../packages/server/src/modules/hermes/services/runtime/cli', () => ({ listProfiles: fixture.list }))
 vi.mock('../../packages/server/src/modules/hermes/services/profiles/catalog', () => ({
-  listProfilesFromDisk: () => [{ name: 'default', active: true, model: '', alias: '' }],
+  listProfilesFromDisk: () => fixture.profiles,
+}))
+vi.mock('../../packages/server/src/modules/hermes/services/profiles/profile', async importOriginal => ({
+  ...await importOriginal<typeof import('../../packages/server/src/modules/hermes/services/profiles/profile')>(),
+  getActiveProfileName: () => 'default',
+  listProfileNamesFromDisk: () => fixture.profiles.map(p => p.name),
+}))
+vi.mock('../../packages/server/src/modules/studio/public/users', () => ({
+  listUserProfiles: () => [{ profile_name: 'second' }],
 }))
 
-// Production wiring for the performance page: the same adapter bootstrap/routes.ts imports.
 import '../../packages/server/src/bootstrap/hermes-ops-adapter'
-import { runtimeStatus } from '../../packages/server/src/modules/hermes/controllers/profiles'
+import { getRuntimeVersionStatus } from '../../packages/server/src/modules/hermes/services/runtime/version-manager'
+import { runtimeStatus, runtimeStatuses, restartProfileRuntime, restartGatewayForProfile } from '../../packages/server/src/modules/hermes/controllers/profiles'
 import { runtime as performanceRuntime } from '../../packages/server/src/modules/studio/controllers/performance-monitor'
 import { resetAgentStatusRegistryForTests, updateAgentStatus } from '../../packages/server/src/modules/studio/public/agent-status-registry'
 
-function setHermesInstalled(installed: boolean): void {
-  resetAgentStatusRegistryForTests()
-  if (installed) updateAgentStatus('hermes', { installed: true, source: 'user-cli', path: '/fixture/bin/hermes', version: '0.0.0' })
-}
+const installed = { installed: true, source: 'user-cli', path: '/fixture/bin/hermes' } as const
+const missingSocket = Object.assign(new Error('connect ENOENT /fixture/bridge.sock'), { code: 'ENOENT' })
 
-async function getRuntimeStatus(): Promise<any> {
-  const ctx: any = { params: { name: 'default' }, state: {}, get: () => '' }
-  await runtimeStatus(ctx)
-  return ctx.body
-}
-
-// PerformanceView -> fetchPerformanceRuntime -> GET /api/studio/performance/runtime -> this controller.
-async function getPerformanceRuntime(): Promise<any> {
-  const ctx: any = { state: {} }
-  await performanceRuntime(ctx)
-  return ctx.body
+async function call(controller: (ctx: any) => Promise<void>, query = {}, state = {}, name = 'default') {
+  const ctx: any = { params: { name }, state, query, get: () => '' }
+  await controller(ctx)
+  return ctx
 }
 
 beforeEach(() => {
-  fixture.pings = 0
-  fixture.endpoints = []
+  resetAgentStatusRegistryForTests()
+  vi.resetAllMocks()
+  fixture.ping.mockResolvedValue({ workers: { default: true } })
+  fixture.destroy.mockResolvedValue({ destroyed: 2 })
+  fixture.gateway.mockImplementation(async profile => ({ running: true, profile }))
+  fixture.restartGateway.mockResolvedValue({ running: true, profile: 'default' })
+  fixture.list.mockResolvedValue(fixture.profiles)
 })
 
 afterAll(() => {
+  resetAgentStatusRegistryForTests()
+  vi.unstubAllEnvs()
   rmSync(fixture.home, { recursive: true, force: true })
 })
 
-it('profile runtime-status reports an uninstalled Hermes bridge without probing the socket', async () => {
-  setHermesInstalled(false)
-
-  const status = await getRuntimeStatus()
-  expect(status.bridge.error).toBeUndefined()
-  expect(status.bridge).toMatchObject({ installed: false, reachable: false, running: false })
-  expect(fixture.pings).toBe(0)
+it.each([
+  ['HERMES_NOT_INSTALLED', { installed: false }],
+  ['HERMES_PATH_MISSING', { ...installed, path: '' }],
+  ['HERMES_ACTIVATION_FAILED', { installed: false, error: 'private activation details' }],
+  ['HERMES_INVENTORY_FAILED', { installed: false, inventoryFailed: true }],
+] as const)('reports %s without probing or restarting either service', async (code, record) => {
+  updateAgentStatus('hermes', record)
+  const snapshot = (await call(performanceRuntime)).body
+  const single = (await call(runtimeStatus)).body
+  const batch = (await call(runtimeStatuses)).body
+  expect(batch.refreshing).toBe(false)
+  expect(batch.profiles.map((p: any) => p.profile)).toEqual(['default', 'second'])
+  for (const result of [snapshot, single, ...batch.profiles]) {
+    expect(result.bridge).toMatchObject({ installed: record.installed, reachable: false, unavailableReason: code })
+    expect(result.bridge.error).toBeUndefined()
+    expect(JSON.stringify(result)).not.toContain('private activation details')
+  }
+  expect(single.gateway.running).toBe(false)
+  for (const action of [restartProfileRuntime, restartGatewayForProfile]) {
+    expect(await call(action)).toMatchObject({ status: 409, body: { success: false, code, error: expect.any(String) } })
+  }
+  for (const op of [fixture.list, fixture.ping, fixture.gateway, fixture.destroy, fixture.restartGateway]) {
+    expect(op).not.toHaveBeenCalled()
+  }
 })
 
-it('performance runtime reports an uninstalled Hermes bridge without probing the socket', async () => {
-  setHermesInstalled(false)
-
-  const snapshot = await getPerformanceRuntime()
-  expect(snapshot.bridge.error).toBeUndefined()
-  expect(snapshot.bridge).toMatchObject({ installed: false, reachable: false })
-  expect(fixture.pings).toBe(0)
+it('does not lose a failed activation on a Web UI-only version read', async () => {
+  const dir = join(fixture.home, 'desktop-runtime')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'active-version.json'), JSON.stringify({ schema: 1, runtimeActivationError: 'failure' }))
+  await getRuntimeVersionStatus({ includeRemote: false })
+  await getRuntimeVersionStatus({ probeRuntime: false })
+  expect((await call(performanceRuntime)).body.bridge.unavailableReason).toBe('HERMES_ACTIVATION_FAILED')
+  expect(fixture.ping).not.toHaveBeenCalled()
 })
 
-it('profile runtime-status keeps the connection diagnostic when Hermes is installed but unreachable', async () => {
-  setHermesInstalled(true)
-
-  const status = await getRuntimeStatus()
-  expect(status.bridge.error).toContain('ENOENT')
-  expect(status.bridge).toMatchObject({ installed: true, reachable: false })
-  expect(fixture.pings).toBe(1)
+it('keeps access and name checks ahead of unavailable responses', async () => {
+  const user = { user: { id: 1, role: 'user' } }
+  const batch = await call(runtimeStatuses, {}, user)
+  expect(batch.body.profiles.map((p: any) => p.profile)).toEqual(['second'])
+  for (const action of [restartProfileRuntime, restartGatewayForProfile]) {
+    expect((await call(action, {}, user)).status).toBe(403)
+    expect((await call(action, {}, {}, 'hermes')).status).toBe(400)
+  }
 })
 
-it('performance runtime keeps the connection diagnostic when Hermes is installed but unreachable', async () => {
-  setHermesInstalled(true)
+it('preserves connection diagnostics and drops stale errors after uninstall, including cache-only reads', async () => {
+  updateAgentStatus('hermes', installed)
+  fixture.ping.mockRejectedValue(missingSocket)
+  fixture.destroy.mockRejectedValue(missingSocket)
+  const snapshot = (await call(performanceRuntime)).body
+  expect(fixture.ping).toHaveBeenCalledWith(snapshot.bridge.endpoint)
+  const single = (await call(runtimeStatus)).body
+  for (const { bridge } of [snapshot, single]) {
+    expect(bridge).toMatchObject({ installed: true, reachable: false, error: missingSocket.message })
+    expect(bridge.unavailableReason).toBeUndefined()
+  }
+  expect(single.gateway.running).toBe(true)
+  await call(runtimeStatuses)
+  await vi.waitFor(async () => {
+    const { body } = await call(runtimeStatuses, { refresh: '0' })
+    expect(body.refreshing).toBe(false)
+    expect(body.profiles.map((p: any) => p.bridge.error)).toEqual([missingSocket.message, missingSocket.message])
+  })
+  expect(await call(restartProfileRuntime)).toMatchObject({
+    status: 503, body: { success: false, code: 'HERMES_BRIDGE_UNREACHABLE', error: missingSocket.message },
+  })
+  resetAgentStatusRegistryForTests()
+  const cached = (await call(runtimeStatuses, { refresh: '0' })).body.profiles[0]
+  expect(cached.bridge.installed).toBe(false)
+  expect(cached.bridge.error).toBeUndefined()
+  expect(fixture.ping).toHaveBeenCalledTimes(3)
+})
 
-  const snapshot = await getPerformanceRuntime()
-  expect(snapshot.bridge.error).toContain('ENOENT')
-  expect(snapshot.bridge).toMatchObject({ installed: true, reachable: false })
-  expect(fixture.pings).toBe(1)
-  expect(fixture.endpoints).toEqual([snapshot.bridge.endpoint])
+it('shares a successful ping between profiles and retains normal performance and restart behavior', async () => {
+  updateAgentStatus('hermes', installed)
+  expect((await call(runtimeStatuses)).body.refreshing).toBe(true)
+  await vi.waitFor(async () => {
+    const batch = (await call(runtimeStatuses, { refresh: '0' })).body
+    expect(batch.refreshing).toBe(false)
+    expect(batch.profiles.map((p: any) => p.bridge.running)).toEqual([true, false])
+  })
+  expect(fixture.ping).toHaveBeenCalledTimes(1)
+  expect(fixture.gateway).toHaveBeenCalledTimes(2)
+  expect((await call(performanceRuntime)).body.bridge).toMatchObject({ installed: true, reachable: true })
+  fixture.list.mockResolvedValueOnce([{ ...fixture.profiles[0], gatewayStatus: 'running' }])
+  const direct = (await call(runtimeStatus)).body
+  expect(direct.bridge).toMatchObject({ installed: true, running: true, reachable: true })
+  expect(direct.gateway.running).toBe(true)
+  expect(fixture.gateway).toHaveBeenCalledTimes(2)
+  expect((await call(restartProfileRuntime)).body).toMatchObject({
+    success: true, destroyed: 2, status: { bridge: { installed: true, reachable: true, running: true } },
+  })
+  expect((await call(restartGatewayForProfile)).body).toMatchObject({ success: true, gateway: { running: true } })
+  expect(fixture.restartGateway).toHaveBeenCalledWith('default')
+  expect(fixture.destroy.mock.calls).toEqual([['default'], ['default']])
 })

@@ -1,3 +1,5 @@
+import type { HermesRuntimeAvailability } from '../../../../../shared/hermes-runtime'
+
 export type AgentStatusId = 'hermes' | 'ekko-agent' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
 
 export type AgentStatusSource =
@@ -24,6 +26,7 @@ export interface AgentStatusRecord {
   source: AgentStatusSource
   path: string
   error: string
+  inventoryFailed?: boolean
   compatibility?: { pinnedVersion: string; previousVersion: string; adapterRevision: number; verifiedVersion: string }
   installations: AgentInstallationStatus[]
   updatedAt: string
@@ -242,10 +245,23 @@ export function getAgentAvailabilitySnapshot(): AgentAvailabilitySnapshot {
   }
 }
 
+// Return only classification data. Activation errors can include local paths
+// and belong in the administrator's runtime diagnostics, not profile responses.
+export function getHermesRuntimeAvailability(): HermesRuntimeAvailability {
+  const status = records.get('hermes')!
+  const { installed } = status
+  if (status.inventoryFailed) return { installed, unavailableReason: 'HERMES_INVENTORY_FAILED' }
+  if (status.error) return { installed, unavailableReason: 'HERMES_ACTIVATION_FAILED' }
+  if (installed && !status.path.trim()) return { installed, unavailableReason: 'HERMES_PATH_MISSING' }
+  if (!installed && !status.installations.length) return { installed, unavailableReason: 'HERMES_NOT_INSTALLED' }
+  if (!installed || status.source === 'not-installed') return { installed, unavailableReason: 'HERMES_INVENTORY_FAILED' }
+  return { installed }
+}
+
 export function isAgentAvailable(id: AgentStatusId): boolean {
+  if (id === 'hermes') return !getHermesRuntimeAvailability().unavailableReason
   const status = records.get(id)
-  if (!status?.installed || status.source === 'not-installed') return false
-  return id !== 'hermes' || Boolean(status.path)
+  return !!status?.installed && status.source !== 'not-installed'
 }
 
 /**

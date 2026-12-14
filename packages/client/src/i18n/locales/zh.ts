@@ -2715,6 +2715,11 @@ export default {
       resetFailed: '恢复默认头像失败',
     },
     runtime: {
+      hermesNotInstalled: 'Hermes 未安装',
+      hermesPathMissing: '缺少 Hermes 可执行文件路径',
+      hermesActivationFailed: 'Hermes 激活失败',
+      hermesInventoryFailed: 'Hermes 检测失败',
+      bridgeUnreachable: '无法连接 Bridge',
       activeProfile: '当前：{name}',
       bridgeWorker: '桥接状态',
       gateway: '网关',

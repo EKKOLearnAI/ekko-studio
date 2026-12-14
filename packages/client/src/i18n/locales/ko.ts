@@ -2221,6 +2221,11 @@ export default {
       resetFailed: '기본 아바타 복원 실패',
     },
     runtime: {
+      hermesNotInstalled: 'Hermes 미설치',
+      hermesPathMissing: 'Hermes 실행 파일 경로 없음',
+      hermesActivationFailed: 'Hermes 활성화 실패',
+      hermesInventoryFailed: 'Hermes 감지 실패',
+      bridgeUnreachable: '브리지에 연결할 수 없음',
       activeProfile: '현재: {name}',
       bridgeWorker: 'Bridge 상태',
       gateway: '게이트웨이',
