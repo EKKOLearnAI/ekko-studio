@@ -25,5 +25,6 @@ export interface AgentQuotaSummary {
   balanceText?: string
   extraUsageText?: string
   asOfText?: string
+  statusText?: string
   error?: string
 }

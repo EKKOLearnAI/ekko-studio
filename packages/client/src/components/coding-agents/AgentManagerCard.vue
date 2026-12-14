@@ -52,14 +52,19 @@ const limitingWindow = computed(() => {
   if (!windows.value.length) return undefined
   return windows.value.reduce((least, win) => win.usedPercent > least.usedPercent ? win : least)
 })
-const quotaTone = computed(() => limitingWindow.value?.tone || (props.quota?.error ? 'warning' : 'normal'))
+const quotaTone = computed(() => {
+  if (props.quota?.statusText) return 'warning'
+  return limitingWindow.value?.tone || (props.quota?.error ? 'warning' : 'normal')
+})
 const quotaTooltip = computed(() => {
+  if (props.quota?.statusText) return props.quota.error
   if (windows.value.length) return windows.value.map(win => `${win.label} ${win.remainingText}`).join(' · ')
   return props.quota?.error || props.quota?.balanceText || props.quota?.extraUsageText
 })
 
 const showSignInButton = computed(() =>
-  Boolean(props.account && props.account.canSignIn !== false && (!props.account.signedIn || props.account.expired)),
+  // Recoverable quota failures keep the modal reachable for both refresh and sign-in.
+  Boolean(!props.quota?.statusText && props.account && props.account.canSignIn !== false && (!props.account.signedIn || props.account.expired)),
 )
 </script>
 
@@ -160,7 +165,8 @@ const showSignInButton = computed(() =>
                 aria-hidden="true"
               />
               <span class="agent-quota-trigger-text">
-                <template v-if="limitingWindow">
+                <span v-if="quota.statusText" class="agent-quota-trigger-label">{{ quota.statusText }}</span>
+                <template v-else-if="limitingWindow">
                   <span class="agent-quota-trigger-label">{{ limitingWindow.label }}</span>
                   <span class="agent-quota-trigger-value">{{ limitingWindow.remainingText }}</span>
                 </template>

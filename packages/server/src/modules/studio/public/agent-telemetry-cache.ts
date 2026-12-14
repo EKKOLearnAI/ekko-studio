@@ -4,7 +4,7 @@ const FRESH_FOR_MS = 5 * 60_000
 export class AgentTelemetryCache<T> {
   private readonly entries = new Map<string, { result: Promise<T>; expiresAt: number }>()
 
-  read(key: string, collect: () => Promise<T>): Promise<T> {
+  read(key: string, collect: () => Promise<T>, validUntil?: (value: T) => number | undefined): Promise<T> {
     const now = Date.now()
     for (const [id, entry] of this.entries) {
       if (entry.expiresAt <= now) this.entries.delete(id)
@@ -15,7 +15,7 @@ export class AgentTelemetryCache<T> {
     const entry = { result: Promise.resolve().then(collect), expiresAt: Infinity }
     this.entries.set(key, entry)
     entry.result.then(
-      () => { entry.expiresAt = Date.now() + FRESH_FOR_MS },
+      value => { entry.expiresAt = Math.min(Date.now() + FRESH_FOR_MS, validUntil?.(value) ?? Infinity) },
       () => { if (this.entries.get(key) === entry) this.entries.delete(key) },
     )
     return entry.result
