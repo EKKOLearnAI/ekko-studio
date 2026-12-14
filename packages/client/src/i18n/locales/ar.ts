@@ -2720,6 +2720,11 @@ export default {
       resetFailed: 'تعذّر استعادة الصورة الرمزية الافتراضية',
     },
     runtime: {
+      hermesNotInstalled: 'لم يتم تثبيت Hermes',
+      hermesPathMissing: 'مسار ملف Hermes التنفيذي مفقود',
+      hermesActivationFailed: 'تعذّر تفعيل Hermes',
+      hermesInventoryFailed: 'تعذّر اكتشاف Hermes',
+      bridgeUnreachable: 'تعذّر الاتصال بالجسر',
       activeProfile: 'النشط: {name}',
       bridgeWorker: 'عامل الجسر',
       gateway: 'البوابة',

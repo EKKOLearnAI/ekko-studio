@@ -345,6 +345,13 @@ export default {
   },
 
   profiles: {
+    runtime: {
+      hermesNotInstalled: 'Hermes yüklü değil',
+      hermesPathMissing: 'Hermes yürütülebilir dosya yolu eksik',
+      hermesActivationFailed: 'Hermes etkinleştirilemedi',
+      hermesInventoryFailed: 'Hermes algılanamadı',
+      bridgeUnreachable: 'Köprüye ulaşılamıyor',
+    },
     model: 'Model',
   },
 

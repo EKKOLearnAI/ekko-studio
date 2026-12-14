@@ -2494,6 +2494,11 @@ export default {
       resetFailed: 'Ошибка восстановления стандартного аватара',
     },
     runtime: {
+      hermesNotInstalled: 'Hermes не установлен',
+      hermesPathMissing: 'Не указан путь к исполняемому файлу Hermes',
+      hermesActivationFailed: 'Ошибка активации Hermes',
+      hermesInventoryFailed: 'Ошибка обнаружения Hermes',
+      bridgeUnreachable: 'Мост недоступен',
       activeProfile: 'Текущий: {name}',
       bridgeWorker: 'Состояние моста',
       gateway: 'Шлюз',

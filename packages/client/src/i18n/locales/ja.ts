@@ -2224,6 +2224,11 @@ export default {
       resetFailed: 'デフォルトアバターへの復元に失敗しました',
     },
     runtime: {
+      hermesNotInstalled: 'Hermes 未インストール',
+      hermesPathMissing: 'Hermes 実行ファイルのパスが未設定です',
+      hermesActivationFailed: 'Hermes の有効化に失敗しました',
+      hermesInventoryFailed: 'Hermes の検出に失敗しました',
+      bridgeUnreachable: 'ブリッジに接続できません',
       activeProfile: '現在: {name}',
       bridgeWorker: 'Bridge 状態',
       gateway: 'ゲートウェイ',

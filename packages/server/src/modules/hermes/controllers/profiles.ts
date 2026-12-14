@@ -5,7 +5,7 @@ import { tmpdir } from 'os'
 import { getWebUiHome } from '../../studio/public/config'
 import * as hermesCli from '../services/runtime/cli'
 import { SessionDeleter } from '../services/history/session-deleter'
-import { AgentBridgeClient } from '../services/bridge'
+import { AgentBridgeClient, isAgentBridgeConnectionError } from '../services/bridge'
 import {
   getGatewayRuntimeStatusForProfile,
   prepareGatewayForProfileDelete,
@@ -27,7 +27,7 @@ import {
 import { exportProfileWithoutHermes, importProfileWithoutHermes } from '../services/profiles/archive'
 import { HermesSkillInjector } from '../services/skills/injector'
 import { listUserProfiles } from '../../studio/public/users'
-import { isHermesAgentAvailable } from '../../studio/public/agent-status-registry'
+import { getHermesRuntimeAvailability, isHermesAgentAvailable } from '../../studio/public/agent-status-registry'
 import { readAppProfileAvatar } from '../services/profiles/app-profile-avatar'
 
 const bridgeCleanupClient = () => new AgentBridgeClient({ connectRetryMs: 0, timeoutMs: 5000 })
@@ -226,21 +226,30 @@ async function useProfileWithFallback(name: string): Promise<string> {
   }
 }
 
-async function readBridgeWorkers(): Promise<{ installed: boolean; reachable: boolean; workers: Record<string, boolean>; error?: string }> {
-  // Bootstrap skips the bridge when Hermes is unavailable, so its socket never exists.
-  if (!isHermesAgentAvailable()) return { installed: false, reachable: false, workers: {} }
+function inactiveRuntimeStatus(name: string, runtime = getHermesRuntimeAvailability()) {
+  return {
+    profile: name,
+    bridge: { ...runtime, running: false, profile: name, reachable: false, error: undefined },
+    gateway: { running: false, profile: name },
+  }
+}
+
+async function readBridgeWorkers() {
+  const runtime = getHermesRuntimeAvailability()
+  const workers: Record<string, boolean> = {}
+  if (runtime.unavailableReason) return { runtime, reachable: false, workers }
   try {
     const result = await new AgentBridgeClient({ timeoutMs: 5000 }).ping()
     return {
-      installed: true,
+      runtime,
       reachable: true,
-      workers: ((result as any).workers || {}) as Record<string, boolean>,
+      workers: (result.workers || {}) as Record<string, boolean>,
     }
   } catch (err: any) {
     return {
-      installed: true,
+      runtime,
       reachable: false,
-      workers: {},
+      workers,
       error: err?.message || 'Bridge broker is not reachable',
     }
   }
@@ -256,25 +265,11 @@ function gatewayStatusLooksRunning(status?: string): boolean {
 async function buildRuntimeStatus(profile: HermesProfile | string, bridgeState?: Awaited<ReturnType<typeof readBridgeWorkers>>) {
   const name = typeof profile === 'string' ? profile : profile.name
   const bridge = bridgeState || await readBridgeWorkers()
+  if (bridge.runtime.unavailableReason) return inactiveRuntimeStatus(name, bridge.runtime)
+
   let gateway: { running: boolean; profile: string; error?: string }
-  if (typeof profile !== 'string' && profile.gatewayStatus !== undefined) {
-    const profileListRunning = gatewayStatusLooksRunning(profile.gatewayStatus)
-    if (profileListRunning) {
-      gateway = {
-        running: true,
-        profile: name,
-      }
-    } else {
-      try {
-        gateway = await getGatewayRuntimeStatusForProfile(name)
-      } catch (err: any) {
-        gateway = {
-          running: false,
-          profile: name,
-          error: err?.message || 'Gateway status check failed',
-        }
-      }
-    }
+  if (typeof profile !== 'string' && gatewayStatusLooksRunning(profile.gatewayStatus)) {
+    gateway = { running: true, profile: name }
   } else {
     try {
       gateway = await getGatewayRuntimeStatusForProfile(name)
@@ -292,7 +287,7 @@ async function buildRuntimeStatus(profile: HermesProfile | string, bridgeState?:
     bridge: {
       running: !!bridge.workers[name],
       profile: name,
-      installed: bridge.installed,
+      ...bridge.runtime,
       reachable: bridge.reachable,
       error: bridge.reachable ? undefined : bridge.error,
     },
@@ -418,11 +413,7 @@ export async function create(ctx: any) {
     }
 
     await injectBundledSkillsForProfile(name)
-    setRuntimeStatusCache({
-      profile: name,
-      bridge: { running: false, profile: name, installed: isHermesAgentAvailable(), reachable: false, error: undefined },
-      gateway: { running: false, profile: name },
-    })
+    setRuntimeStatusCache(inactiveRuntimeStatus(name))
 
     ctx.body = {
       success: true,
@@ -526,15 +517,22 @@ export async function runtimeStatus(ctx: any) {
 
 export async function runtimeStatuses(ctx: any) {
   try {
+    const profiles = filterProfilesForUser(ctx, listProfilesForStatusFast())
+    const runtime = getHermesRuntimeAvailability()
+    // A cached socket failure must not survive uninstall, even on refresh=0.
+    if (runtime.unavailableReason) {
+      ctx.body = { profiles: profiles.map(profile => inactiveRuntimeStatus(profile.name, runtime)), refreshing: false }
+      return
+    }
+
     const refreshParam = ctx.query?.refresh
     const refreshRequested = refreshParam === undefined || (refreshParam !== '0' && refreshParam !== 'false')
     if (refreshRequested) scheduleRuntimeStatusRefresh()
 
-    const profiles = filterProfilesForUser(ctx, listProfilesForStatusFast())
     const statuses: RuntimeStatus[] = []
     profiles.forEach(profile => {
       const cached = runtimeStatusCache.get(profile.name)
-      if (cached && cached.updatedAt >= runtimeStatusMinimumFreshAt) {
+      if (cached && !cached.status.bridge.unavailableReason && cached.updatedAt >= runtimeStatusMinimumFreshAt) {
         statuses.push(cached.status)
       }
     })
@@ -563,6 +561,20 @@ async function listProfilesForStatus(): Promise<HermesProfile[]> {
   return filterVisibleProfiles(profiles)
 }
 
+function rejectUnavailableRestart(ctx: any): boolean {
+  const { unavailableReason } = getHermesRuntimeAvailability()
+  if (!unavailableReason) return false
+  const errors = {
+    HERMES_NOT_INSTALLED: 'Install Hermes before restarting this profile or its gateway.',
+    HERMES_PATH_MISSING: 'Configure the Hermes executable path before restarting.',
+    HERMES_ACTIVATION_FAILED: 'Hermes activation failed. Check the selected runtime before restarting.',
+    HERMES_INVENTORY_FAILED: 'Hermes detection failed. Refresh the runtime inventory before restarting.',
+  }
+  ctx.status = 409
+  ctx.body = { success: false, code: unavailableReason, error: errors[unavailableReason] }
+  return true
+}
+
 export async function restartGatewayForProfile(ctx: any) {
   const name = String(ctx.params.name || '').trim() || 'default'
   if (denyProfile(ctx, name)) return
@@ -571,6 +583,7 @@ export async function restartGatewayForProfile(ctx: any) {
     ctx.body = { error: `Profile name '${name}' is reserved` }
     return
   }
+  if (rejectUnavailableRestart(ctx)) return
   try {
     const gateway = await restartGatewayRuntimeForProfile(name)
     try {
@@ -605,8 +618,21 @@ export async function restartProfileRuntime(ctx: any) {
     ctx.body = { error: `Profile name '${name}' is reserved` }
     return
   }
+  if (rejectUnavailableRestart(ctx)) return
+  let result
   try {
-    const result = await bridgeProfileRestartClient().destroyProfile(name)
+    result = await bridgeProfileRestartClient().destroyProfile(name)
+  } catch (err: any) {
+    if (isAgentBridgeConnectionError(err)) {
+      ctx.status = 503
+      ctx.body = { success: false, code: 'HERMES_BRIDGE_UNREACHABLE', error: err.message }
+      return
+    }
+    ctx.status = 500
+    ctx.body = { error: err.message }
+    return
+  }
+  try {
     logger.info('[profiles] destroyed bridge sessions after profile restart profile=%s destroyed=%s', name, result.destroyed)
     const profiles = await listProfilesForStatus()
     const profile = profiles.find(item => item.name === name)
@@ -863,11 +889,7 @@ export async function importProfile(ctx: any) {
       } else {
         const result = await importProfileWithoutHermes(archivePath)
         await injectBundledSkillsForProfile(result.name)
-        setRuntimeStatusCache({
-          profile: result.name,
-          bridge: { running: false, profile: result.name, installed: false, reachable: false, error: undefined },
-          gateway: { running: false, profile: result.name },
-        })
+        setRuntimeStatusCache(inactiveRuntimeStatus(result.name))
         ctx.body = { success: true, message: result.message }
       }
     } catch (err: any) {

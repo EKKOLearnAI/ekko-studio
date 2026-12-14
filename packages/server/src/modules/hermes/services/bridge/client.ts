@@ -264,6 +264,11 @@ export class AgentBridgeError extends Error {
   response?: unknown
 }
 
+export function isAgentBridgeConnectionError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  return !!code && ['ECONNREFUSED', 'ENOENT', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT'].includes(code)
+}
+
 export class AgentBridgeClient {
   private readonly configuredEndpoint?: string
   get endpoint(): string {
@@ -381,18 +386,13 @@ export class AgentBridgeClient {
     })
   }
 
-  private isRetryableConnectError(err: any): boolean {
-    const code = String(err?.code || '')
-    return ['ECONNREFUSED', 'ENOENT', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT'].includes(code)
-  }
-
   private async connectSocket(): Promise<Socket> {
     const deadline = Date.now() + Math.max(0, this.connectRetryMs)
     for (;;) {
       try {
         return await this.connectSocketOnce()
       } catch (err) {
-        if (!this.isRetryableConnectError(err) || Date.now() >= deadline) {
+        if (!isAgentBridgeConnectionError(err) || Date.now() >= deadline) {
           throw err
         }
         await delay(100)

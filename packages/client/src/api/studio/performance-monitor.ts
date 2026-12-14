@@ -1,3 +1,4 @@
+import type { HermesRuntimeAvailability } from '../../../../shared/hermes-runtime'
 import { request } from '../client'
 
 export interface ProcessUsage {
@@ -31,9 +32,8 @@ export interface PerformanceRuntimeSnapshot {
     memory: Record<string, number>
     cpuPercent: number
   }
-  bridge: {
+  bridge: Partial<HermesRuntimeAvailability> & {
     endpoint: string
-    installed?: boolean
     reachable: boolean
     error?: string
     broker: {

@@ -83,7 +83,7 @@ import {
   getRuntimeVersionStatus,
   readActiveVersionManifest,
 } from '../modules/hermes/services/runtime/version-manager'
-import { isHermesAgentAvailable, updateAgentStatus } from '../modules/studio/public/agent-status-registry'
+import { getHermesRuntimeAvailability, updateAgentStatus } from '../modules/studio/public/agent-status-registry'
 
 // Injected by esbuild at build time; fallback to reading package.json in dev mode
 declare const __APP_VERSION__: string
@@ -330,6 +330,7 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
       source: 'not-installed',
       path: '',
       error: activationError,
+      inventoryFailed: false,
       installations: [],
     })
     return
@@ -344,6 +345,7 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
     source: selection.source,
     path: selection.path,
     error: '',
+    inventoryFailed: false,
     installations: [{
       path: selection.path,
       version: selection.version,
@@ -383,7 +385,7 @@ export async function bootstrap() {
   if (lockedDesktopSelection) recordLockedHermesSelection(hermesSelection)
   updateAgentStatus('ekko-agent', { version: APP_VERSION })
   const inventoryResults = await Promise.allSettled([
-    ...(!lockedDesktopSelection ? [getRuntimeVersionStatus({ includeRemote: false })] : []),
+    lockedDesktopSelection ? undefined : getRuntimeVersionStatus({ includeRemote: false }),
     getCodingAgentsStatus(),
   ])
   for (const result of inventoryResults) {
@@ -391,8 +393,13 @@ export async function bootstrap() {
       logger.warn(result.reason, '[bootstrap] failed to initialize an Agent status source')
     }
   }
-  const hermesAgentAvailable = isHermesAgentAvailable()
-  console.log(`[bootstrap] Hermes Agent inventory status=${hermesAgentAvailable ? 'available' : 'not-installed'}`)
+  if (inventoryResults[0].status === 'rejected') {
+    updateAgentStatus('hermes', { inventoryFailed: true })
+  }
+  const { unavailableReason } = getHermesRuntimeAvailability()
+  const hermesAgentAvailable = !unavailableReason
+  const inventoryStatus = unavailableReason === 'HERMES_NOT_INSTALLED' ? 'not-installed' : unavailableReason || 'available'
+  console.log(`[bootstrap] Hermes Agent inventory status=${inventoryStatus}`)
   await initLoginLimiter()
   if (skillInjectionDisabled()) {
     console.log('[bootstrap] bundled skill injection disabled by HERMES_WEB_UI_DISABLE_SKILL_INJECTION')
