@@ -373,9 +373,9 @@ async function detectCopilot(options: AccountDiscoveryOptions): Promise<Detected
 
 // agy 1.5.29 opts in to the marked session. 1.5.30 selects it by default.
 // Never probe the inactive slot: it can belong to a different Google account.
-async function useUnifiedSession(home: string, env: NodeJS.ProcessEnv, options: AccountDiscoveryOptions) {
+async function useUnifiedSession(marker: string, env: NodeJS.ProcessEnv, options: AccountDiscoveryOptions) {
   try {
-    await stat(join(home, '.gemini', 'antigravity-unified-session'))
+    await stat(marker)
   } catch (error: any) {
     return error.code === 'ENOENT' ? false : undefined
   }
@@ -410,13 +410,18 @@ async function detectAntigravity(
     }
   }
 
-  const unified = await useUnifiedSession(home, env, options)
+  const platform = options.platform || process.platform
+  const tokenFile = join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+  // Linux agy marks the file beside the token. A root marker can outlive logout there.
+  const marker = platform === 'linux'
+    ? tokenFile + '-unified-session'
+    : join(home, '.gemini', 'antigravity-unified-session')
+  const unified = await useUnifiedSession(marker, env, options)
   const unreadable = { account: { ...baseAccount, supported: false }, discoveryFailed: true }
   if (unified === undefined) return unreadable
   const suffix = unified ? '-unified' : ''
   let rawSecret: string | null = null
   let source = 'antigravity-token-file' + suffix
-  const platform = options.platform || process.platform
 
   if (platform === 'darwin') {
     const keychainReader = options.readKeychain || defaultReadMacKeychain
@@ -429,8 +434,7 @@ async function detectAntigravity(
 
   if (!rawSecret) {
     try {
-      const file = join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token' + suffix)
-      rawSecret = decodeGoKeyringSecret(await readFile(file, 'utf8'))
+      rawSecret = decodeGoKeyringSecret(await readFile(tokenFile + suffix, 'utf8'))
     } catch (error: any) {
       return error.code === 'ENOENT' ? { account: baseAccount } : unreadable
     }

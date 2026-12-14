@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from 'koa'
@@ -18,7 +18,8 @@ vi.mock('../../packages/server/src/modules/coding-agents/services', () => ({
 
 let home: string
 let legacy: string
-let marker: string
+let cliMarker: string
+let rootMarker: string
 const agent = 'antigravity'
 const now = Date.parse('2026-12-14T00:00:00Z')
 const summary = { groups: [{ buckets: [{ window: '5h', remainingFraction: 0.75 }] }] }
@@ -46,7 +47,8 @@ beforeEach(async () => {
   const dir = join(home, '.gemini', 'antigravity-cli')
   await mkdir(dir, { recursive: true })
   legacy = join(dir, 'antigravity-oauth-token')
-  marker = join(home, '.gemini', 'antigravity-unified-session')
+  cliMarker = legacy + '-unified-session'
+  rootMarker = join(home, '.gemini', 'antigravity-unified-session')
   fetchImpl.mockReset().mockImplementation(async url =>
     Response.json(String(url).includes(':loadCodeAssist') ? {} : summary))
   vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => options())
@@ -126,14 +128,15 @@ it('retains non-auth fallback and recovers after closing the login terminal', as
   expect(fetchImpl.mock.calls[3][1]?.headers).toMatchObject({ Authorization: 'Bearer replacement' })
 })
 
-it('uses only the active session for agy 1.5.29 and 1.5.30, even if the other account is valid', async () => {
+it.each(['linux', 'darwin'] as const)('uses only the active session for agy 1.5.29 and 1.5.30 on %s', async platform => {
   await writeFile(legacy, JSON.stringify(profile('legacy')))
   await writeFile(legacy + '-unified', JSON.stringify(profile('unified')))
+  const local = { ...options(), platform, readKeychain: async () => null }
   const probe = (defaultsOn: boolean, flag?: string) => getCodingAgentTelemetry(agent, {
-    ...options(), env: { AGY_UNIFIED_LOGIN: flag }, antigravityUnifiedDefault: async () => defaultsOn, refresh: true,
+    ...local, env: { AGY_UNIFIED_LOGIN: flag }, antigravityUnifiedDefault: async () => defaultsOn, refresh: true,
   })
   await probe(true, 'true') // No marker.
-  await writeFile(marker, '')
+  await writeFile(platform === 'linux' ? cliMarker : rootMarker, '')
   await probe(false)
   await probe(true)
   await probe(false, 'on')
@@ -144,19 +147,90 @@ it('uses only the active session for agy 1.5.29 and 1.5.30, even if the other ac
   ])
   await rm(legacy + '-unified')
   expect((await probe(true)).account.signedIn).toBe(false)
-  expect((await getCodingAgentTelemetry(agent, options())).quota.errorCode).toBe('query_failed')
+  expect((await getCodingAgentTelemetry(agent, local)).quota.errorCode).toBe('query_failed')
   await writeFile(legacy + '-unified', JSON.stringify(profile().token))
   expect((await probe(true)).quota.errorCode).toBe('query_failed')
   expect(fetchImpl).toHaveBeenCalledTimes(10)
 })
 
+it('reads a CLI-only login and drops cached quota when Linux logs out with a unified file left behind', async () => {
+  const antigravityUnifiedDefault = vi.fn(async () => true)
+  vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => ({ ...options(), antigravityUnifiedDefault }))
+  await writeFile(legacy + '-unified', JSON.stringify(profile('unified')))
+  expect((await read()).account.signedIn).toBe(false)
+  expect(antigravityUnifiedDefault).not.toHaveBeenCalled()
+  await writeFile(cliMarker, '')
+  const active = await read({ afterLogin: 'true' })
+  expect(active.account).toMatchObject({ signedIn: true, label: 'demo@example.invalid', source: 'antigravity-token-file-unified' })
+  expect(active.quota.windows[0].usedPercent).toBe(25)
+  expect(antigravityUnifiedDefault).toHaveBeenCalledOnce()
+  await rm(cliMarker)
+  for (const query of [{ refresh: 'true' }, { afterLogin: 'true' }] as const) {
+    const gone = await read(query)
+    expect(gone.account.signedIn).toBe(false)
+    expect(gone.quota.windows).toEqual([])
+    expect(gone.quota.errorCode).toBeUndefined()
+  }
+  expect(antigravityUnifiedDefault).toHaveBeenCalledOnce()
+  expect(fetchImpl).toHaveBeenCalledTimes(2)
+})
+
+it('keeps Linux account labels and quota requests together through switches, even with a leftover root marker', async () => {
+  vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => ({
+    ...options(), env: { AGY_UNIFIED_LOGIN: 'true' },
+  }))
+  const account = (name: string) => JSON.stringify({ ...profile(name), id_token_email: name + '@example.invalid' })
+  await writeFile(legacy, account('legacy'))
+  await writeFile(legacy + '-unified', account('first'))
+  await writeFile(rootMarker, '') // Linux agy does not remove this on logout.
+  const expectAccount = async (name: string) => {
+    fetchImpl.mockClear()
+    const entry = await read()
+    expect(entry.account.label).toBe(name + '@example.invalid')
+    expect(entry.quota.windows[0].usedPercent).toBe(25)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + name)
+    }
+  }
+  await expectAccount('legacy')
+  await writeFile(cliMarker, '')
+  await expectAccount('first')
+  await writeFile(legacy + '-unified', account('second'))
+  await expectAccount('second')
+  await rm(legacy + '-unified')
+  const missing = await read()
+  expect(missing.account.signedIn).toBe(false)
+  expect(missing.quota.windows).toEqual([])
+  expect(fetchImpl).toHaveBeenCalledTimes(2)
+  await writeFile(legacy + '-unified', account('second'))
+  await rm(cliMarker)
+  await expectAccount('legacy')
+  await rm(legacy)
+  expect((await read({})).account.signedIn).toBe(false)
+})
+
+it.skipIf(process.platform === 'win32')('does not guess a Linux session on marker errors or follow a dangling workaround', async () => {
+  await writeFile(legacy + '-unified', JSON.stringify(profile('inactive')))
+  await symlink('antigravity-cli/antigravity-oauth-token-unified-session', rootMarker)
+  const local = { ...options(), env: { AGY_UNIFIED_LOGIN: 'on' } }
+  expect((await getCodingAgentTelemetry(agent, local)).account.signedIn).toBe(false)
+  await rm(rootMarker)
+  await writeFile(legacy, JSON.stringify(profile('legacy')))
+  await symlink(cliMarker, cliMarker)
+  expect((await getCodingAgentTelemetry(agent, local)).quota.errorCode).toBe('query_failed')
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
 it('prefers the matching keychain slot and handles an expired profile without attempting login', async () => {
-  await writeFile(marker, '')
+  await writeFile(cliMarker, '')
   const readKeychain = vi.fn(async () => 'go-keyring-base64:' + Buffer.from(JSON.stringify(profile('expired', now - 1))).toString('base64'))
-  const result = await getCodingAgentTelemetry(agent, {
-    ...options(), platform: 'darwin', env: { AGY_UNIFIED_LOGIN: '1' }, readKeychain,
-  })
-  expect(readKeychain).toHaveBeenCalledWith('gemini', 'antigravity-unified')
+  const local = { ...options(), platform: 'darwin' as const, env: { AGY_UNIFIED_LOGIN: '1' }, readKeychain }
+  await getCodingAgentTelemetry(agent, local)
+  expect(readKeychain).toHaveBeenLastCalledWith('gemini', 'antigravity')
+  await writeFile(rootMarker, '')
+  const result = await getCodingAgentTelemetry(agent, local)
+  expect(readKeychain).toHaveBeenLastCalledWith('gemini', 'antigravity-unified')
   expect(result.account.source).toBe('antigravity-keychain-unified')
   expect(result.quota.errorCode).toBe('reauth_required')
   expect(fetchImpl).not.toHaveBeenCalled()
@@ -194,7 +268,7 @@ it('preserves legacy flat expiry handling, refresh-only profiles and the API key
 
 it('does not guess a session on failed version checks or invalid unified profiles', async () => {
   await writeFile(legacy, JSON.stringify(profile('inactive')))
-  await writeFile(marker, '')
+  await writeFile(cliMarker, '')
   const result = await getCodingAgentTelemetry(agent, {
     ...options(), antigravityUnifiedDefault: async () => { throw new Error('timeout') },
   })
@@ -220,7 +294,7 @@ it.skipIf(process.platform === 'win32')('only probes --version when a marker nee
   )
   await writeFile(legacy, JSON.stringify(profile('legacy')))
   await writeFile(legacy + '-unified', JSON.stringify(profile('unified')))
-  await writeFile(marker, '')
+  await writeFile(cliMarker, '')
   const command = join(home, 'agy')
   await writeFile(command, '#!/bin/sh\n[ "$*" = "--version" ] || exit 1\necho "$FIXTURE_VERSION"\n', { mode: 0o700 })
   for (const [version, expected] of [['1.5.29', 'legacy'], ['1.5.30', 'unified'], ['unknown', '']]) {
