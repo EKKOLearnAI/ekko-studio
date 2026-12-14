@@ -7,7 +7,7 @@ import { getAvailableModelGroupsForProfile } from '../modules/hermes/controllers
 import { configureProviderSources } from '../modules/studio/public/provider-account'
 import { getProfileDir, listProfileNamesFromDisk } from '../modules/hermes/services/profiles/profile'
 import { PROVIDER_ENV_MAP } from '../modules/hermes/services/profiles/config'
-import { findUserById, listUserProfiles } from '../modules/studio/public/users'
+import { findUserById, listUserProfiles, userCanAccessProfile } from '../modules/studio/public/users'
 
 configureProviderSources({
   profileDir: getProfileDir,
@@ -24,6 +24,11 @@ configureProviderSources({
     const disk = listProfileNamesFromDisk()
     const allowed = new Set(listUserProfiles(userId).map(row => row.profile_name))
     return disk.filter(profile => user.role === 'super_admin' || allowed.has(profile))
+  },
+  profileAssigned: (userId, profile) => {
+    const user = findUserById(userId)
+    if (!user || user.status !== 'active') return false
+    return user.role === 'super_admin' || userCanAccessProfile(userId, profile)
   },
   environmentKeys: Object.values(PROVIDER_ENV_MAP).flatMap(mapping => [mapping.api_key_env, mapping.base_url_env]).filter(Boolean),
 })

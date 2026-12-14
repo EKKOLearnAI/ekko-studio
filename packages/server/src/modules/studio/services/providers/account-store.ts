@@ -12,6 +12,7 @@ import { findUserById, listUsers } from '../../repositories/users-store'
 export interface ProviderSources {
   profileDir(profile: string): string
   profiles(userId: number): string[]
+  profileAssigned?(userId: number, profile: string): boolean
   environmentKeys: string[]
   importMetadata?(profile: string, aliases?: Record<string, string>): void
   environmentMap?: Record<string, { api_key_env: string; base_url_env: string }>
@@ -47,7 +48,13 @@ export function providerAccountHome(userId = providerAccountId()): string {
 
 export function providerProfileDir(profile: string): string {
   const bound = scopes.getStore()
-  if (bound && sources && !sources.profiles(bound.userId).includes(profile || 'default')) throw Object.assign(new Error('Profile is not accessible to this user'), { status: 403 })
+  if (bound && sources) {
+    const name = profile || 'default'
+    if (!sources.profiles(bound.userId).includes(name)) {
+      if (sources.profileAssigned?.(bound.userId, name)) throw Object.assign(new Error(`Profile "${name}" is assigned to this account but is not in the current profile store. To migrate, move the legacy profile directory into the top-level Hermes profiles directory as "${name}" (or reassign the agent to an available profile), then retry.`), { status: 403, code: 'PROFILE_MIGRATION_REQUIRED' })
+      throw Object.assign(new Error('Profile is not accessible to this user'), { status: 403 })
+    }
+  }
   return join(providerAccountHome(providerAccountId(profile)), 'profiles', digest(profile || 'default'))
 }
 
