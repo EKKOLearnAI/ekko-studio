@@ -3643,6 +3643,13 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_44_1: "Chaque nœud Hermes d’un workflow peut choisir un Profile autorisé et utiliser ses modèles et compétences. Sans choix, il hérite du Profile du workflow ; l’historique conserve la sélection. (#4038)",
+    new_0_8_44_2: "La liste des appareils sur ordinateur vérifie si Studio est joignable sur les appareils Tailscale et actualise l’état et l’action d’ouverture en cas d’indisponibilité. (#4030)",
+    new_0_8_44_3: "Lorsque Hermes est indisponible, les performances et l’état du Profile ne signalent plus à tort une erreur de connexion Bridge ; les redémarrages non valides du Profile ou du Gateway sont désactivés. (#4033, #4037)",
+    new_0_8_44_4: "La discussion de groupe distingue les erreurs d’accès, de Profile manquant et de lecture du répertoire. Les administrateurs peuvent réassocier l’agent existant en conservant l’historique. (#4034)",
+    new_0_8_44_5: "Le panneau de quota Antigravity demande une nouvelle authentification si les identifiants expirent. Après leur mise à jour, actualisez le panneau ; les données périmées sont signalées. (#4035)",
+    new_0_8_44_6: "Correction de fausses erreurs d’identifiants internes pour certaines requêtes de génération et de modification d’images. Le modèle doit prendre en charge l’API d’image correspondante. (#4036)",
+    new_0_8_44_7: "Correction des requêtes qui échouaient après connexion lorsqu’un Profile vide était créé sans Hermes installé. Les configurations vides existantes restent utilisables. (#4040)",
     new_0_8_43_1: "Sur ordinateur, Connexions aux appareils → Studio regroupe les appareils enregistrés et ceux détectés par Tailscale. Ouvrez plusieurs Studios côte à côte dans des fenêtres distinctes. Rouvrir un appareil ramène sa fenêtre au premier plan. Les superadministrateurs locaux peuvent activer Tailscale sans installer de client VPN supplémentaire. (#4027)",
     new_0_8_43_2: "Depuis le menu du compte dans la barre latérale, connectez-vous à EkkoCloud et vérifiez le code dans le navigateur pour consulter vos droits d’accès à l’application, l’état des services cloud et leur date d’expiration éventuelle. Si les droits ne se chargent pas, vous pouvez réessayer depuis la carte. (#4019, #4024)",
     new_0_8_43_3: "Le navigateur d’une application mobile compatible peut réutiliser une connexion P2P pour ouvrir Studio sur un ordinateur associé. Sans connexion directe, les pages se chargent via WebSocket. Les connexions cloud nécessitent un relais compatible. (#4026)",
