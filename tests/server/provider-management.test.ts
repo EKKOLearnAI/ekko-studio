@@ -47,7 +47,7 @@ beforeEach(async () => {
     await writeFile(join(source, profile, 'config.yaml'), YAML.dump({ model: { provider: 'deepseek', default: 'old-model' } }))
     await writeFile(join(source, profile, '.env'), 'DEEPSEEK_API_KEY=account-key\n')
   }
-  configureProviderSources({ profileDir: profile => join(source, profile), profiles: () => ['default', 'work'],
+  configureProviderSources({ profileDir: profile => join(source, profile), profiles: () => ({ names: ['default', 'work'] }),
     environmentKeys: ['DEEPSEEK_API_KEY'], environmentMap: { deepseek: { api_key_env: 'DEEPSEEK_API_KEY', base_url_env: 'DEEPSEEK_BASE_URL' } } })
   configureAuthorizedProviderRuntime({ isAuthorizedRuntimeProvider: () => true, resolveAuthorizedProviderRuntimeCredentials: fixture.resolveAuth })
   fixture.resolveAuth.mockRejectedValue(new Error('No nous OAuth credentials were found in the Hermes credential store'))

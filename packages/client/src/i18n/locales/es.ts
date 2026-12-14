@@ -3388,6 +3388,9 @@ jobTriggered: 'Job ejecutado',
 
   // Registro de cambios
   groupChat: {
+    profileForbidden: "La cuenta del remitente no puede usar este perfil. Pide al administrador que revise la cuenta y sus permisos.",
+    profileNotFound: "El perfil del agente no aparece en el primer nivel del directorio de perfiles de Hermes. Pide al administrador que revise el montaje de datos o edite el agente original en el grupo y seleccione un perfil disponible.",
+    profileDirectoryUnreadable: "No se puede leer el directorio de perfiles de Hermes. Pide al administrador que revise el montaje de datos y los permisos de lectura, y vuelve a intentarlo.",
     messageAlreadySummarized: "Ya resumido; no se puede eliminar",
     messageSummaryBoundaryUnknown: "Límite del resumen no disponible; eliminación deshabilitada",
     messageSelectionHint: "Selecciona mensajes de miembros o ejecuciones completas del agente. No se pueden seleccionar mensajes resumidos.",
