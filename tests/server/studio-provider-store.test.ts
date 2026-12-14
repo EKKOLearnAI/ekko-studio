@@ -28,6 +28,9 @@ import { resolveBridgeRunModelConfig } from '../../packages/server/src/modules/s
 import { legacyProviderCredentials } from '../../packages/server/src/modules/studio/middleware/legacy-provider-credentials'
 import { LEGACY_PROVIDER_CREDENTIAL } from '../../packages/server/src/modules/studio/contracts/legacy-provider-credential'
 import { AgentBridgeClient } from '../../packages/server/src/modules/hermes/services/bridge/client'
+import { createProfileWithoutHermes } from '../../packages/server/src/modules/hermes/services/profiles/lifecycle'
+import { getProfileDir, listProfileNamesFromDisk } from '../../packages/server/src/modules/hermes/services/profiles/profile'
+import { providerAccountMiddleware } from '../../packages/server/src/modules/studio/middleware/provider-account'
 
 let source: string
 beforeEach(async () => {
@@ -393,12 +396,42 @@ it('uses the same authenticated session for Bridge chat, context estimate and mo
   }
 })
 
-it('does not change a source Profile or persist a poisoned snapshot when import validation fails', async () => {
-  const path = join(source, 'default/config.yaml')
-  await writeFile(path, 'model: [broken')
+it('keeps authenticated requests on default working after creating a Profile without Hermes', async () => {
+  vi.stubEnv('HERMES_HOME', join(source, 'default'))
+  configureProviderSources({ profileDir: getProfileDir, profiles: () => ({ names: listProfileNamesFromDisk() }), environmentKeys: [] })
+  await withProviderAccount(1, importAccountProviders)
+  const created = await createProfileWithoutHermes('hhhh')
+  const path = join(created.path, 'config.yaml')
+  const initial = await readFile(path, 'utf8')
+  const next = vi.fn(async () => {})
+  await providerAccountMiddleware({ state: { user: { id: 1 }, profile: { name: 'default' } }, method: 'GET' } as any, next)
+  expect(next).toHaveBeenCalledOnce()
+  expect(YAML.load(initial)).toEqual({})
+  expect(YAML.load(await readFile(path, 'utf8'))).toMatchObject({
+    providers: { ekkostudio: { extra_headers: { 'x-studio-profile': 'hhhh' } } },
+  })
+})
+
+it('imports and projects existing comment-only Profile configs without losing the original backup', async () => {
+  const path = join(source, 'work/config.yaml')
+  const original = '# Hermes Agent Configuration\r\n\r\n  # No settings yet\r\n'
+  await writeFile(path, original)
   await withProviderAccount(1, async () => {
-    await expect(importAccountProviders()).rejects.toThrow()
-    expect(await readFile(path, 'utf8')).toBe('model: [broken')
+    await importAccountProviders()
+    const backup = join(providerProfileDir('work'), 'source-backup.json')
+    expect(JSON.parse(await readFile(backup, 'utf8')).config).toBe(original)
+    await synchronizeHermesProvider('work')
+    expect(YAML.load(await readFile(path, 'utf8'))).toMatchObject({ model: { provider: 'ekkostudio' } })
+    expect((await readConfigYamlForProfile('default')).model.default).toBe('family/model')
+  })
+})
+
+it.each(['model: [broken', 'null', 'false', '[]'])('rejects invalid Profile configuration %j without persisting a poisoned snapshot', async invalid => {
+  const path = join(source, 'default/config.yaml')
+  await writeFile(path, invalid)
+  await withProviderAccount(1, async () => {
+    await expect(importAccountProviders()).rejects.toThrow('Invalid Profile configuration')
+    expect(await readFile(path, 'utf8')).toBe(invalid)
     await writeFile(path, 'model: {provider: deepseek, default: repaired}\n')
     await importAccountProviders()
     expect(await readFile(join(providerProfileDir('default'), 'config.yaml'), 'utf8')).toContain('repaired')

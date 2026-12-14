@@ -1,4 +1,5 @@
 import { coalesceProviderPool, compareProviderProfiles, mergeProviderSnapshot, type ProviderSnapshot, type ProviderPoolState } from './account-pool'
+import { parseProfileYaml } from './profile-yaml'
 import { uniqueProviderLabels } from '../../contracts/provider-identity'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -120,10 +121,7 @@ async function text(path: string): Promise<string> {
 }
 
 function providerOnlyConfig(raw: string): Record<string, any> {
-  let value: Record<string, any>
-  try { value = raw.trim() ? YAML.load(raw, { json: true }) as Record<string, any> : {} }
-  catch { throw new Error('Invalid Profile configuration') }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Profile configuration')
+  const value = parseProfileYaml(raw, 'Profile')
   return Object.fromEntries(['model', 'providers', 'custom_providers', 'fallback_providers', 'auxiliary', 'moa', 'delegation']
     .filter(key => value[key] !== undefined).map(key => [key, value[key]]))
 }

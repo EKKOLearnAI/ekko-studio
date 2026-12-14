@@ -18,6 +18,7 @@ import { getActiveProfileName, listProfileNamesFromDisk } from '../services/prof
 import { listProfilesFromDisk, type HermesProfile } from '../services/profiles/catalog'
 import {
   createProfileWithoutHermes,
+  DEFAULT_PROFILE_CONFIG,
   deleteProfileWithoutHermes,
   isReservedProfileName,
   normalizeProfileName,
@@ -764,7 +765,7 @@ export async function switchProfile(ctx: any) {
 
       const profileConfig = join(detail.path, 'config.yaml')
       if (!existsSync(profileConfig)) {
-        writeFileSync(profileConfig, '# Hermes Agent Configuration\n', 'utf-8')
+        writeFileSync(profileConfig, DEFAULT_PROFILE_CONFIG, 'utf-8')
         logger.info('Created config.yaml for: %s', detail.path)
       }
 
