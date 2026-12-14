@@ -3643,6 +3643,13 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_44_1: "Cada nodo Hermes de un flujo puede elegir un Profile autorizado y usar sus modelos y habilidades. Sin selección hereda el Profile del flujo; el historial conserva la elección. (#4038)",
+    new_0_8_44_2: "La lista de dispositivos de escritorio comprueba si Studio responde en dispositivos Tailscale y actualiza el estado y la acción de apertura cuando no está disponible. (#4030)",
+    new_0_8_44_3: "Si Hermes no está disponible, el rendimiento y el estado del Profile ya no muestran errores falsos de conexión del Bridge y se desactivan los reinicios no válidos de Profile o Gateway. (#4033, #4037)",
+    new_0_8_44_4: "El chat grupal distingue errores de acceso, Profile ausente y lectura de directorios. Los administradores pueden volver a vincular el agente existente conservando el historial. (#4034)",
+    new_0_8_44_5: "El panel de cuota de Antigravity solicita volver a autenticarse si caducan las credenciales. Tras actualizarlas se puede refrescar y las cifras antiguas se identifican. (#4035)",
+    new_0_8_44_6: "Se corrigieron errores falsos de credenciales internas en algunas solicitudes de generación y edición de imágenes. El modelo debe admitir la API de imágenes correspondiente. (#4036)",
+    new_0_8_44_7: "Se corrigió el fallo de solicitudes tras iniciar sesión al crear un Profile vacío sin Hermes instalado. Las configuraciones vacías existentes siguen funcionando. (#4040)",
     new_0_8_43_1: "En el escritorio, Conexiones de dispositivos → Studio reúne los dispositivos guardados y los detectados mediante Tailscale. Puedes abrir varios Studios en ventanas independientes y volver a la ventana de un dispositivo al abrirlo de nuevo. Los superadministradores locales pueden activar Tailscale sin instalar otro cliente VPN. (#4027)",
     new_0_8_43_2: "Inicia sesión en EkkoCloud desde el menú de cuenta de la barra lateral y comprueba el código en el navegador para ver el acceso a la app, el estado de los servicios en la nube y las fechas de vencimiento que correspondan. Si no se cargan tus derechos de acceso, puedes reintentarlo desde la tarjeta. (#4019, #4024)",
     new_0_8_43_3: "El navegador de una app móvil compatible puede reutilizar una conexión P2P para abrir Studio en un ordenador emparejado. Sin conexión directa, las páginas pueden cargarse por WebSocket. Las conexiones en la nube requieren un servicio de retransmisión compatible. (#4026)",

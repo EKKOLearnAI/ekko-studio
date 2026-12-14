@@ -3643,6 +3643,13 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_44_1: "Cada nó Hermes de um fluxo pode selecionar um Profile autorizado e usar seus modelos e habilidades. Sem seleção, herda o Profile do fluxo; o histórico registra a escolha. (#4038)",
+    new_0_8_44_2: "A lista de dispositivos no desktop verifica se o Studio está acessível nos dispositivos Tailscale e atualiza o estado e a ação de abrir quando o serviço está indisponível. (#4030)",
+    new_0_8_44_3: "Quando o Hermes está indisponível, o desempenho e o estado do Profile não mostram mais erros falsos de conexão do Bridge, e reinícios inválidos de Profile ou Gateway são desativados. (#4033, #4037)",
+    new_0_8_44_4: "O chat em grupo distingue erros de acesso, Profile ausente e leitura do diretório. Administradores podem vincular novamente o agente existente mantendo o histórico. (#4034)",
+    new_0_8_44_5: "O painel de cota do Antigravity solicita nova autenticação quando as credenciais expiram. Após atualizá-las, atualize o painel; dados antigos em cache são identificados. (#4035)",
+    new_0_8_44_6: "Corrigidos erros falsos de credenciais internas em algumas solicitações de geração e edição de imagens. O modelo ainda precisa oferecer suporte à API de imagem correspondente. (#4036)",
+    new_0_8_44_7: "Corrigidas falhas nas solicitações após o login ao criar um Profile vazio sem o Hermes instalado. Configurações vazias existentes continuam utilizáveis. (#4040)",
     new_0_8_43_1: "No desktop, Conexões de dispositivos → Studio reúne os dispositivos salvos e os descobertos pelo Tailscale. Abra vários Studios lado a lado em janelas independentes. Reabrir um dispositivo traz sua janela de volta. Superadministradores locais podem ativar o Tailscale integrado sem instalar outro cliente VPN. (#4027)",
     new_0_8_43_2: "Entre no EkkoCloud pelo menu da conta na barra lateral e confira o código no navegador para ver o acesso ao app, o status dos serviços de nuvem e as datas de validade aplicáveis. Se os benefícios não carregarem, tente novamente no próprio cartão. (#4019, #4024)",
     new_0_8_43_3: "O navegador de um app móvel compatível pode usar uma conexão P2P existente para abrir o Studio em um computador pareado. Sem conexão direta, as páginas podem ser carregadas via WebSocket. As conexões pela nuvem exigem um serviço de retransmissão compatível. (#4026)",

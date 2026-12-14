@@ -3643,6 +3643,13 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_44_1: "Jeder Hermes-Knoten eines Workflows kann ein freigegebenes Profile sowie dessen Modelle und Skills nutzen. Ohne Auswahl gilt das Workflow-Profile; der Verlauf speichert die Auswahl. (#4038)",
+    new_0_8_44_2: "Die Desktop-Geräteliste prüft die Erreichbarkeit von Studio auf Tailscale-Geräten und aktualisiert Status und Öffnen-Aktion bei einem Ausfall. (#4030)",
+    new_0_8_44_3: "Ist Hermes nicht verfügbar, melden Leistungsansicht und Profile-Status keinen falschen Bridge-Verbindungsfehler; ungültige Neustarts von Profile oder Gateway werden deaktiviert. (#4033, #4037)",
+    new_0_8_44_4: "Gruppenchats unterscheiden Zugriffs-, fehlende Profile- und Verzeichnislesefehler. Administratoren können den bestehenden Agenten unter Erhalt des Chatverlaufs neu zuweisen. (#4034)",
+    new_0_8_44_5: "Bei abgelaufenen Antigravity-Zugangsdaten fordert die Kontingentanzeige zur erneuten Anmeldung auf. Nach dem Aktualisieren der Zugangsdaten kann erneut geladen werden; veraltete Werte werden markiert. (#4035)",
+    new_0_8_44_6: "Falsche Fehler zu internen Zugangsdaten bei einigen Bildgenerierungs- und Bearbeitungsanfragen wurden behoben. Das Modell muss die jeweilige Bild-API unterstützen. (#4036)",
+    new_0_8_44_7: "Anfragen nach der Anmeldung schlagen nicht mehr fehl, wenn ohne installiertes Hermes ein leeres Profile erstellt wird. Vorhandene leere Konfigurationen bleiben nutzbar. (#4040)",
     new_0_8_43_1: "Unter Geräteverbindungen → Studio erscheinen gespeicherte Geräte neben Geräten, die Tailscale findet. Mehrere Studios lassen sich in eigenen Fenstern nebeneinander öffnen. Beim erneuten Öffnen eines Geräts wird sein Fenster aktiviert. Lokale Superadministratoren können das integrierte Tailscale ohne zusätzlichen VPN-Client einschalten. (#4027)",
     new_0_8_43_2: "Über das Kontomenü der Seitenleiste können Sie sich bei EkkoCloud anmelden. Nach dem Abgleich des Bestätigungscodes im Browser sehen Sie den App-Zugang, den Status der Cloud-Dienste und gegebenenfalls das Ablaufdatum. Lassen sich die Berechtigungen nicht laden, können Sie es direkt in der Karte erneut versuchen. (#4019, #4024)",
     new_0_8_43_3: "Der Browser einer kompatiblen mobilen App kann Studio-Seiten eines gekoppelten Computers über eine bestehende P2P-Verbindung öffnen. Ohne Direktverbindung werden die Seiten über WebSocket geladen. Cloud-Verbindungen benötigen einen kompatiblen Relay-Dienst. (#4026)",

@@ -175,6 +175,13 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_44_1: "İş akışındaki her Hermes düğümü, erişim yetkisi olan bir Profile seçerek modellerini ve becerilerini kullanabilir. Seçilmezse iş akışının Profile değeri devralınır; seçim geçmişte saklanır. (#4038)",
+    new_0_8_44_2: "Masaüstü cihaz listesi, Tailscale cihazlarındaki Studio erişimini kontrol eder; hizmet kullanılamadığında durumu ve açma işlemini günceller. (#4030)",
+    new_0_8_44_3: "Hermes kullanılamadığında performans ve Profile durumu artık yanlış Bridge bağlantı hatası göstermez; geçersiz Profile veya Gateway yeniden başlatmaları engellenir. (#4033, #4037)",
+    new_0_8_44_4: "Grup sohbeti, Hermes Profile erişim, eksik Profile ve dizin okuma sorunlarını ayırt eder. Yöneticiler sohbet geçmişini koruyarak mevcut ajanı yeniden bağlayabilir. (#4034)",
+    new_0_8_44_5: "Antigravity kimlik bilgileri sona erdiğinde kota paneli yeniden oturum açılmasını ister. Bilgileri güncelledikten sonra yenileyebilirsiniz; eski önbellek verileri belirtilir. (#4035)",
+    new_0_8_44_6: "Bazı görsel oluşturma ve düzenleme isteklerinde yanlış iç kimlik bilgisi hatası giderildi. Modelin ilgili görsel API’sini desteklemesi gerekir. (#4036)",
+    new_0_8_44_7: "Hermes yüklü değilken boş Profile oluşturulduğunda oturum açma sonrası isteklerin başarısız olması düzeltildi. Mevcut boş yapılandırmalar kullanılabilir. (#4040)",
     new_0_8_43_1: "Masaüstünde Cihaz Bağlantıları → Studio, kayıtlı cihazlarla Tailscale üzerinden bulunanları birlikte gösterir. Birden fazla Studio’yu ayrı pencerelerde yan yana açabilirsiniz. Aynı cihazı yeniden açtığınızda mevcut penceresine dönersiniz. Yerel süper yöneticiler ayrı bir VPN istemcisi kurmadan yerleşik Tailscale’i etkinleştirebilir. (#4027)",
     new_0_8_43_2: "Kenar çubuğundaki hesap menüsünden EkkoCloud’a giriş yapıp tarayıcıdaki onay kodunu karşılaştırarak uygulama erişiminizi, bulut hizmetlerinin durumunu ve varsa bitiş tarihini görebilirsiniz. Haklarınız yüklenemezse karttan yeniden deneyebilirsiniz. (#4019, #4024)",
     new_0_8_43_3: "Uyumlu mobil uygulamanın tarayıcısı, eşleştirilmiş bilgisayardaki Studio sayfalarını açmak için mevcut P2P bağlantısını kullanabilir. Doğrudan bağlantı yoksa sayfalar WebSocket üzerinden yüklenebilir. Bulut bağlantıları uyumlu bir aktarma hizmeti gerektirir. (#4026)",

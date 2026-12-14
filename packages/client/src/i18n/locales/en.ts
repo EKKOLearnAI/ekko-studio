@@ -4060,6 +4060,13 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_44_1: "Each Hermes node in a workflow can select an authorized Profile and use its models and skills; otherwise it inherits the workflow Profile. Run history retains the selection. (#4038)",
+    new_0_8_44_2: "The desktop device list checks whether Studio is reachable on Tailscale devices, updating the status and open action when the service is unavailable. (#4030)",
+    new_0_8_44_3: "When Hermes is unavailable, performance and Profile status no longer falsely report Bridge connection errors, and invalid Profile or Gateway restarts are disabled. (#4033, #4037)",
+    new_0_8_44_4: "Group chat distinguishes Hermes Profile access, missing Profile and directory read errors. Administrators can rebind the existing agent while keeping chat history. (#4034)",
+    new_0_8_44_5: "The Antigravity quota panel prompts for reauthentication when credentials expire. Refresh after updating credentials to recover; stale cached readings are labeled. (#4035)",
+    new_0_8_44_6: "Fixed invalid internal credential errors for some image generation and editing requests. The selected model must still support the relevant image API. (#4036)",
+    new_0_8_44_7: "Fixed requests failing after login when an empty Profile is created without Hermes installed. Existing empty configurations remain usable. (#4040)",
     new_0_8_43_1: "Device Connections → Studio on desktop lists saved devices alongside devices discovered through Tailscale. Open several Studios in separate windows, or reopen a device to return to its window. Local super administrators can enable built-in Tailscale without installing a separate VPN client. (#4027)",
     new_0_8_43_2: "Sign in to EkkoCloud from the sidebar account menu and check the confirmation code in your browser to see App access, cloud service status and expiry dates where applicable. If your benefits cannot be loaded, you can retry from the card. (#4019, #4024)",
     new_0_8_43_3: "The browser in a compatible mobile app can use an existing P2P connection to open Studio on a paired computer. Without a direct connection, pages can still load over WebSocket. Cloud connections require a compatible relay. (#4026)",
