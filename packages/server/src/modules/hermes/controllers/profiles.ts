@@ -226,15 +226,19 @@ async function useProfileWithFallback(name: string): Promise<string> {
   }
 }
 
-async function readBridgeWorkers(): Promise<{ reachable: boolean; workers: Record<string, boolean>; error?: string }> {
+async function readBridgeWorkers(): Promise<{ installed: boolean; reachable: boolean; workers: Record<string, boolean>; error?: string }> {
+  // Bootstrap skips the bridge when Hermes is unavailable, so its socket never exists.
+  if (!isHermesAgentAvailable()) return { installed: false, reachable: false, workers: {} }
   try {
     const result = await new AgentBridgeClient({ timeoutMs: 5000 }).ping()
     return {
+      installed: true,
       reachable: true,
       workers: ((result as any).workers || {}) as Record<string, boolean>,
     }
   } catch (err: any) {
     return {
+      installed: true,
       reachable: false,
       workers: {},
       error: err?.message || 'Bridge broker is not reachable',
@@ -288,6 +292,7 @@ async function buildRuntimeStatus(profile: HermesProfile | string, bridgeState?:
     bridge: {
       running: !!bridge.workers[name],
       profile: name,
+      installed: bridge.installed,
       reachable: bridge.reachable,
       error: bridge.reachable ? undefined : bridge.error,
     },
@@ -415,7 +420,7 @@ export async function create(ctx: any) {
     await injectBundledSkillsForProfile(name)
     setRuntimeStatusCache({
       profile: name,
-      bridge: { running: false, profile: name, reachable: false, error: undefined },
+      bridge: { running: false, profile: name, installed: isHermesAgentAvailable(), reachable: false, error: undefined },
       gateway: { running: false, profile: name },
     })
 
@@ -860,7 +865,7 @@ export async function importProfile(ctx: any) {
         await injectBundledSkillsForProfile(result.name)
         setRuntimeStatusCache({
           profile: result.name,
-          bridge: { running: false, profile: result.name, reachable: false, error: undefined },
+          bridge: { running: false, profile: result.name, installed: false, reachable: false, error: undefined },
           gateway: { running: false, profile: result.name },
         })
         ctx.body = { success: true, message: result.message }
