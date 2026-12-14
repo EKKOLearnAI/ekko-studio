@@ -12,6 +12,7 @@ interface NetworkDevice {
   name: string
   ip: string
   online: boolean
+  unreachable?: boolean
 }
 export interface StudioNetworkState {
   phase: 'off' | 'starting' | 'login' | 'approval' | 'online' | 'failed' | 'timeout'
@@ -118,10 +119,10 @@ export class StudioNetwork {
     })
   }
 
-  async state(launchLogin?: (url: string) => Promise<void>): Promise<StudioNetworkState> {
+  async state(launchLogin?: (url: string) => Promise<void>, onlyPeer?: string): Promise<StudioNetworkState> {
     if (!this.child) return { phase: this.inactive, peers: [] }
     const proc = this.child
-    const { authURL, ...state } = await this.send<StudioNetworkState & { authURL?: string }>('status').catch(error => {
+    const { authURL, ...state } = await this.send<StudioNetworkState & { authURL?: string }>('status', onlyPeer).catch(error => {
       if (this.child === proc) this.stop('failed')
       throw error
     })

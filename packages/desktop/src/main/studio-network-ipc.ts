@@ -106,7 +106,7 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     if (opening.has(peer)) return
     opening.add(peer)
     try {
-      const device = (await network.state()).peers.find(item => item.id === peer)
+      const device = (await network.state(undefined, peer)).peers.find(item => item.id === peer)
       if (!device?.online || current !== generation) throw new Error('NETWORK_UNAVAILABLE')
       const { url, key } = await network.open(peer)
       const ready = await fetch(url + '/health/ready', {

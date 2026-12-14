@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"tailscale.com/ipn/ipnstate"
@@ -37,10 +38,12 @@ const (
 )
 
 type device struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	IP     string `json:"ip"`
-	Online bool   `json:"online"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	IP          string `json:"ip"`
+	Online      bool   `json:"online"`
+	Unreachable bool   `json:"unreachable,omitempty"`
+	expired     bool
 }
 
 type snapshot struct {
@@ -72,7 +75,10 @@ func studioDevice(peer *ipnstate.PeerStatus) *device {
 		if dns, _, ok := strings.Cut(peer.DNSName, "."); ok && strings.HasPrefix(dns, prefix) {
 			name = strings.TrimPrefix(dns, prefix)
 		}
-		return &device{string(peer.ID), name, addr.String(), peer.Online}
+		return &device{
+			ID: string(peer.ID), Name: name, IP: addr.String(),
+			Online: peer.Online && !peer.Expired, expired: peer.Expired,
+		}
 	}
 	return nil
 }
@@ -96,6 +102,9 @@ func status(st *ipnstate.Status) snapshot {
 			s.Network = st.CurrentTailnet.Name
 		}
 		for _, p := range st.Peer {
+			if p == nil || !p.InNetworkMap {
+				continue
+			}
 			if d := studioDevice(p); d != nil && d.ID != s.Self.ID {
 				s.Peers = append(s.Peers, *d)
 			}
@@ -110,13 +119,77 @@ type node struct {
 	status func(context.Context) (*ipnstate.Status, error)
 }
 
+// PeerStatus.Online describes the control connection. Check the same Studio
+// readiness endpoint as the desktop before advertising a usable window.
+func (n node) ready(ctx context.Context, peer device) bool {
+	target := net.JoinHostPort(peer.IP, servicePort)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+target+"/health/ready", nil)
+	if err != nil {
+		return false
+	}
+	// A single round trip, with no redirects, system proxy or reused sockets.
+	// Transport normally detaches its dial context from the request deadline.
+	tr := &http.Transport{
+		DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 8192,
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return n.ts.Dial(ctx, "tcp", target)
+		},
+	}
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var body struct{ Status string }
+	return resp.StatusCode == http.StatusOK &&
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil && body.Status == "ready"
+}
+
+func (n node) refresh(ctx context.Context, st *ipnstate.Status, onlyPeer string) snapshot {
+	s := status(st)
+	if len(s.Peers) == 0 {
+		return s
+	}
+	// Bound the whole refresh, including when several machines are asleep.
+	// Prioritize reported-online peers and keep the original display order.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	jobs := make(chan *device, len(s.Peers))
+	for _, online := range []bool{true, false} {
+		for i := range s.Peers {
+			p := &s.Peers[i]
+			if p.Online == online && !p.expired && (onlyPeer == "" || onlyPeer == p.ID) {
+				jobs <- p
+			}
+		}
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for range min(8, len(jobs)) {
+		wg.Go(func() {
+			for p := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				check, stop := context.WithTimeout(ctx, 2*time.Second)
+				ready := n.ready(check, *p)
+				stop()
+				p.Unreachable = p.Online && !ready
+				p.Online = ready
+			}
+		})
+	}
+	wg.Wait()
+	return s
+}
+
 func (n node) peerAddress(ctx context.Context, id string) (string, error) {
 	st, err := n.status(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, p := range status(st).Peers {
-		if p.ID == id && p.Online {
+		if p.ID == id && !p.expired && (p.Online || n.ready(ctx, p)) {
 			return net.JoinHostPort(p.IP, servicePort), nil
 		}
 	}
@@ -250,7 +323,7 @@ func (n node) run(in io.Reader, out io.Writer) {
 		switch req.Op {
 		case "status":
 			if st, err := n.status(ctx); err == nil {
-				result = status(st)
+				result = n.refresh(ctx, st, req.Peer)
 			}
 		case "open":
 			if b := bridges[req.Peer]; b != nil {
