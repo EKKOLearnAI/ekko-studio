@@ -34,9 +34,10 @@ interface QuotaCacheEntry {
   identity: string
   quota: CodingAgentQuotaStatus
   fetchedAt: number
+  validUntil?: number
 }
 
-type QuotaHistory = { last?: QuotaCacheEntry }
+type QuotaHistory = { last?: QuotaCacheEntry; rejectedAccessHash?: string }
 const quotaCache = new Map<CodingAgentRuntime, QuotaHistory>()
 const telemetryCache = new AgentTelemetryCache<CodingAgentTelemetryEntry>()
 
@@ -552,6 +553,12 @@ async function defaultRunGrokUsage(command: string, env: NodeJS.ProcessEnv): Pro
   }
 }
 
+class QuotaHttpError extends Error {
+  constructor(readonly status: number, detail: string) {
+    super(detail ? `HTTP ${status}: ${detail.slice(0, 140)}` : `HTTP ${status}`)
+  }
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   headers: Record<string, string>,
@@ -572,7 +579,7 @@ async function fetchJsonWithTimeout(
       const parsed = JSON.parse(text)
       detail = String(parsed?.error?.message || parsed?.message || '').trim()
     } catch { /* ignore non-JSON error body */ }
-    throw new Error(detail ? `HTTP ${response.status}: ${detail.slice(0, 140)}` : `HTTP ${response.status}`)
+    throw new QuotaHttpError(response.status, detail)
   }
   return response.json()
 }
@@ -632,7 +639,10 @@ async function fetchAntigravityQuota(
       loadData?.currentTier?.name ||
       loadData?.currentTier?.id,
     )
-  } catch { /* proceed without project/plan metadata */ }
+  } catch (error) {
+    if (error instanceof QuotaHttpError && error.status === 401) throw error
+    // Other metadata failures do not rule out a usable quota summary.
+  }
 
   const body = JSON.stringify(projectId ? { project: projectId } : {})
   try {
@@ -644,7 +654,10 @@ async function fetchAntigravityQuota(
     )
     const parsed = parseAntigravityQuotaSummary(summary, plan, now)
     if (parsed.windows.length > 0) return parsed
-  } catch { /* fallback to fetchAvailableModels */ }
+  } catch (error) {
+    if (error instanceof QuotaHttpError && error.status === 401) throw error
+    // Retain the model fallback for non-authentication errors.
+  }
 
   const modelsData = await fetchJsonWithTimeout(
     `${CODE_ASSIST_DAILY}/v1internal:fetchAvailableModels`,
@@ -750,15 +763,22 @@ async function fetchLiveQuota(
 
 export function invalidateCodingAgentTelemetryCache(id?: CodingAgentRuntime): void {
   telemetryCache.invalidate(id)
-  if (id) quotaCache.delete(id)
-  else quotaCache.clear()
+  if (!id) return quotaCache.clear()
+  // Closing the login terminal does not guarantee the rejected token was replaced.
+  const rejectedAccessHash = quotaCache.get(id)?.rejectedAccessHash
+  if (rejectedAccessHash) quotaCache.set(id, { rejectedAccessHash })
+  else quotaCache.delete(id)
 }
 
 type TelemetryOptions = AccountDiscoveryOptions & QuotaFetchDependencies & { refresh?: boolean }
 
 export function getCachedCodingAgentTelemetry(id: CodingAgentRuntime, resolveOptions: () => Promise<TelemetryOptions>) {
   const history = quotaHistory(id)
-  return telemetryCache.read(id, async () => getCodingAgentTelemetry(id, await resolveOptions(), history))
+  // Share in-flight probes, but re-read local credentials after a failed check or sign-out.
+  const collect = async () => getCodingAgentTelemetry(id, await resolveOptions(), history)
+  if (id !== 'antigravity') return telemetryCache.read(id, collect)
+  return telemetryCache.read(id, collect, entry =>
+    entry.quota.error || !entry.account.signedIn ? 0 : history.last?.validUntil)
 }
 
 export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}, history = quotaHistory(id)): Promise<CodingAgentTelemetryEntry> {
@@ -773,16 +793,38 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
   const quotaAgent = id === 'cursor' && options.cursorCli === 'grok-build' ? 'grok' : id
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
-  // Keep at most one digest per runtime; never retain raw credentials in the quota cache.
+  // Never retain raw credentials in either cache.
   const key = credential.accessToken || credential.apiKey || credential.accountId ||
     (id === 'claude-code' && credential.account.label?.includes('@') ? credential.account.label : undefined)
   const identity = key && createHash('sha256')
     .update(JSON.stringify([credential.account.source, credential.baseUrl, credential.accountId, key, credential.account.label])).digest('hex')
   const previous = history.last
   const cached = identity && previous?.identity === identity ? previous : undefined
+  const accessHash = id === 'antigravity' && credential.accessToken
+    ? createHash('sha256').update(credential.accessToken).digest('hex')
+    : undefined
+
+  function antigravityFailure(reauth: boolean): CodingAgentTelemetryEntry {
+    // A failed refresh must not make the previous success look fresh on the next read.
+    if (cached) cached.validUntil = 0
+    const stale = cached?.quota.windows.length ? cached.quota : undefined
+    return {
+      id,
+      account: reauth ? { ...credential.account, expired: true } : credential.account,
+      quota: {
+        supported: true,
+        windows: [],
+        ...(stale && { ...stale, asOf: stale.asOf || stale.checkedAt }),
+        checkedAt: now.toISOString(),
+        errorCode: reauth ? 'reauth_required' : 'query_failed',
+        error: reauth ? 'Sign in to Antigravity on the Studio host, then refresh.' : 'Unable to check Antigravity quota.',
+      },
+    }
+  }
 
   if (!credential.account.signedIn) {
     delete history.last
+    if (credential.discoveryFailed) return antigravityFailure(false)
     return {
       id,
       account: credential.account,
@@ -794,7 +836,12 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
     }
   }
 
-  if (!options.refresh && cached && now.getTime() - cached.fetchedAt < QUOTA_FRESH_TTL_MS) {
+  if (id === 'antigravity' && (credential.account.expired || (accessHash && accessHash === history.rejectedAccessHash))) {
+    return antigravityFailure(true)
+  }
+
+  if (!options.refresh && cached && now.getTime() < (cached.validUntil ?? Infinity)
+    && now.getTime() - cached.fetchedAt < QUOTA_FRESH_TTL_MS) {
     const account = cached.quota.plan && !credential.account.plan
       ? { ...credential.account, plan: cached.quota.plan }
       : credential.account
@@ -804,7 +851,7 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
   try {
     const quota = await fetchLiveQuota(quotaAgent, credential, options, options)
     if (!quota.error) {
-      if (identity) history.last = { identity, quota, fetchedAt: now.getTime() }
+      if (identity) history.last = { identity, quota, fetchedAt: now.getTime(), validUntil: credential.accessTokenExpiresAt }
     } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText || cached.quota.extraUsageText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
@@ -823,6 +870,11 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
       : credential.account
     return { id, account, quota }
   } catch (error) {
+    if (id === 'antigravity') {
+      const rejected = error instanceof QuotaHttpError && error.status === 401
+      if (rejected) history.rejectedAccessHash = accessHash
+      return antigravityFailure(rejected)
+    }
     const detail = error instanceof Error ? error.message : String(error)
     if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText || cached.quota.extraUsageText)) {
       const stale: CodingAgentQuotaStatus = {

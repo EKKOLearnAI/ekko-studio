@@ -761,7 +761,7 @@ function agentAccountSummary(id: CodingAgentId): AgentAccountSummary | undefined
   const entry = telemetryMap.value[id]
   if (!entry?.account?.supported) return undefined
   const canSignIn = Boolean(entry.account.canLogin && (entry.account.loginMode !== 'terminal' || canManageInstallation))
-  if (!entry.account.signedIn && !canSignIn) return undefined
+  if (!entry.account.signedIn && !canSignIn && id !== 'antigravity') return undefined
   return {
     signedIn: entry.account.signedIn,
     label: entry.account.label,
@@ -774,7 +774,7 @@ function agentAccountSummary(id: CodingAgentId): AgentAccountSummary | undefined
 
 function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
   const entry = telemetryMap.value[id]
-  if (!entry?.quota?.supported || !entry.account?.signedIn) return undefined
+  if (!entry?.quota?.supported || (!entry.account?.signedIn && !entry.quota.errorCode)) return undefined
   const windows = (entry.quota.windows || []).map(win => ({
     id: win.id,
     label: win.label,
@@ -784,12 +784,18 @@ function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
   }))
   // Older Studio servers put Claude’s spent/limit pair in the balance field.
   const legacySpend = id === 'claude-code' && !entry.quota.extraUsageText ? entry.quota.balanceText : undefined
+  const asOfText = formatAsOfText(entry.quota.asOf)
+  const reauth = entry.quota.errorCode === 'reauth_required'
+  const statusText = entry.quota.errorCode
+    ? t(reauth ? 'agentManager.quotaReauth' : 'agentManager.quotaQueryFailed')
+    : undefined
   return {
     windows,
     balanceText: legacySpend ? undefined : entry.quota.balanceText,
     extraUsageText: entry.quota.extraUsageText || legacySpend,
-    asOfText: formatAsOfText(entry.quota.asOf),
-    error: entry.quota.error,
+    asOfText,
+    statusText: statusText && (asOfText || statusText),
+    error: reauth ? t('agentManager.quotaReauthHint') : statusText || entry.quota.error,
   }
 }
 

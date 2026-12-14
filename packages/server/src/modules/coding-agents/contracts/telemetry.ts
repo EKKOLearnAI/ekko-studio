@@ -31,6 +31,7 @@ export interface CodingAgentQuotaStatus {
   asOf?: string
   checkedAt: string
   error?: string
+  errorCode?: 'reauth_required' | 'query_failed'
 }
 
 export interface CodingAgentTelemetryEntry {
