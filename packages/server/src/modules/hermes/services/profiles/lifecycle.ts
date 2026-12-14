@@ -85,7 +85,7 @@ const CLONE_MEMORY_FILES = [
   'USER.md',
 ] as const
 
-const DEFAULT_CONFIG = '# Hermes Agent Configuration\n'
+export const DEFAULT_PROFILE_CONFIG = '# Hermes Agent Configuration\n{}\n'
 const DEFAULT_ENV = '# Hermes Agent Environment Configuration\n'
 const DEFAULT_SOUL = 'You are Hermes Agent, an intelligent AI assistant created by Nous Research. '
   + 'You are helpful, knowledgeable, and direct. You assist users with a wide range of tasks including '
@@ -207,7 +207,7 @@ function activeProfileDirectory(root: string, active: string): string {
 async function seedProfileSkeleton(target: string): Promise<void> {
   await Promise.all(PROFILE_DIRECTORIES.map(directory => mkdir(join(target, directory), { recursive: true })))
   if (!await pathExists(join(target, 'config.yaml'))) {
-    await writeFile(join(target, 'config.yaml'), DEFAULT_CONFIG, { encoding: 'utf8', mode: 0o600 })
+    await writeFile(join(target, 'config.yaml'), DEFAULT_PROFILE_CONFIG, { encoding: 'utf8', mode: 0o600 })
   }
   if (!await pathExists(join(target, '.env'))) {
     await writeFile(join(target, '.env'), DEFAULT_ENV, { encoding: 'utf8', mode: 0o600 })

@@ -8,6 +8,7 @@ import { config } from '../../public/config'
 import { safeFileStore } from '../../public/safe-file-store'
 import { bindInternalModelSession, internalModelCredential, providerProfileDir, providerSourceDir, providerAccountHome } from './account-store'
 import { providerRouteNamespace, qualifyModelRoute, logicalModelSelection } from './model-routes'
+import { parseProfileYaml } from './profile-yaml'
 
 interface Group { provider: string; models: string[]; base_url?: string }
 let modelGroups: ((profile: string) => Promise<Group[]>) | undefined
@@ -15,14 +16,6 @@ export const configureProviderProjection = (resolver: NonNullable<typeof modelGr
 export const studioModelGatewayUrl = () => `http://127.0.0.1:${config.port}/api/ekko-studio/models/v1`
 
 const projectionDisabled = () => process.env.HERMES_WEB_UI_DISABLE_PROVIDER_PROJECTION === '1'
-
-function parse(raw: string | undefined): Record<string, any> {
-  if (!raw?.trim()) return {}
-  let value: unknown
-  try { value = YAML.load(raw, { json: true }) } catch { throw new Error('Invalid Hermes configuration') }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Hermes configuration')
-  return value as Record<string, any>
-}
 
 export async function synchronizeHermesProvider(profile: string): Promise<void> {
   if (projectionDisabled()) return
@@ -34,7 +27,7 @@ export async function synchronizeHermesProvider(profile: string): Promise<void> 
   const catalog = await safeFileStore.readText(join(providerAccountHome(), 'catalog.json')).catch(() => '')
   const stamp = createHash('sha256').update(JSON.stringify([cfg, edits, catalog, credential.token, studioModelGatewayUrl()])).digest('hex')
   const marker = join(dir, 'projection.json')
-  const sourceConfig = parse(await safeFileStore.readText(join(providerSourceDir(profile), 'config.yaml')).catch(() => ''))
+  const sourceConfig = parseProfileYaml(await safeFileStore.readText(join(providerSourceDir(profile), 'config.yaml')).catch(() => ''), 'Hermes')
   if (await safeFileStore.readText(marker).catch(() => '') === stamp
     && sourceConfig.providers?.ekkostudio?.api_key === credential.token) return
   const groups = (await modelGroups(profile)).filter(group => group.provider !== 'moa' && !['ekkostudio', 'custom:ekkostudio'].includes(group.provider))
@@ -69,7 +62,7 @@ export async function synchronizeHermesProvider(profile: string): Promise<void> 
   const importedEnv = await safeFileStore.readText(join(providerAccountHome(), '.env')).catch(() => '')
   const envKeys = new Set(importedEnv.split(/\r?\n/).filter(Boolean).map(line => line.trim().split('=', 1)[0].trim()))
   await safeFileStore.updateTexts([configPath, envPath, authPath, anthropicPath, marker], async current => {
-    const original = parse(current[configPath])
+    const original = parseProfileYaml(current[configPath], 'Hermes')
     for (const section of supplementalSections) {
       const projected = await applySupplementalEdits(original[section], cfg[section], edits[section], projectRoutes)
       if (projected === undefined) delete original[section]
