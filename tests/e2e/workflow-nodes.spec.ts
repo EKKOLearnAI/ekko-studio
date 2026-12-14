@@ -3,14 +3,14 @@ import { resolve } from 'node:path'
 
 const node = (page: Page, id: number) => page.locator(`.vue-flow__node[data-id="agent-${id}"]`)
 
-async function openWorkflow(page: Page, { empty = false, protocolMismatch = false, switchable = false, withRun = false, withProfiles = false, plugins = false, pluginAgent = false } = {}) {
+async function openWorkflow(page: Page, { empty = false, protocolMismatch = false, switchable = false, withRun = false, withProfiles = false, unboundWriter = false, plugins = false, pluginAgent = false } = {}) {
   const saves: any[] = [], errors: string[] = []
   const workflow = {
-    id: 'workflow-fixture', name: '节点编辑验证', profile: 'default', workspace: null,
+    id: 'workflow-fixture', name: '节点编辑验证', profile: unboundWriter ? 'writer' : 'default', workspace: null,
     nodes: empty ? [] : [{
       id: 'agent-1', type: 'agent', position: { x: 340, y: 20 },
-      data: { title: '已有节点', agent: withProfiles ? 'hermes' : 'ekko-agent', agentMode: 'scoped', provider: 'fixture',
-        model: 'fixture-model', apiMode: 'chat_completions', reasoningEffort: 'low',
+      data: { title: '已有节点', agent: withProfiles ? 'hermes' : 'ekko-agent', agentMode: 'scoped',
+        ...(unboundWriter ? {} : { provider: 'fixture', model: 'fixture-model', apiMode: 'chat_completions', reasoningEffort: 'low' }),
         input: 'fixture input', skills: [], images: [], approvalRequired: false, orchestration: { join: 'all' } },
     }],
     edges: [], viewport: { x: 80, y: 80, zoom: 0.75 }, created_at: 1, updated_at: 1,
@@ -18,7 +18,9 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
   const other = { ...workflow, id: 'other-workflow', name: '另一个工作流', nodes: [], updated_at: 0 }
   const run = { id: 'run-fixture', workflow_id: workflow.id, profile: 'default', status: 'completed',
     created_at: 1, started_at: 1, completed_at: 2, start_node_ids: [], node_sessions: [],
-    snapshot_nodes: workflow.nodes.map(item => ({ ...item, data: { ...item.data, title: '执行快照标题' } })), snapshot_edges: [],
+    snapshot_nodes: workflow.nodes.map(item => ({ ...item, data: {
+      ...item.data, title: '执行快照标题', ...(withProfiles ? { hermesProfile: 'writer', model: 'writer-model' } : {}),
+    } })), snapshot_edges: [],
   }
   page.on('pageerror', error => errors.push(error.message))
   await page.setViewportSize({ width: 1600, height: 1000 })
@@ -46,9 +48,14 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
       ...(withProfiles ? [{ name: 'writer', active: false, model: 'writer-model' }] : [])] }
     else if (pathname === '/api/hermes/available-models') json = {
       groups: [{ provider: 'fixture', label: 'Fixture', base_url: 'http://fixture.invalid', api_key: '',
-        api_mode: 'chat_completions', models: [selected === 'writer' ? 'writer-model' : 'fixture-model'],
+        api_mode: 'chat_completions', models: selected === 'writer' ? ['alternate-model', 'writer-model'] : ['fixture-model'],
         ...(protocolMismatch ? { api_mode_by_model: { 'fixture-model': 'codex_responses' }, model_meta: { 'fixture-model': { reasoning: false } } } : {}),
-      }], profiles: [], allProviders: [], default: 'fixture-model', default_provider: 'fixture',
+      }],
+      profiles: unboundWriter ? [{
+        profile: 'writer', default_provider: 'fixture', default: 'writer-model',
+        groups: [{ provider: 'fixture', label: 'Fixture', api_mode: 'chat_completions', models: ['alternate-model', 'writer-model'] }],
+      }] : [],
+      allProviders: [], default: selected === 'writer' ? 'writer-model' : 'fixture-model', default_provider: 'fixture',
     }
     else if (pathname === '/api/agents/availability') json = { revision: 1, updatedAt: '2026-11-03',
       agents: [...['ekko-agent', 'hermes', 'codex'].map(id => ({ id, available: true, installed: true, source: 'built-in' })),
@@ -63,7 +70,7 @@ async function openWorkflow(page: Page, { empty = false, protocolMismatch = fals
       json = { workflow }
     }
     else if (pathname === '/api/studio/workflows/workflow-fixture/runs') json = { runs: withRun ? [run] : [] }
-    else if (pathname.endsWith('/runs/run-fixture')) json = run
+    else if (pathname.endsWith('/runs/run-fixture')) json = { run }
     else if (pathname.endsWith('/runs')) json = { runs: [] }
     else if (pathname.endsWith('/schedules')) json = { schedules: [] }
     else if (pathname.includes('/skills')) {
@@ -296,5 +303,36 @@ test('selects a Hermes Profile, refreshes its models and skills, reloads and res
   expect(saves.at(-1).nodes[0].data.skills).toEqual([])
   await selectAgent(page, target, 'Codex')
   await expect(choice).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('resolves an imported node’s inherited model from the workflow even when a different Profile is active', async ({ page }) => {
+  const { saves, errors } = await openWorkflow(page, { withProfiles: true, unboundWriter: true })
+  const target = node(page, 1)
+  await expect(target.getByTestId('workflow-node-profile')).toContainText('继承工作流（writer）')
+  await expect(target).toContainText('writer-model')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(() => saves.at(-1)?.nodes[0].data.model).toBe('writer-model')
+  expect(saves.at(-1).nodes[0].data).not.toHaveProperty('hermesProfile')
+  await page.reload()
+  await expect(target).toContainText('writer-model')
+  expect(errors).toEqual([])
+})
+
+test('shows the frozen Hermes Profile on a readonly snapshot without changing the editable node', async ({ page }) => {
+  const { saves, errors } = await openWorkflow(page, { withProfiles: true, withRun: true })
+  const target = node(page, 1)
+  const choice = target.getByTestId('workflow-node-profile')
+  await expect(choice).toContainText('继承工作流（default）')
+  await page.locator('.workflow-run-item').click()
+  await expect(choice).toContainText('writer')
+  await expect(target).toContainText('writer-model')
+  await expect(choice.getByRole('textbox')).toBeDisabled()
+  await page.getByRole('button', { name: '隐藏执行记录', exact: true }).click()
+  await expect(choice).toContainText('继承工作流（default）')
+  await expect(choice.getByRole('textbox')).toBeEnabled()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(() => saves.at(-1)?.nodes[0].data.model).toBe('fixture-model')
+  expect(saves.at(-1).nodes[0].data).not.toHaveProperty('hermesProfile')
   expect(errors).toEqual([])
 })

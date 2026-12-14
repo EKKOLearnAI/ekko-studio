@@ -123,7 +123,7 @@ it('keeps formerly inert profile hints inactive and rejects invalid or unsupport
   expect(other.status).toBe(403)
 })
 
-function runtime(afterNode?: (id: string) => void) {
+function runtime(afterNode?: (id: string) => void, rootProfile = 'default') {
   const calls: Array<{ node: string; profile: string; session: string; input: string }> = []
   const deleted: string[] = []
   configureWorkflowRuntime({
@@ -135,7 +135,7 @@ function runtime(afterNode?: (id: string) => void) {
       const node = String(data.workflow_node_id)
       expect(getSession(session)?.profile).toBe(data.profile)
       expect(options.profile).toBe(data.profile)
-      expect(options.pushRoot).toMatchObject({ profile: 'default' })
+      expect(options.pushRoot).toMatchObject({ profile: rootProfile })
       calls.push({ node, profile: String(data.profile), session, input: String(data.input) })
       addMessage({ session_id: session, role: 'assistant', content: 'result-' + node })
       afterNode?.(node)
@@ -366,4 +366,29 @@ it('protects session history, existing-session imports and Hermes summaries labe
     available.mockRestore()
     summaries.mockRestore()
   }
+})
+
+it('keeps unbound nodes on a named root Profile through a portable round trip and downstream rerun', async () => {
+  const { calls } = runtime(undefined, 'writer')
+  const flow = manager.create({
+    ...definition(), profile: 'writer', nodes: [node('A'), node('B', { skills: ['exclusive'] })],
+  }, owner)
+  expect(flow.profile_owner_id).toBeNull()
+  const exported = ctx({}, flow.id)
+  await api.exportDefinition(exported)
+  const preview = ctx({ profile: 'writer', document: JSON.stringify(exported.body) })
+  await api.previewImport(preview)
+  const confirm = ctx({ profile: 'writer', token: preview.body.preview.token })
+  await api.confirmImport(confirm)
+  const copy = confirm.body.workflow
+  expect(copy).toMatchObject({ profile: 'writer', profile_owner_id: null })
+  const { run } = await manager.runNow(copy.id, { user: owner })
+  expect(run.status).toBe('completed')
+  for (const raw of run.snapshot_nodes) expect(raw).not.toHaveProperty('data.hermesProfile')
+  const [{ id: first }, { id: second }] = copy.nodes
+  const retry = await manager.rerunFromNode(copy.id, run.id, first, { user: owner, preserveStartNode: true })
+  expect(retry.run.status).toBe('completed')
+  expect(calls.map(c => [c.node, c.profile])).toEqual([[first, 'writer'], [second, 'writer'], [second, 'writer']])
+  expect(calls[2].input).toContain('result-' + first)
+  expect(calls[2].input).toContain('WRITER ONLY')
 })

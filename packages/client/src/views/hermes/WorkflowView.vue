@@ -131,7 +131,7 @@ import type {
   WorkflowNodeStatus,
   WorkflowSelectOption,
 } from '@/components/hermes/workflow/types'
-import { fetchAvailableModelsForProfile, type AvailableModelGroup } from '@/api/hermes/system'
+import { fetchAvailableModelsForProfile, type AvailableModelGroup, type ProfileAvailableModels } from '@/api/hermes/system'
 import {
   fetchAgentAvailabilitySnapshot,
   isAgentAvailable,
@@ -582,7 +582,7 @@ function skillsLoadingForAgent(agent: string, profile = activeWorkflowProfile.va
   return Boolean(skillOptionsLoadingByKey.value[skillOptionsCacheKey(agent, profile)])
 }
 
-const profileModels = new Map<string, AvailableModelGroup[]>()
+const profileModels = new Map<string, ProfileAvailableModels>()
 const profileModelRequests = new Map<string, Promise<void>>()
 
 function effectiveProfile(data: Partial<WorkflowAgentNodeData>): string {
@@ -590,10 +590,15 @@ function effectiveProfile(data: Partial<WorkflowAgentNodeData>): string {
     || (data.readonly && selectedWorkflowRun.value?.profile) || activeWorkflowProfile.value
 }
 
-function nodeModelGroups(data: Partial<WorkflowAgentNodeData>): AvailableModelGroup[] {
-  const profile = effectiveProfile(data)
-  if (data.agent !== 'hermes' || profile === defaultWorkflowProfile.value) return modelGroups.value
-  return profileModels.get(profile) || []
+function profileCatalog(profile: string) {
+  return appStore.profileModelGroups.find(entry => entry.profile === profile) || profileModels.get(profile)
+}
+
+function nodeModelGroups(data: Partial<WorkflowAgentNodeData>, profile = effectiveProfile(data)): AvailableModelGroup[] {
+  if (data.agent !== 'hermes') return modelGroups.value
+  const catalog = profileCatalog(profile)
+  if (catalog) return catalog.groups.filter(group => group.provider !== 'moa')
+  return profile === defaultWorkflowProfile.value ? modelGroups.value : []
 }
 
 function profileChoices(inherited: string): WorkflowSelectOption[] {
@@ -656,10 +661,12 @@ async function ensureNodeOptions(data: WorkflowAgentNodeData): Promise<void> {
   const profile = effectiveProfile(data)
   const skills = ensureSkillOptionsForAgent(data.agent, profile)
   if (data.agent !== 'hermes' || data.pluginAction) return skills
-  if (profile !== defaultWorkflowProfile.value && !profileModels.has(profile)) {
+  if (profile !== defaultWorkflowProfile.value && !profileCatalog(profile)) {
     if (!profileModelRequests.has(profile)) {
       const request = fetchAvailableModelsForProfile(profile).then(response => {
-        profileModels.set(profile, response.groups.filter(group => group.provider !== 'moa'))
+        profileModels.set(profile, {
+          profile, groups: response.groups, default: response.default, default_provider: response.default_provider,
+        })
       }).catch(error => {
         console.error('Failed to load workflow Profile models:', error)
       }).finally(() => profileModelRequests.delete(profile))
@@ -688,10 +695,11 @@ function makeNode(
   title: string,
   position: { x: number; y: number },
   data: Partial<WorkflowAgentNodeEditableData> & { status?: WorkflowNodeStatus } = {},
+  inheritedProfile = activeWorkflowProfile.value,
 ): WorkflowNode {
   const agent = data.agent || firstAvailableWorkflowAgent.value || 'hermes'
   const hermesProfile = agent === 'hermes' && !data.pluginAction ? data.hermesProfile?.trim() || undefined : undefined
-  const profile = effectiveProfile({ agent, hermesProfile })
+  const profile = hermesProfile || inheritedProfile
   const useAppDefaults = agent !== 'hermes' || profile === defaultWorkflowProfile.value
   const usesGlobal = isGlobalOnlyCodingAgent(agent) || (agent !== 'hermes' && agent !== 'ekko-agent' && data.agentMode === 'global')
   // Match server migration before clearing the provider: old Global nodes kept
@@ -727,9 +735,9 @@ function makeNode(
       agentOptions: agentOptions.value,
       skillOptions: skillOptionsForAgent(agent, profile),
       skillsLoading: skillsLoadingForAgent(agent, profile),
-      modelGroups: nodeModelGroups({ agent, hermesProfile }),
+      modelGroups: nodeModelGroups({ agent }, profile),
       profile,
-      profileOptions: profileChoices(activeWorkflowProfile.value),
+      profileOptions: profileChoices(inheritedProfile),
       onUpdate: updateNodeData,
       onUploadImages: uploadNodeImages,
     },
@@ -1133,11 +1141,15 @@ function normalizeNodeModel(data: WorkflowAgentNodeData): Pick<WorkflowAgentNode
   if (currentGroup && data.model) {
     return { provider: data.provider, model: data.model, apiMode: configuredProviderApiMode(currentGroup, data.model) || data.apiMode || defaultApiMode(data.provider) }
   }
-  const fallbackGroup = availableGroups.find(group => group.models.length > 0)
+  const catalog = data.agent === 'hermes' ? profileCatalog(effectiveProfile(data)) : undefined
+  const preferred = catalog?.default && availableGroups.find(group =>
+    group.provider === catalog.default_provider && group.models.includes(catalog.default))
+  const fallbackGroup = preferred || availableGroups.find(group => group.models.length > 0)
+  const model = preferred ? catalog.default : fallbackGroup?.models[0] || ''
   return {
     provider: fallbackGroup?.provider || '',
-    model: fallbackGroup?.models[0] || '',
-    apiMode: configuredProviderApiMode(fallbackGroup, fallbackGroup?.models[0] || '') || defaultApiMode(fallbackGroup?.provider || ''),
+    model,
+    apiMode: configuredProviderApiMode(fallbackGroup, model) || defaultApiMode(fallbackGroup?.provider || ''),
   }
 }
 
@@ -1232,7 +1244,7 @@ function currentWorkflowViewport(): WorkflowViewport {
   return normalizeWorkflowViewport(getViewport())
 }
 
-function normalizeStoredNode(raw: unknown, index: number): WorkflowNode {
+function normalizeStoredNode(raw: unknown, index: number, inheritedProfile: string): WorkflowNode {
   const record = raw && typeof raw === 'object' ? raw as Record<string, any> : {}
   const data = record.data && typeof record.data === 'object' ? record.data as Partial<WorkflowAgentNodeData> : {}
   const rawPosition = record.position && typeof record.position === 'object' ? record.position as Record<string, unknown> : {}
@@ -1265,6 +1277,7 @@ function normalizeStoredNode(raw: unknown, index: number): WorkflowNode {
       orchestration: { join: data.orchestration?.join === 'any' ? 'any' : 'all' },
       status: 'idle',
     },
+    inheritedProfile,
   )
   return {
     ...node,
@@ -1289,7 +1302,8 @@ function nextIndexFromNodes(source: WorkflowNode[]): number {
 }
 
 function workflowDocumentFromRecord(record: WorkflowRecord): WorkflowDocument {
-  const normalizedNodes = record.nodes.map(normalizeStoredNode)
+  // A list can contain workflows from a different Profile than the open canvas.
+  const normalizedNodes = record.nodes.map((node, index) => normalizeStoredNode(node, index, record.profile || 'default'))
   const normalizedEdges = record.edges.map(normalizeStoredEdge).filter((edge): edge is WorkflowEdge => Boolean(edge))
   return {
     id: record.id,
@@ -1841,6 +1855,7 @@ async function applyWorkflowRunSnapshot(run: WorkflowRunRecord) {
     return normalizeStoredNode(
       !hasSnapshotPosition && fallbackPosition ? { ...record, position: fallbackPosition } : record,
       index,
+      run.profile,
     )
   }).map<WorkflowNode>(node => ({
     ...node,
