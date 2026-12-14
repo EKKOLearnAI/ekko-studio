@@ -14,7 +14,7 @@ import type { AgentPermissionMode } from '@/api/studio/agents'
 import { setModelContext } from '@/api/hermes/model-context'
 import { fetchSkills, type SkillCategory, type SkillInfo } from '@/api/hermes/skills'
 import { deleteSkillBundleApi, fetchSkillBundles, type SkillBundleInfo } from '@/api/hermes/skill-bundles'
-import { NSpin, NButton, NTooltip, NModal, NInputNumber, NPopover, NSlider, NDropdown, useDialog, useMessage, type DropdownOption } from 'naive-ui'
+import { NSpin, NButton, NTooltip, NModal, NInputNumber, NPopover, NDropdown, useDialog, useMessage, type DropdownOption } from 'naive-ui'
 import { computed, ref, nextTick, onMounted, onUnmounted, watch, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToolTraceVisibility } from '@/composables/useToolTraceVisibility'
@@ -26,6 +26,7 @@ import { clampChatInputHeight, isMobileChatInputViewport } from '@/utils/chat-in
 import { normalizeComposerVoiceTranscript, useComposerVoiceInput } from '@/composables/useComposerVoiceInput'
 import { extractRepresentativeVideoFrames, isVideoFile } from '@/utils/video-frame-extraction'
 import ImagePreviewOverlay from './ImagePreviewOverlay.vue'
+import ReasoningEffortSlider from './ReasoningEffortSlider.vue'
 import ScreenshotButton from './ScreenshotButton.vue'
 
 const chatStore = useChatStore()
@@ -132,23 +133,6 @@ const reasoningEffortSliderValue = computed(() => {
   const index = reasoningEffortOptions.value.findIndex(option => option.value === currentReasoningEffort.value)
   return index >= 0 ? index : 0
 })
-const reasoningEffortAccentColors: Record<string, string> = {
-  '': '#94a3b8',
-  none: '#2ac8e9',
-  disabled: '#2ac8e9',
-  enabled: '#b9d93a',
-  minimal: '#2bd9b4',
-  low: '#4ed786',
-  medium: '#b9d93a',
-  high: '#f9c33c',
-  xhigh: '#f77734',
-  max: '#ef4444',
-  ultra: '#ef4444',
-}
-const reasoningEffortAccentStyle = computed(() => ({
-  '--reasoning-effort-accent-color': reasoningEffortAccentColors[currentReasoningEffort.value]
-    || reasoningEffortAccentColors[''],
-}))
 const supportsNativeReasoning = computed(() => (props.nativeReasoningEfforts?.length || 0) > 0)
 const canEditReasoningEffort = computed(() => !props.reasoningEffortDisabled && !isReadOnlyCodingAgentEffort.value && (!isGlobalCodingAgentSession.value || (supportsNativeReasoning.value && reasoningEffortOptions.value.length > 1
   && (!currentReasoningEffort.value || reasoningEffortOptions.value.some(option => option.value === currentReasoningEffort.value)))))
@@ -185,12 +169,8 @@ watch([reasoningEffortOptions, requestedReasoningEffort, canEditReasoningEffort]
     onReasoningEffortChange(fallback)
   }
 }, { immediate: true })
-function reasoningEffortSliderLabel(value: number) {
-  return reasoningEffortOptions.value[Math.round(value)]?.label || reasoningEffortLabel.value
-}
-function onReasoningEffortSliderChange(value: number | [number, number]) {
-  const numericValue = Array.isArray(value) ? value[0] : value
-  const option = reasoningEffortOptions.value[Math.round(numericValue)]
+function onReasoningEffortSliderChange(index: number) {
+  const option = reasoningEffortOptions.value[index]
   if (option) onReasoningEffortChange(option.value)
 }
 
@@ -1583,28 +1563,22 @@ function openAttachmentPreview(attachment: Attachment) {
               </NTooltip>
             </template>
 
-            <div class="reasoning-effort-slider-popover" :style="reasoningEffortAccentStyle" @keydown.esc.stop="showReasoningEffort = false">
+            <div class="reasoning-effort-slider-popover" @keydown.esc.stop="showReasoningEffort = false">
               <div class="reasoning-effort-slider-heading">
                 <span>{{ t('chat.reasoningEffort.tooltip') }}</span>
-                <strong>{{ reasoningEffortLabel }}</strong>
+                <span class="reasoning-effort-slider-hint">{{ t('chat.reasoningEffort.dragHint', { count: reasoningEffortOptions.length }) }}</span>
               </div>
-              <NSlider
-                class="reasoning-effort-slider"
-                :class="{ 'reasoning-effort-slider--max': currentReasoningEffort === 'max' }"
-                :value="reasoningEffortSliderValue"
-                :min="0"
-                :max="reasoningEffortOptions.length - 1"
-                :disabled="!canEditReasoningEffort || reasoningEffortOptions.length <= 1"
-                :step="1"
-                :format-tooltip="reasoningEffortSliderLabel"
-                @update:value="onReasoningEffortSliderChange"
+              <ReasoningEffortSlider
+                :index="reasoningEffortSliderValue"
+                :count="reasoningEffortOptions.length"
+                :effort="currentReasoningEffort"
+                :label="reasoningEffortLabel"
+                :disabled="!canEditReasoningEffort"
+                @change="onReasoningEffortSliderChange"
               />
               <div class="reasoning-effort-slider-range" aria-hidden="true">
                 <span>{{ reasoningEffortOptions[0].label }}</span>
                 <span>{{ reasoningEffortOptions[reasoningEffortOptions.length - 1].label }}</span>
-              </div>
-              <div class="reasoning-effort-slider-hint">
-                {{ t('chat.reasoningEffort.dragHint', { count: reasoningEffortOptions.length }) }}
               </div>
             </div>
           </NPopover>
@@ -1983,129 +1957,19 @@ function openAttachmentPreview(attachment: Attachment) {
 }
 
 .reasoning-effort-slider-hint {
-  margin-top: 6px;
-  color: $text-muted;
+  color: $text-secondary;
   font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  text-align: center;
 }
 
 .reasoning-effort-slider-heading {
   margin-bottom: 10px;
   color: $text-secondary;
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-
-  strong {
-    color: var(--reasoning-effort-accent-color);
-    font-weight: 600;
-  }
-}
-
-.reasoning-effort-slider {
-  --n-handle-size: 24px !important;
-  --n-rail-height: 10px !important;
-  --reasoning-effort-gradient-width: min(314px, calc(100vw - 70px));
-  margin: 0 3px;
-
-  :deep(.n-slider-rail) {
-    background: rgba(var(--text-primary-rgb), 0.14);
-  }
-
-  :deep(.n-slider-rail__fill) {
-    background: linear-gradient(
-      90deg,
-      #38bdf8 0%,
-      #22d3ee 20%,
-      #34d399 40%,
-      #facc15 62%,
-      #fb923c 82%,
-      #ef4444 100%
-    );
-    background-position: left center;
-    background-repeat: no-repeat;
-    background-size: var(--reasoning-effort-gradient-width) 100%;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.24);
-  }
-
-  :deep(.n-slider-handle) {
-    border: 2px solid rgba(255, 255, 255, 0.92);
-    background: #f8fafc;
-    box-shadow: 0 2px 8px rgba(24, 18, 44, 0.38);
-  }
-}
-
-.reasoning-effort-slider--max {
-  :deep(.n-slider-handle) {
-    position: relative;
-    overflow: hidden;
-    isolation: isolate;
-    border-radius: 50%;
-    border-color: rgba(255, 255, 255, 0.96);
-    background:
-      radial-gradient(circle at 24% 24%, #38bdf8 0 14%, transparent 34%),
-      radial-gradient(circle at 78% 22%, #facc15 0 15%, transparent 36%),
-      radial-gradient(circle at 78% 78%, #ef4444 0 16%, transparent 38%),
-      radial-gradient(circle at 22% 76%, #34d399 0 15%, transparent 36%),
-      conic-gradient(from 30deg, #22d3ee, #34d399, #facc15, #fb923c, #ef4444, #a855f7, #38bdf8, #22d3ee);
-    background-size: 150% 150%, 145% 145%, 155% 155%, 145% 145%, 180% 180%;
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.38),
-      0 0 12px rgba(239, 68, 68, 0.46),
-      0 3px 9px rgba(24, 18, 44, 0.44);
-    animation: reasoning-effort-max-liquid 3.6s ease-in-out infinite;
-  }
-
-  :deep(.n-slider-handle::after) {
-    content: '';
-    position: absolute;
-    inset: 2px 5px 11px 5px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.5);
-    filter: blur(1px);
-    animation: reasoning-effort-max-highlight 2.8s ease-in-out infinite;
-  }
-}
-
-@keyframes reasoning-effort-max-liquid {
-  0%, 100% {
-    background-position: 0% 20%, 100% 0%, 100% 100%, 0% 100%, 50% 50%;
-    background-size: 150% 150%, 145% 145%, 155% 155%, 145% 145%, 180% 180%;
-  }
-
-  33% {
-    background-position: 65% 0%, 55% 70%, 30% 100%, 0% 35%, 100% 35%;
-    background-size: 175% 135%, 135% 175%, 165% 140%, 140% 165%, 210% 170%;
-  }
-
-  66% {
-    background-position: 100% 70%, 20% 100%, 0% 35%, 75% 0%, 0% 70%;
-    background-size: 135% 175%, 170% 140%, 140% 170%, 170% 135%, 170% 210%;
-  }
-}
-
-@keyframes reasoning-effort-max-highlight {
-  0%, 100% {
-    opacity: 0.72;
-    transform: translate(-1px, -1px) rotate(0deg);
-  }
-
-  50% {
-    opacity: 0.42;
-    transform: translate(3px, 2px) rotate(180deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .reasoning-effort-slider--max {
-    :deep(.n-slider-handle),
-    :deep(.n-slider-handle::after) {
-      animation: none;
-    }
-  }
 }
 
 .reasoning-effort-slider-range {
-  margin-top: 4px;
-  color: $text-muted;
+  margin-top: 5px;
+  color: $text-secondary;
   font-size: calc(var(--font-size-base, 14px) * 10 / 14);
 }
 
@@ -2231,11 +2095,7 @@ function openAttachmentPreview(attachment: Attachment) {
   }
 
   .reasoning-effort-slider-popover {
-    width: min(240px, calc(100vw - 64px));
-  }
-
-  .reasoning-effort-slider {
-    --reasoning-effort-gradient-width: min(234px, calc(100vw - 70px));
+    width: min(240px, calc(100vw - 132px));
   }
 
   .context-info {

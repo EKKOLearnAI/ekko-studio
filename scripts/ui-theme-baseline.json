@@ -26,19 +26,6 @@
       "unowned-background | .bundle-command-preview | background: var(--bg-secondary)": 1
     },
     "packages/client/src/components/hermes/chat/ChatInput.vue": {
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-rail__fill) | background: linear-gradient( 90deg, #38bdf8 0%, #22d3ee 20%, #34d399 40%, #facc15 62%, #fb923c 82%, #ef4444 100% )": 1,
-      "unowned-background | .reasoning-effort-slider :deep(.n-slider-rail__fill) | background: linear-gradient( 90deg, #38bdf8 0%, #22d3ee 20%, #34d399 40%, #facc15 62%, #fb923c 82%, #ef4444 100% )": 1,
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-rail__fill) | box-shadow: 0 0 8px rgba(56, 189, 248, 0.24)": 1,
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-handle) | border: 2px solid rgba(255, 255, 255, 0.92)": 1,
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-handle) | background: #f8fafc": 1,
-      "unowned-background | .reasoning-effort-slider :deep(.n-slider-handle) | background: #f8fafc": 1,
-      "literal-color | .reasoning-effort-slider :deep(.n-slider-handle) | box-shadow: 0 2px 8px rgba(24, 18, 44, 0.38)": 1,
-      "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle) | border-color: rgba(255, 255, 255, 0.96)": 1,
-      "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle) | background: radial-gradient(circle at 24% 24%, #38bdf8 0 14%, transparent 34%), radial-gradient(circle at 78% 22%, #facc15 0 15%, transparent 36%), radial-gradient(circle at 78% 78%, #ef4444 0 16%, transparent 38%), radial-gradient(circle at 22% 76%, #34d399 0 15%, transparent 36%), conic-gradient(from 30deg, #22d3ee, #34d399, #facc15, #fb923c, #ef4444, #a855f7, #38bdf8, #22d3ee)": 1,
-      "unowned-background | .reasoning-effort-slider--max :deep(.n-slider-handle) | background: radial-gradient(circle at 24% 24%, #38bdf8 0 14%, transparent 34%), radial-gradient(circle at 78% 22%, #facc15 0 15%, transparent 36%), radial-gradient(circle at 78% 78%, #ef4444 0 16%, transparent 38%), radial-gradient(circle at 22% 76%, #34d399 0 15%, transparent 36%), conic-gradient(from 30deg, #22d3ee, #34d399, #facc15, #fb923c, #ef4444, #a855f7, #38bdf8, #22d3ee)": 1,
-      "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle) | box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.38), 0 0 12px rgba(239, 68, 68, 0.46), 0 3px 9px rgba(24, 18, 44, 0.44)": 1,
-      "literal-color | .reasoning-effort-slider--max :deep(.n-slider-handle::after) | background: rgba(255, 255, 255, 0.5)": 1,
-      "unowned-background | .reasoning-effort-slider--max :deep(.n-slider-handle::after) | background: rgba(255, 255, 255, 0.5)": 1,
       "unowned-background | .skill-picker-item | background: $bg-secondary": 1,
       "literal-color | .bundle-picker-delete:hover, .bundle-picker-delete:focus-visible | background: rgba(239, 68, 68, 0.12)": 1,
       "literal-color | .bundle-picker-delete:hover, .bundle-picker-delete:focus-visible | color: #ef4444": 1
