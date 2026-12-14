@@ -4,7 +4,9 @@ import { dirname, extname, isAbsolute, join, resolve } from 'path'
 import { getActiveProfileName, getProfileDir, listProfileNamesFromDisk } from '../public/profile-config'
 import { readConfigYamlForProfile } from '../public/media-profile-config'
 import { config } from '../public/config'
-import { getCompatibleCustomProviders } from '../contracts/provider-compat'
+import {
+  DEFAULT_IMAGE_MODEL, ImageRequestError, publicImageBaseUrl, resolveImageRoute, type ApiKeyImageMode, type ImageRoute,
+} from '../services/providers/media-images'
 import { canChooseMediaOutputPath } from '../services/auth/media-output-access'
 
 const XAI_VIDEO_GENERATIONS_URL = 'https://api.x.ai/v1/videos/generations'
@@ -30,8 +32,6 @@ const MINIMAX_VIDEO_ORIGINS = {
   cn_zh: 'https://api.minimaxi.com',
 } as const
 type MiniMaxVideoRegion = keyof typeof MINIMAX_VIDEO_ORIGINS
-const APIKEY_IMAGE_PROVIDER = 'fun-codex'
-const APIKEY_IMAGE_MODEL = 'gpt-image-2'
 const APIKEY_IMAGE_TO_IMAGE_MODEL = 'gpt-5.4-mini'
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 const MINIMAX_MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -41,15 +41,6 @@ const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 type AuthJson = {
   providers?: Record<string, any>
   credential_pool?: Record<string, any[]>
-}
-
-type ApiKeyImageMode = 'text' | 'image' | 'edit'
-
-type ApiKeyImageProvider = {
-  name: string
-  apiKey: string
-  baseUrl: string
-  model: string
 }
 
 function requestedProfileName(ctx: Context): string {
@@ -111,80 +102,6 @@ function buildApiUrl(baseUrl: string, pathWithV1: string): string {
     // Keep the legacy /v1 default for non-standard base URL strings.
   }
   return `${base}${apiPath}`
-}
-
-function normalizeCustomProviderName(value: unknown): string {
-  const name = String(value || '').trim()
-  if (!name) return ''
-  return name.startsWith('custom:') ? name.slice('custom:'.length).trim() : name
-}
-
-function canonicalCustomProviderName(value: unknown): string {
-  return normalizeCustomProviderName(value).toLowerCase().replace(/ /g, '-')
-}
-
-function requestedApiKeyImageProviderName(body: any): string {
-  // No fallback to the built-in name here: resolveApiKeyImageProvider consults
-  // the profile's configured provider before reaching for the constant.
-  return normalizeCustomProviderName(body?.provider || body?.provider_name || body?.custom_provider)
-}
-
-/**
- * Image generation and editing had their provider and models fixed in code, so
- * a profile pointed at a different image API could not be reached at all. The
- * values now come from the `auxiliary` section of the profile's config.yaml —
- * the same place every other per-task model lives — and the constants stay as
- * the last resort, so a profile that configures nothing behaves exactly as it
- * did before.
- */
-type AuxiliaryImageSettings = { provider: string; model: string; timeoutMs?: number }
-
-function auxiliaryImageSettings(hermesConfig: any, task: 'image_generation' | 'image_edit'): AuxiliaryImageSettings {
-  const auxiliary = hermesConfig?.auxiliary
-  const entry = auxiliary && typeof auxiliary === 'object' ? (auxiliary as Record<string, any>)[task] : null
-  const rawProvider = entry && typeof entry.provider === 'string' ? entry.provider.trim() : ''
-  const provider = rawProvider === 'auto' || rawProvider === 'main' ? '' : rawProvider
-  const model = entry && typeof entry.model === 'string' ? entry.model.trim() : ''
-  const timeoutSeconds = Number(entry?.timeout)
-  const timeoutMs = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0
-    ? Math.floor(timeoutSeconds * 1000)
-    : undefined
-  return { provider, model, timeoutMs }
-}
-
-function apiKeyFromCustomProvider(provider: any): string {
-  const direct = String(provider?.api_key || '').trim()
-  if (direct) return direct
-  const envName = String(provider?.api_key_env || provider?.key_env || '').trim()
-  return envName ? String(process.env[envName] || '').trim() : ''
-}
-
-function resolveApiKeyImageProvider(
-  hermesConfig: any,
-  providerName = '',
-  configuredProviderName = '',
-): { provider: ApiKeyImageProvider | null; attemptedName: string } {
-  const requestedName = normalizeCustomProviderName(providerName)
-    || normalizeCustomProviderName(configuredProviderName)
-    || APIKEY_IMAGE_PROVIDER
-  const customProviders = getCompatibleCustomProviders(hermesConfig)
-  const requestedKey = canonicalCustomProviderName(requestedName)
-  const provider = customProviders.find(entry => (
-    canonicalCustomProviderName(entry?.name) === requestedKey ||
-    canonicalCustomProviderName(entry?.provider_key) === requestedKey
-  ))
-  const apiKey = apiKeyFromCustomProvider(provider)
-  const baseUrl = String(provider?.base_url || '').trim()
-  if (!provider || !apiKey || !baseUrl) return { provider: null, attemptedName: requestedName }
-  return {
-    attemptedName: requestedName,
-    provider: {
-      name: provider.name,
-      apiKey,
-      baseUrl,
-      model: String(provider.model || '').trim(),
-    },
-  }
 }
 
 function resolveXaiToken(profile: string): { token: string; source: string } | null {
@@ -365,7 +282,7 @@ function imageDataUriToBytes(dataUri: string): { buffer: Buffer; mime: string; n
 async function fetchImageBytes(url: string): Promise<{ buffer: Buffer; mime: string; name: string }> {
   const res = await fetch(url)
   if (!res.ok) {
-    const err: any = new Error(`image_url fetch failed: ${res.status} ${res.statusText}`)
+    const err: any = new Error(`image_url fetch failed: ${res.status}`)
     err.status = 400
     throw err
   }
@@ -469,7 +386,7 @@ function collectImageBase64(event: any, images: string[] = []): string[] {
     if (typeof event[key] === 'string' && event[key]) images.push(event[key])
   }
   for (const item of event.data || []) collectImageBase64(item, images)
-  for (const item of event.response?.output || []) {
+  for (const item of event.response?.output || event.output || []) {
     if (typeof item?.result === 'string' && item.result) images.push(item.result)
     collectImageBase64(item, images)
   }
@@ -484,12 +401,16 @@ function isPartialImageEvent(event: any): boolean {
 
 function throwIfImageStreamError(event: any): void {
   if (event?.type !== 'error' && event?.type !== 'response.failed') return
-  const err: any = new Error(event?.response?.error?.message || event?.error?.message || 'image generation failed')
-  err.status = 502
-  throw err
+  throw new ImageRequestError(502, 'image generation stream reported an error')
 }
 
-async function readSseImageResults(res: Response, limit: number): Promise<string[]> {
+async function readImageResults(res: Response, limit: number): Promise<string[]> {
+  // Some Images providers ignore stream=true and return a single JSON envelope.
+  if (res.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+    const payload = await res.json()
+    throwIfImageStreamError(payload)
+    return isPartialImageEvent(payload) ? [] : collectImageBase64(payload).slice(0, limit)
+  }
   if (!res.body) throw new Error('image generation response is not readable')
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -519,13 +440,8 @@ async function readSseImageResults(res: Response, limit: number): Promise<string
   return images.slice(0, limit)
 }
 
-async function requestApiKeyImage(
-  provider: ApiKeyImageProvider,
-  mode: ApiKeyImageMode,
-  body: any,
-  models: { generation: string; edit: string } = { generation: '', edit: '' },
-  configuredTimeoutMs?: number,
-): Promise<string[]> {
+async function requestApiKeyImage(route: ImageRoute, mode: ApiKeyImageMode, body: any): Promise<string[]> {
+  const { provider } = route
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
   if (!prompt) {
     const err: any = new Error('prompt is required')
@@ -535,54 +451,48 @@ async function requestApiKeyImage(
 
   const n = normalizePositiveInt(body.n, 1, 'n')
   const timeoutMs = body.timeout_ms === undefined || body.timeout_ms === null || body.timeout_ms === ''
-    ? configuredTimeoutMs || DEFAULT_TIMEOUT_MS
+    ? route.timeoutMs || DEFAULT_TIMEOUT_MS
     : normalizePositiveInt(body.timeout_ms, DEFAULT_TIMEOUT_MS, 'timeout_ms')
   const headers = {
     Accept: 'text/event-stream',
     Authorization: `Bearer ${provider.apiKey}`,
+    ...(provider.gatewayProfile && { 'x-studio-profile': provider.gatewayProfile }),
   }
 
-  let res: Response
+  let endpoint: string
+  let payload: BodyInit
   if (mode === 'text') {
-    res = await fetch(buildApiUrl(provider.baseUrl, '/v1/images/generations'), {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({
-        model: body.model || models.generation || APIKEY_IMAGE_MODEL,
-        prompt,
-        n,
-        size: body.size || '1024x1024',
-        quality: body.quality || 'auto',
-        stream: true,
-        response_format: 'b64_json',
-      }),
+    endpoint = '/v1/images/generations'
+    payload = JSON.stringify({
+      model: route.generation || DEFAULT_IMAGE_MODEL,
+      prompt,
+      n,
+      size: body.size || '1024x1024',
+      quality: body.quality || 'auto',
+      stream: true,
+      response_format: 'b64_json',
     })
   } else if (mode === 'image') {
-    res = await fetch(buildApiUrl(provider.baseUrl, '/v1/responses'), {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({
-        model: body.model || models.edit || provider.model || APIKEY_IMAGE_TO_IMAGE_MODEL,
-        store: false,
-        stream: true,
-        input: [{
-          role: 'user',
-          content: [
-            { type: 'input_text', text: prompt },
-            { type: 'input_image', image_url: normalizeImageInput(body) },
-          ],
-        }],
-        tools: [{
-          type: 'image_generation',
-          model: body.image_model || models.generation || APIKEY_IMAGE_MODEL,
-          size: body.size || '1024x1024',
-          quality: body.quality || 'auto',
-          output_format: body.output_format || 'png',
-        }],
-        tool_choice: { type: 'image_generation' },
-      }),
+    endpoint = '/v1/responses'
+    payload = JSON.stringify({
+      model: body.model || route.edit || provider.model || APIKEY_IMAGE_TO_IMAGE_MODEL,
+      store: false,
+      stream: true,
+      input: [{
+        role: 'user',
+        content: [
+          { type: 'input_text', text: prompt },
+          { type: 'input_image', image_url: normalizeImageInput(body) },
+        ],
+      }],
+      tools: [{
+        type: 'image_generation',
+        model: body.image_model || route.generation || DEFAULT_IMAGE_MODEL,
+        size: body.size || '1024x1024',
+        quality: body.quality || 'auto',
+        output_format: body.output_format || 'png',
+      }],
+      tool_choice: { type: 'image_generation' },
     })
   } else {
     const image = await normalizeImageFile(body)
@@ -591,33 +501,36 @@ async function requestApiKeyImage(
     const form = new FormData()
     form.append('image', new Blob([imageBytes.buffer], { type: image.mime }), image.name)
     form.append('prompt', prompt)
-    form.append('model', body.model || models.generation || APIKEY_IMAGE_MODEL)
+    form.append('model', route.generation || DEFAULT_IMAGE_MODEL)
     form.append('n', String(n))
     form.append('quality', body.quality || 'auto')
     form.append('size', body.size || '1024x1024')
     form.append('stream', 'true')
     form.append('response_format', 'b64_json')
-    res = await fetch(buildApiUrl(provider.baseUrl, '/v1/images/edits'), {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(timeoutMs),
-      body: form,
-    })
+    endpoint = '/v1/images/edits'
+    payload = form
   }
 
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    const err: any = new Error(`image generation request failed: ${res.status} ${detail || res.statusText}`)
-    err.status = res.status === 401 || res.status === 403 ? 502 : 502
-    throw err
+  try {
+    const res = await fetch(buildApiUrl(provider.baseUrl, endpoint), {
+      method: 'POST',
+      headers: typeof payload === 'string' ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      signal: AbortSignal.timeout(timeoutMs),
+      body: payload,
+    })
+    if (!res.ok) {
+      // Provider responses and transport errors may echo credentials.
+      await res.body?.cancel().catch(() => {})
+      throw new ImageRequestError(502, `image generation request failed: ${res.status}`)
+    }
+    const images = await readImageResults(res, n)
+    if (images.length === 0) throw new ImageRequestError(502, 'image generation stream ended without image data')
+    return images
+  } catch (error) {
+    if (error instanceof ImageRequestError) throw error
+    if (error instanceof Error && error.name === 'TimeoutError') throw new ImageRequestError(504, 'Image generation timed out')
+    throw new ImageRequestError(502, 'Image generation request or response failed')
   }
-  const images = await readSseImageResults(res, n)
-  if (images.length === 0) {
-    const err: any = new Error('image generation stream ended without image data')
-    err.status = 502
-    throw err
-  }
-  return images
 }
 
 function saveGeneratedImages(images: string[], requestedOutputPath?: string): string[] {
@@ -659,44 +572,16 @@ export async function apiKeyImageGenerate(ctx: Context) {
     const body = ctx.request.body as any
     const requestedOutputPath = requestedMediaOutputPath(ctx, body.output_path)
     const mode = normalizeImageMode(body.mode)
-    const hermesConfig = await readConfigYamlForProfile(profile)
-    const generationSettings = auxiliaryImageSettings(hermesConfig, 'image_generation')
-    const editSettings = auxiliaryImageSettings(hermesConfig, 'image_edit')
-    // Text-to-image and multipart image edits use the image model route. The
-    // Responses-based image-to-image uses the edit route because its primary
-    // model is the image-to-image host model. Both routes fall back to the
-    // other configured provider so profiles with only one image route keep
-    // working.
-    const activeSettings = mode === 'image' ? editSettings : generationSettings
-    const configuredProvider = activeSettings.provider
-      || (mode === 'image' ? generationSettings.provider : editSettings.provider)
-    const providerName = requestedApiKeyImageProviderName(body)
-    const resolution = resolveApiKeyImageProvider(hermesConfig, providerName, configuredProvider)
-    if (!resolution.provider) {
-      ctx.status = 401
-      const isDefaultProvider = canonicalCustomProviderName(resolution.attemptedName) === APIKEY_IMAGE_PROVIDER
-      ctx.body = {
-        error: `Missing ${resolution.attemptedName} provider in profile "${profile}" config.yaml.`,
-        code: isDefaultProvider ? 'missing_fun_codex_provider' : 'missing_apikey_image_provider',
-      }
-      return
-    }
-
-    const provider = resolution.provider
-    const images = await requestApiKeyImage(
-      provider,
-      mode,
-      body,
-      { generation: generationSettings.model, edit: editSettings.model },
-      activeSettings.timeoutMs,
-    )
+    const route = await resolveImageRoute(ctx.state, profile, mode, body)
+    const { provider } = route
+    const images = await requestApiKeyImage(route, mode, body)
     const outputPaths = saveGeneratedImages(images, requestedOutputPath || undefined)
     ctx.body = {
       ok: true,
       mode,
       output_paths: outputPaths,
       provider: provider.name,
-      base_url: provider.baseUrl,
+      base_url: publicImageBaseUrl(provider),
       profile,
     }
   } catch (err: any) {
