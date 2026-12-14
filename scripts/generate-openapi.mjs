@@ -1011,6 +1011,26 @@ taskRemoval.requestBody = structuredClone(taskInsertion.requestBody)
 taskRemoval.responses['403'] = { description: 'Resource access revoked' }
 taskRemoval.responses['409'] = { description: 'Stale task, started or unavailable queue item, or insertion in progress' }
 
+const batchArchive = openapi.paths['/api/studio/sessions/batch-archive'].post
+const archiveIdentity = { id: { type: 'string', minLength: 1 }, profile: { type: 'string', minLength: 1 } }
+batchArchive.summary = 'Archive selected sessions'
+batchArchive.description = 'Archive selected sessions without deleting messages or stopping runs. Applies the single-session permissions to each target. Returns one result per distinct profile and id, in request order. Retrying an archived session succeeds without another removal notification.'
+batchArchive.requestBody = {
+  required: true,
+  content: { 'application/json': { schema: { type: 'object', required: ['sessions'], properties: {
+    sessions: { type: 'array', minItems: 1, items: { type: 'object', required: ['id', 'profile'], properties: archiveIdentity } },
+  } } } },
+}
+batchArchive.responses['200'] = {
+  description: 'Per-session results including any rejections and write failures',
+  content: { 'application/json': { schema: { type: 'object', required: ['results'], properties: {
+    results: { type: 'array', items: { type: 'object', required: ['id', 'profile', 'status'], properties: {
+      ...archiveIdentity, status: { type: 'string', enum: ['archived', 'already_archived', 'not_found', 'forbidden', 'global_agent', 'failed'] },
+    } } },
+  } } } },
+}
+batchArchive.responses['400'] = { description: 'Missing or invalid targets. No sessions changed.' }
+
 openapi.paths['/api/studio/sessions/{id}/pin'].post.requestBody = {
   required: true,
   content: { 'application/json': { schema: {

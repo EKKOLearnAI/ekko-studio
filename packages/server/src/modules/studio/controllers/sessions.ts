@@ -9,6 +9,7 @@ import { agentDescriptor, agentSupportsSessionModelSwitching, isPluginAgentId } 
 import { withRunUsage } from '../public/usage'
 import { withPersonTaskReturns } from '../services/person/service'
 import { businessEvents } from '../services/webhooks/business-events'
+import { archiveSession, archiveSessions } from '../services/sessions/archive'
 import { publishSessionRemoval } from '../services/notifications/session-removal'
 import { getUsagePricing, saveUsagePricing, validateUsagePricing } from '../services/usage/usage-pricing'
 import { getAggregatedUsageStats } from '../services/usage/usage-stats'
@@ -164,13 +165,19 @@ function filterByAllowedProfiles<T>(ctx: any, items: T[]): T[] {
   })
 }
 
+function sessionAccessError(ctx: any, session: any | null | undefined) {
+  if (ctx.method === 'GET' && ctx.state?.personTaskRead === session?.id) return
+  if (isPersonSession(session?.id) && ownsPersonSession(ctx.state?.user?.id, session)) return
+  if (isPrivatePersonSession(session?.id)) return { status: 404, error: 'Session not found' }
+  if (!session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))) return
+  return { status: 403, error: `Profile "${session.profile || 'default'}" is not available for this user` }
+}
+
 function denySessionAccess(ctx: any, session: any | null | undefined): boolean {
-  if (ctx.method === 'GET' && ctx.state?.personTaskRead === session?.id) return false
-  if (isPersonSession(session?.id) && ownsPersonSession(ctx.state?.user?.id, session)) return false
-  if (isPrivatePersonSession(session?.id)) { ctx.status = 404; ctx.body = { error: 'Session not found' }; return true }
-  if (!session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))) return false
-  ctx.status = 403
-  ctx.body = { error: `Profile "${session.profile || 'default'}" is not available for this user` }
+  const denial = sessionAccessError(ctx, session)
+  if (!denial) return false
+  ctx.status = denial.status
+  ctx.body = { error: denial.error }
   return true
 }
 
@@ -1621,26 +1628,26 @@ export async function rename(ctx: any) {
 }
 
 export async function archive(ctx: any) {
-  const existing = localGetSession(ctx.params.id)
-  if (!existing) {
-    ctx.status = 404
-    ctx.body = { error: 'Session not found' }
+  const result = archiveSession(ctx.params.id, session => sessionAccessError(ctx, session))
+  if ('error' in result) {
+    ctx.status = result.status
+    ctx.body = { error: result.error }
     return
   }
-  if (denySessionAccess(ctx, existing)) return
-  if (existing.source === 'global_agent') {
-    ctx.status = 400
-    ctx.body = { error: 'Global agent sessions cannot be archived' }
-    return
-  }
-  const ok = localSetSessionArchived(ctx.params.id, true)
-  if (!ok) {
-    ctx.status = 500
-    ctx.body = { error: 'Failed to archive session' }
-    return
-  }
-  publishSessionRemoval(existing, 'archived')
   ctx.body = { ok: true }
+}
+
+export async function batchArchive(ctx: any) {
+  const sessions = ctx.request.body?.sessions
+  if (!Array.isArray(sessions) || !sessions.length || sessions.some(item =>
+    typeof item?.id !== 'string' || !item.id.trim() ||
+    typeof item.profile !== 'string' || !item.profile.trim())) {
+    ctx.status = 400
+    ctx.body = { error: 'Expected a non-empty sessions array with id and profile for each entry' }
+    return
+  }
+  // Check ownership per item so one inaccessible session does not reject the rest.
+  ctx.body = { results: await archiveSessions(sessions, session => sessionAccessError(ctx, session)) }
 }
 
 export async function unarchive(ctx: any) {

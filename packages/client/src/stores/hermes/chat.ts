@@ -2540,28 +2540,28 @@ function createChatState(scopedSessionId?: string) {
     return true
   }
 
+  function removeArchivedSessions(ids: string[]) {
+    const archived = new Set(ids)
+    for (const id of archived) {
+      setBackgroundPending(id, 0)
+      clearMessageReference(id)
+      setAbortState(id, null)
+      clearSessionCompletedUnread(id)
+    }
+    sessions.value = sessions.value.filter(s => !archived.has(s.id))
+    if (activeSessionId.value && archived.has(activeSessionId.value)) {
+      if (sessions.value.length > 0) return switchSession(sessions.value[0].id)
+      clearActiveSession()
+    }
+  }
+
   async function archiveSession(sessionId: string): Promise<boolean> {
     const target = sessions.value.find(s => s.id === sessionId)
     const ok = await archiveSessionApi(sessionId)
     if (!ok) return false
-    setBackgroundPending(sessionId, 0)
-    sessions.value = sessions.value.filter(s => s.id !== sessionId)
-    clearMessageReference(sessionId)
-    setAbortState(sessionId, null)
-    if (completedUnreadSessions.value.has(sessionId)) {
-      const next = new Set(completedUnreadSessions.value)
-      next.delete(sessionId)
-      completedUnreadSessions.value = next
-    }
-    if (activeSessionId.value === sessionId) {
-      if (sessions.value.length > 0) {
-        await switchSession(sessions.value[0].id)
-      } else {
-        clearActiveSession()
-      }
-    } else if (target) {
-      await refreshSessionListOnly(sessionProfileFilter.value)
-    }
+    const wasActive = activeSessionId.value === sessionId
+    await removeArchivedSessions([sessionId])
+    if (!wasActive && target) await refreshSessionListOnly(sessionProfileFilter.value)
     return true
   }
 
@@ -5987,6 +5987,7 @@ function createChatState(scopedSessionId?: string) {
     clearProviderFromSessions,
     deleteSession,
     archiveSession,
+    removeArchivedSessions,
     sendMessage,
     stopStreaming,
     respondApproval,

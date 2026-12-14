@@ -1,3 +1,4 @@
+import type { ArchiveResult, ArchiveTarget } from '../../../../shared/session-archive'
 import { request, getApiKey, getBaseUrlValue } from '../client'
 import type { ProviderApiMode } from './provider-api-mode'
 import type { AgentPermissionMode } from './agents'
@@ -567,6 +568,14 @@ export async function renameSession(id: string, title: string): Promise<boolean>
   } catch {
     return false
   }
+}
+
+export async function batchArchiveSessions(sessions: ArchiveTarget[]): Promise<ArchiveResult[]> {
+  const response = await request<{ results: ArchiveResult[] }>('/api/studio/sessions/batch-archive', {
+    method: 'POST',
+    body: JSON.stringify({ sessions }),
+  })
+  return response.results
 }
 
 export async function archiveSession(id: string): Promise<boolean> {

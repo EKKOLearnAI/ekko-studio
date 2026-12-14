@@ -747,6 +747,16 @@ export default {
   },
 
   chat: {
+    archiveSession: 'Arşivle',
+    selectedSessions: '{count} seçili',
+    confirmBatchArchive: "Seçilen {selected} oturumdan {count} tanesi arşivlensin mi? Mesajlar geçmişte kalır ve çalışan görevler devam eder.",
+    batchArchiveSuccess: "{count} oturum arşivlendi",
+    batchArchiveResult: "{count} oturum arşivlendi. Kalan {failed} oturum hâlâ seçili. Gözden geçirmek veya yeniden denemek için kapatın.",
+    archiveGlobalAgent: "Genel aracı oturumları arşivlenemez.",
+    archiveUnavailable: "Bu profilde oturum bulunamadı.",
+    archiveForbidden: "Bu oturumu arşivleme izniniz yok.",
+    archiveWriteFailed: "Arşiv durumu kaydedilemedi. Yeniden deneyin.",
+    archiveUnconfirmed: "Sonuç doğrulanamadı. Güvenle yeniden deneyebilirsiniz.",
     permissionMode: "İzin Modu",
     permissionModeNextTurn: "Sonraki mesajdan itibaren geçerli",
     permissionModeFullAccess: "Tam Erişim",

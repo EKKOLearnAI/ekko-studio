@@ -2,6 +2,7 @@
 import { agentSupportsSurface, agentSupportsAskPermission, agentSupportsSessionModelSwitching } from "@/utils/agent-catalog"
 import { agentMetadata, isNativeCodingAgent, isGlobalOnlyCodingAgent, isPluginAgentId } from '@/utils/agent-catalog'
 import SessionListSidebar from "./SessionListSidebar.vue"
+import SessionBatchArchiveDialog, { type ArchiveItem } from "./SessionBatchArchiveDialog.vue"
 import SessionSelectionToolbar from "./SessionSelectionToolbar.vue"
 import { usePageSidebarState } from "@/composables/usePageSidebar"
 import { useSessionReadState } from '@/composables/useSessionReadState'
@@ -184,6 +185,8 @@ const isBatchMode = ref(false);
 const selectedSessionKeys = ref<Set<string>>(new Set());
 const showBatchDeleteConfirm = ref(false);
 const isBatchDeleting = ref(false);
+const archiveItems = ref<ArchiveItem[] | null>(null);
+const batchLocked = computed(() => isBatchDeleting.value || archiveItems.value !== null);
 
 const { expanded: showSessions, isMobile } = usePageSidebarState(!props.standalone)
 
@@ -1774,11 +1777,11 @@ async function handleDeleteSession(id: string) {
     message.error(t("common.deleteFailed"));
     return;
   }
-  await syncSessionRouteAfterDeletion();
+  await syncSessionRouteAfterRemoval();
   message.success(t("chat.sessionDeleted"));
 }
 
-async function syncSessionRouteAfterDeletion() {
+async function syncSessionRouteAfterRemoval() {
   if (isMobile.value && !chatStore.activeSessionId && chatStore.sessions.length === 0) showSessions.value = false;
   const routeId = router.currentRoute.value.params.sessionId;
   if (!routeId || chatStore.sessions.some(session => session.id === routeId)) return;
@@ -1789,7 +1792,7 @@ async function syncSessionRouteAfterDeletion() {
 }
 
 function toggleBatchMode() {
-  if (isBatchDeleting.value) return;
+  if (batchLocked.value) return;
   isBatchMode.value = !isBatchMode.value;
   if (!isBatchMode.value) {
     selectedSessionKeys.value.clear();
@@ -1802,7 +1805,7 @@ function sessionSelectionKey(session: Pick<Session, "id" | "profile">): string {
 }
 
 function toggleSessionSelection(session: Session) {
-  if (isBatchDeleting.value) return;
+  if (batchLocked.value) return;
   const key = sessionSelectionKey(session);
   if (selectedSessionKeys.value.has(key)) {
     selectedSessionKeys.value.delete(key);
@@ -1819,8 +1822,34 @@ function isSessionSelected(session: Session): boolean {
   return selectedSessionKeys.value.has(sessionSelectionKey(session));
 }
 
+function openBatchArchive() {
+  if (batchLocked.value || showBatchDeleteConfirm.value || !selectedSessionKeys.value.size) return;
+  const sessions = new Map(chatStore.sessions.map(session => [sessionSelectionKey(session), session]));
+  // Freeze exactly what the user is about to confirm, including stale selections.
+  archiveItems.value = Array.from(selectedSessionKeys.value, key => {
+    const session = sessions.get(key);
+    if (!session) {
+      const [profile, id] = key.split("\u0000");
+      return { id, profile, title: "", blocked: "not_found" as const };
+    }
+    return {
+      id: session.id, profile: session.profile || "default", title: session.title,
+      blocked: session.source === "global_agent" ? "global_agent" as const : undefined,
+    };
+  });
+}
+
+async function handleBatchArchived(targets: Pick<Session, "id" | "profile">[]) {
+  const keys = new Set(targets.map(sessionSelectionKey));
+  for (const key of keys) selectedSessionKeys.value.delete(key);
+  if (!selectedSessionKeys.value.size) isBatchMode.value = false;
+  const ids = chatStore.sessions.filter(s => keys.has(sessionSelectionKey(s))).map(s => s.id);
+  // The store updates the active ID before resuming its messages over the socket.
+  await Promise.all([chatStore.removeArchivedSessions(ids), syncSessionRouteAfterRemoval()]);
+}
+
 async function handleBatchDelete() {
-  if (selectedSessionKeys.value.size === 0 || isBatchDeleting.value) return;
+  if (selectedSessionKeys.value.size === 0 || batchLocked.value) return;
 
   const sessionsByKey = new Map(chatStore.sessions.map((session) => [sessionSelectionKey(session), session]));
   const targets = Array.from(selectedSessionKeys.value)
@@ -1835,7 +1864,7 @@ async function handleBatchDelete() {
       const failedIds = new Set(result.errors.map(error => error.id));
       for (const target of targets) if (!failedIds.has(target.id)) chatStore.forgetSession(target.id);
       await chatStore.loadSessions(chatStore.sessionProfileFilter);
-      await syncSessionRouteAfterDeletion();
+      await syncSessionRouteAfterRemoval();
 
       message.success(t("chat.batchDeleteSuccess", { count: result.deleted }));
       if (result.failed > 0) {
@@ -1855,7 +1884,7 @@ async function handleBatchDelete() {
 }
 
 function selectAllSessions() {
-  if (isBatchDeleting.value) return;
+  if (batchLocked.value) return;
   selectedSessionKeys.value.clear();
   for (const session of chatStore.sessions) {
     selectedSessionKeys.value.add(sessionSelectionKey(session));
@@ -2680,6 +2709,9 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
           :selected-count="selectedCount"
           :can-select-all="canSelectAll"
           :deleting="isBatchDeleting"
+          allow-archive
+          :archiving="archiveItems !== null"
+          @archive="openBatchArchive"
           @select-all="selectAllSessions"
           @delete="handleBatchDelete"
           @cancel="toggleBatchMode"
@@ -2873,6 +2905,13 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
       :show="showContextMenu"
       @select="handleContextMenuSelect"
       @clickoutside="handleClickOutside"
+    />
+
+    <SessionBatchArchiveDialog
+      v-if="archiveItems"
+      :items="archiveItems"
+      @archived="handleBatchArchived"
+      @close="archiveItems = null"
     />
 
     <NModal v-model:show="showNewChatSettings">
