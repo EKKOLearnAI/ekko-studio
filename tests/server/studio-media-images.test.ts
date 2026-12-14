@@ -77,7 +77,7 @@ beforeEach(async () => {
   configureProfileConfig({ listProfileNames: () => ['work', 'default'], getActiveProfileName: () => 'work',
     readConfigYamlForProfile: readProfile, getProfileDir: source, providerEnvironmentMap: {},
     safeReadFile: (path: string) => readFile(path, 'utf8') } as any)
-  configureProviderSources({ profiles: fixture.profiles, profileDir: source, environmentKeys: [] })
+  configureProviderSources({ profiles: userId => ({ names: fixture.profiles(userId) }), profileDir: source, environmentKeys: [] })
   const groups = async () => [{ provider, models: [model, 'other/model'], model_meta: { [model]: { disabled: fixture.disabled } } }]
   configureProviderProjection(groups)
   configureSessionAgentRuntime({ getAvailableModelGroups: groups } as any)
