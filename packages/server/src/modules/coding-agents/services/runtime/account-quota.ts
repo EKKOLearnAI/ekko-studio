@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { commandExecution } from '../../../studio/public/windows-command'
-import { AgentTelemetryCache } from '../../../studio/public/agent-telemetry-cache'
+import { AgentTelemetryCache, telemetryExpiresAt } from '../../../studio/public/agent-telemetry-cache'
 import { accountRpc, withCopilotAccountRpc } from './account-cli'
 import { promisify } from 'node:util'
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
@@ -35,6 +35,7 @@ interface QuotaCacheEntry {
   quota: CodingAgentQuotaStatus
   fetchedAt: number
   validUntil?: number
+  account?: CodingAgentTelemetryEntry['account']
 }
 
 type QuotaHistory = { last?: QuotaCacheEntry; rejectedAccessHash?: string }
@@ -774,11 +775,17 @@ type TelemetryOptions = AccountDiscoveryOptions & QuotaFetchDependencies & { ref
 
 export function getCachedCodingAgentTelemetry(id: CodingAgentRuntime, resolveOptions: () => Promise<TelemetryOptions>) {
   const history = quotaHistory(id)
-  // Share in-flight probes, but re-read local credentials after a failed check or sign-out.
-  const collect = async () => getCodingAgentTelemetry(id, await resolveOptions(), history)
-  if (id !== 'antigravity') return telemetryCache.read(id, collect)
-  return telemetryCache.read(id, collect, entry =>
-    entry.quota.error || !entry.account.signedIn ? 0 : history.last?.validUntil)
+  if (id !== 'antigravity') {
+    return telemetryCache.read(id, async () => getCodingAgentTelemetry(id, await resolveOptions(), history))
+  }
+  // Share in-flight probes. On Linux the CLI can switch files or log out outside Studio,
+  // so only reuse completed readings after checking the current credential identity.
+  let cacheByIdentity = false
+  return telemetryCache.read(id, async () => {
+    const options = await resolveOptions()
+    cacheByIdentity = (options.platform || process.platform) === 'linux'
+    return collectTelemetry(id, options, history, cacheByIdentity)
+  }, entry => cacheByIdentity || entry.quota.error || !entry.account.signedIn ? 0 : history.last?.validUntil)
 }
 
 export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}, history = quotaHistory(id)): Promise<CodingAgentTelemetryEntry> {
@@ -789,7 +796,9 @@ export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: Telemet
   return collectTelemetry(id, options, history)
 }
 
-async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOptions, history: QuotaHistory): Promise<CodingAgentTelemetryEntry> {
+async function collectTelemetry(
+  id: CodingAgentRuntime, options: TelemetryOptions, history: QuotaHistory, cacheByIdentity = false,
+): Promise<CodingAgentTelemetryEntry> {
   const quotaAgent = id === 'cursor' && options.cursorCli === 'grok-build' ? 'grok' : id
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
@@ -840,18 +849,29 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
     return antigravityFailure(true)
   }
 
-  if (!options.refresh && cached && now.getTime() < (cached.validUntil ?? Infinity)
-    && now.getTime() - cached.fetchedAt < QUOTA_FRESH_TTL_MS) {
-    const account = cached.quota.plan && !credential.account.plan
-      ? { ...credential.account, plan: cached.quota.plan }
-      : credential.account
-    return { id, account, quota: cached.quota }
+  if (cached && now.getTime() < (cached.validUntil ?? Infinity)) {
+    if (cacheByIdentity && cached.account) return { id, account: cached.account, quota: cached.quota }
+    if (!options.refresh && now.getTime() - cached.fetchedAt < QUOTA_FRESH_TTL_MS) {
+      const account = cached.quota.plan && !credential.account.plan
+        ? { ...credential.account, plan: cached.quota.plan }
+        : credential.account
+      return { id, account, quota: cached.quota }
+    }
   }
 
   try {
     const quota = await fetchLiveQuota(quotaAgent, credential, options, options)
+    const account = quota.plan && !credential.account.plan
+      ? { ...credential.account, plan: quota.plan }
+      : credential.account
     if (!quota.error) {
-      if (identity) history.last = { identity, quota, fetchedAt: now.getTime(), validUntil: credential.accessTokenExpiresAt }
+      if (identity) {
+        history.last = {
+          identity, quota, fetchedAt: now.getTime(),
+          account: cacheByIdentity ? account : undefined,
+          validUntil: cacheByIdentity ? telemetryExpiresAt(credential.accessTokenExpiresAt) : credential.accessTokenExpiresAt,
+        }
+      }
     } else if (cached && (cached.quota.windows.length > 0 || cached.quota.balanceText || cached.quota.extraUsageText)) {
       const stale: CodingAgentQuotaStatus = {
         ...cached.quota,
@@ -865,9 +885,6 @@ async function collectTelemetry(id: CodingAgentRuntime, options: TelemetryOption
         quota: stale,
       }
     }
-    const account = quota.plan && !credential.account.plan
-      ? { ...credential.account, plan: quota.plan }
-      : credential.account
     return { id, account, quota }
   } catch (error) {
     if (id === 'antigravity') {
