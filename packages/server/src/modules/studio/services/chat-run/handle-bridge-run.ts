@@ -1,7 +1,11 @@
+import { withSocketProviderAccount } from '../../public/provider-account'
 import { studioSessionAccount } from '../../contracts/runs/usage'
+import { isPrivatePersonSession } from '../../contracts/person-session'
+import { requirePersonWorkspace } from '../person/workspace'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { hermesStudioMcpCapabilities } from './studio-mcp'
 import { withTaskPlanTurnContext } from '../task-plan-runs'
+import { builtinAgentPermissionModes, isAgentPermissionMode, resolveEffectiveAgentPermissionMode, type AgentPermissionMode } from '../../contracts/agents/permission-mode'
 /**
  * CLI Bridge run handler — handles runs that use the agent bridge
  * to communicate with Hermes CLI agent.
@@ -19,6 +23,7 @@ import type {
   PrimaryAgentBridgeOutput as AgentBridgeOutput,
 } from '../../public/chat-agent-runtime'
 import { contentBlocksToString, convertContentBlocksForAgent, extractTextForPreview, isContentBlockArray } from './content-blocks'
+import { projectReplayToolCalls } from './tool-call-history'
 import { buildCompressedHistory, buildDbSnapshotAwareHistory, forceCompressBridgeHistory, getOrCreateSession, pushState, replaceState } from './compression'
 import {
   calcAndUpdateUsage,
@@ -54,8 +59,6 @@ import type { AuthenticatedUser } from '../../public/auth'
 import { ensureHermesRunWorkspace } from './workspace'
 import { observeRunChatPetEvent } from '../../public/pet-events'
 import { completeWorkspaceRunCheckpoint, startWorkspaceRunCheckpoint } from './workspace-diff-tracker'
-import { resolveAuthorizedProviderRuntimeCredentials } from '../../public/authorized-provider-runtime'
-import { saveEnvValueForProfile } from '../../public/profile-config'
 
 const BRIDGE_USAGE_FLUSH_DELAY_MS = 200
 const BRIDGE_TITLE_EVENT_POLL_INTERVAL_MS = 500
@@ -91,6 +94,7 @@ function parseBackgroundDelegation(
 }
 
 interface BridgeRunMetadata {
+  permissionMode: AgentPermissionMode
   autonomous?: boolean
   delegationId?: string
   queueId?: string
@@ -156,7 +160,7 @@ function addTitleVariants(variants: Set<string>, text: string): void {
 
 function isReplaceableLocalTitle(sessionId: string): boolean {
   const session = getSession(sessionId)
-  if (!session) return false
+  if (!session || session.title_manually_set) return false
   const current = normalizeTitleText(session.title)
   if (!current) return true
   const variants = new Set<string>([''])
@@ -462,10 +466,10 @@ async function ensureBridgeFixedContext(args: {
   }
 }
 
-export async function handleBridgeRun(
+async function handleBridgeRunImpl(
   nsp: ReturnType<Server['of']>,
   socket: Socket,
-  data: { task_plan_context_id?: string; input: string | ContentBlock[]; display_input?: string | ContentBlock[] | null; display_role?: 'user' | 'command'; storage_message?: string; session_id?: string; model?: string; provider?: string; model_groups?: RunModelGroup[]; instructions?: string; workspace?: string | null; category_id?: number | null; source?: string; session_source?: 'global_agent' | 'workflow' | 'group_chat'; queue_id?: string; peerExcludeSocketId?: string; reasoning_effort?: string; push_enabled?: boolean; background_delegation_enabled?: boolean; one_shot_model?: boolean; background_delegation_id?: string; background_claim_id?: string; autonomous?: boolean; onEvent?: (event: string, payload: any) => void },
+  data: { task_plan_context_id?: string; input: string | ContentBlock[]; display_input?: string | ContentBlock[] | null; display_role?: 'user' | 'command'; storage_message?: string; session_id?: string; model?: string; provider?: string; model_groups?: RunModelGroup[]; instructions?: string; workspace?: string | null; category_id?: number | null; source?: string; session_source?: 'global_agent' | 'workflow' | 'group_chat'; queue_id?: string; peerExcludeSocketId?: string; reasoning_effort?: string; permission_mode?: string; push_enabled?: boolean; background_delegation_enabled?: boolean; one_shot_model?: boolean; background_delegation_id?: string; background_claim_id?: string; autonomous?: boolean; onEvent?: (event: string, payload: any) => void },
   profile: string,
   sessionMap: Map<string, SessionState>,
   bridge: AgentBridgeClient,
@@ -500,6 +504,13 @@ export async function handleBridgeRun(
     || instructions
     || getSystemPrompt(undefined, { source: data.session_source || data.source, mcpCapabilities: await hermesStudioMcpCapabilities(profile) })
   const sessionRow = getSession(session_id)
+  const permissionMode = resolveEffectiveAgentPermissionMode({
+    requested: data.permission_mode,
+    stored: sessionRow?.permission_mode,
+    source: runSource,
+    supportedModes: builtinAgentPermissionModes('hermes'),
+    isBot: isPrivatePersonSession(session_id) || Boolean(sessionRow?.bot_type),
+  })
   if (sessionRow && !sessionRow.user_id && socketUser?.id != null) {
     updateSession(session_id, { user_id: String(socketUser.id) })
   }
@@ -510,7 +521,8 @@ export async function handleBridgeRun(
   const requestedWorkspace = callbackContext
     ? callbackContext.workspace
     : sessionRow?.workspace || data.workspace
-  const workspace = await ensureHermesRunWorkspace(profile, requestedWorkspace)
+  const workspace = isPrivatePersonSession(session_id)
+    ? requirePersonWorkspace(String(requestedWorkspace || '')) : await ensureHermesRunWorkspace(profile, requestedWorkspace)
   const shouldEmitWorkspaceUpdate = Boolean(workspace && !sessionRow?.workspace)
   if (sessionRow && !sessionRow.workspace) updateSession(session_id, { workspace })
   const sessionModel = callbackContext?.model || sessionRow?.model || ''
@@ -523,25 +535,10 @@ export async function handleBridgeRun(
     requestedProvider: callbackContext?.provider || data.provider,
     modelGroups: data.model_groups,
     preferRequested: Boolean(callbackContext) || data.one_shot_model === true,
-    preserveAuthorizedProvider: true,
   })
   const resolvedModel = selectedModelConfig.model
   const selectedProvider = selectedModelConfig.provider
-  if (selectedProvider === 'claude-oauth') {
-    // Studio owns OAuth refresh. Resolving here happens before context
-    // estimation can create a cached Python Agent and synchronizes Claude's
-    // fresh access token into the profile ANTHROPIC_TOKEN environment.
-    const credentials = await resolveAuthorizedProviderRuntimeCredentials({
-      profile,
-      provider: selectedProvider,
-      model: resolvedModel,
-    })
-    // Hermes Agent's native Anthropic bridge reads Claude OAuth only from
-    // ANTHROPIC_TOKEN. This is intentionally Claude-specific: no other
-    // authorized provider or provider environment is touched here.
-    await saveEnvValueForProfile(profile, 'ANTHROPIC_TOKEN', credentials.apiKey)
-  }
-  const resolvedProvider = selectedProvider === 'claude-oauth' ? 'anthropic' : selectedProvider
+  const resolvedProvider = selectedProvider
   if (sessionRow && !callbackContext && data.one_shot_model !== true) {
     const updates: { model?: string; provider?: string } = {}
     if (resolvedModel && sessionRow.model !== resolvedModel) updates.model = resolvedModel
@@ -623,7 +620,7 @@ export async function handleBridgeRun(
     if (!getSession(session_id)) {
       const previewText = extractTextForPreview(displayInput || input)
       const preview = previewText.replace(/[\r\n]/g, ' ').substring(0, 100)
-      createSession({ id: session_id, profile, source: runSource, user_id: socketUser?.id, studio_user_id: socketUser?.id, model: resolvedModel, provider: selectedProvider, reasoning_effort: reasoningEffort || '', title: preview, workspace, category_id: data.category_id, push_enabled: data.push_enabled })
+      createSession({ id: session_id, profile, source: runSource, permission_mode: permissionMode, user_id: socketUser?.id, studio_user_id: socketUser?.id, model: resolvedModel, provider: selectedProvider, reasoning_effort: reasoningEffort || '', title: preview, workspace, category_id: data.category_id, push_enabled: data.push_enabled })
     }
     messageId = addMessage({
       session_id,
@@ -648,7 +645,7 @@ export async function handleBridgeRun(
   } else if (!getSession(session_id)) {
     const previewText = displayInput === null ? extractTextForPreview(input) : extractTextForPreview(displayInput || input)
     const preview = previewText.replace(/[\r\n]/g, ' ').substring(0, 100)
-    createSession({ id: session_id, profile, source: runSource, user_id: socketUser?.id, studio_user_id: socketUser?.id, model: resolvedModel, provider: selectedProvider, reasoning_effort: reasoningEffort || '', title: preview, workspace, category_id: data.category_id, push_enabled: data.push_enabled })
+    createSession({ id: session_id, profile, source: runSource, permission_mode: permissionMode, user_id: socketUser?.id, studio_user_id: socketUser?.id, model: resolvedModel, provider: selectedProvider, reasoning_effort: reasoningEffort || '', title: preview, workspace, category_id: data.category_id, push_enabled: data.push_enabled })
   }
 
   socket.join(`session:${session_id}`)
@@ -730,7 +727,7 @@ export async function handleBridgeRun(
   // Inside the run's failure cleanup: a pre-run error (e.g. context window too small) must settle this run.
   try {
     const history = callbackContext
-      ? structuredClone(callbackContext.messages)
+      ? projectReplayToolCalls(structuredClone(callbackContext.messages))
       : await buildCompressedHistory(
         session_id, profile,
         '',
@@ -773,6 +770,7 @@ export async function handleBridgeRun(
       : input
     const bridgeInput = withTaskPlanTurnContext(originalBridgeInput, data.task_plan_context_id, !data.background_delegation_id && !['group_chat', 'workflow', 'global_agent'].includes(data.session_source || data.source || ''))
     const runMetadata: BridgeRunMetadata = {
+      permissionMode,
       autonomous: data.autonomous === true,
       delegationId: data.background_delegation_id,
       queueId: data.queue_id,
@@ -818,6 +816,7 @@ export async function handleBridgeRun(
         ...(resolvedModel ? { model: resolvedModel } : {}),
         ...(resolvedProvider ? { provider: resolvedProvider } : {}),
         ...(workspace ? { workspace } : {}),
+        permission_mode: permissionMode,
         // Creation fallback when this chat is the first operation for the
         // cached AgentSession (for example if context estimation was skipped).
         background_delegation_enabled: backgroundDelegationEnabled,
@@ -902,7 +901,7 @@ export async function handleBridgeRun(
       )
       if (chunk.done) {
         sawTerminalChunk = true
-        void pollBridgeGeneratedTitleAfterRun(bridge, session_id, profile, emit)
+        void pollBridgeGeneratedTitleAfterRun(bridge, session_id, profile, emit, started.run_id)
         break
       }
     }
@@ -1344,7 +1343,9 @@ async function applyBridgeChunkAsync(
     } else if (evType === 'model.usage') {
       recordBridgeModelUsage(sessionId, chunk.run_id, ev, profile, modelContext)
     } else if (evType === 'session.title.updated') {
-      syncBridgeGeneratedTitle(sessionId, (ev as any).title, emit)
+      if ((ev as any).source !== 'derived' && (!(ev as any).run_id || (ev as any).run_id === chunk.run_id)) {
+        syncBridgeGeneratedTitle(sessionId, (ev as any).title, emit)
+      }
     } else if (evType === 'bridge.context.ready') {
       cacheBridgeContext(state, ev, workspace)
       const usage = await calcAndUpdateUsage(sessionId, state, emit)
@@ -1528,6 +1529,15 @@ async function applyBridgeChunkAsync(
       replaceState(sessionMap, sessionId, 'moa.aggregating', payload)
       emit('moa.aggregating', payload)
     } else if (evType === 'approval.requested') {
+      // A reattached worker supplies its original mode. For legacy workers
+      // with no snapshot, keep any direct-chat approval in the user's hands.
+      const effectivePermissionMode = runMetadata?.permissionMode ?? (isAgentPermissionMode(chunk.permission_mode)
+        ? chunk.permission_mode
+        : resolveEffectiveAgentPermissionMode({ requested: 'ask', source: runSource, isBot: isPrivatePersonSession(sessionId) || Boolean(getSession(sessionId)?.bot_type) }))
+      if (effectivePermissionMode === 'full_access' && ev.approval_id) {
+        void bridge.approvalRespond(String(ev.approval_id), 'once').catch(() => {})
+        continue
+      }
       const requestedAt = Date.now()
       const payload = {
         event: 'approval.requested',
@@ -1571,6 +1581,8 @@ async function applyBridgeChunkAsync(
         event: 'clarify.resolved',
         run_id: chunk.run_id,
         clarify_id: ev.clarify_id,
+        resolved: ev.resolved,
+        reason: ev.reason,
       }
       replaceState(sessionMap, sessionId, 'clarify.resolved', payload)
       emit('clarify.resolved', payload)
@@ -1931,26 +1943,35 @@ async function applyBridgeChunkAsync(
   }
 }
 
-async function pollBridgeGeneratedTitleAfterRun(
+export async function pollBridgeGeneratedTitleAfterRun(
   bridge: AgentBridgeClient,
   sessionId: string,
   profile: string,
   emit: (event: string, payload: any) => void,
+  expectedRunId?: string,
 ) {
   if (!shouldPollBridgeGeneratedTitle(sessionId)) return
+  const original = getSession(sessionId)
+  const firstUserId = getFirstSessionMessageByRole(sessionId, 'user')?.id
+  const currentHistory = () => {
+    const current = getSession(sessionId)
+    return Boolean(current && original && current.profile === original.profile && current.history_revision === original.history_revision && getFirstSessionMessageByRole(sessionId, 'user')?.id === firstUserId)
+  }
   const deadline = Date.now() + BRIDGE_TITLE_EVENT_POLL_TIMEOUT_MS
   while (Date.now() < deadline) {
     await delay(BRIDGE_TITLE_EVENT_POLL_INTERVAL_MS)
-    let title = ''
+    if (!shouldPollBridgeGeneratedTitle(sessionId) || !currentHistory()) return
     try {
       const result = await bridge.getSessionTitle(sessionId, profile, { timeoutMs: 2000 })
-      title = normalizeTitleText(result.title)
+      if (expectedRunId && result.run_id && result.run_id !== expectedRunId) continue
+      if (!shouldPollBridgeGeneratedTitle(sessionId) || !currentHistory()) return
+      const title = normalizeTitleText(result.title)
+      // Derived titles are temporary; leave the local fallback replaceable.
+      if (!title || result.source === 'derived') continue
+      syncBridgeGeneratedTitle(sessionId, title, emit)
+      return
     } catch (err) {
       logger.debug(err, '[chat-run-socket] stopped polling bridge generated title for session %s', sessionId)
-      return
-    }
-    if (title) {
-      syncBridgeGeneratedTitle(sessionId, title, emit)
       return
     }
   }
@@ -2110,3 +2131,5 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
     )
   })
 }
+
+export const handleBridgeRun = withSocketProviderAccount(handleBridgeRunImpl)

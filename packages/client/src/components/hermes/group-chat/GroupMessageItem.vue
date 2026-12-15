@@ -154,7 +154,16 @@ const thinkingExpanded = computed(() => {
     if (thinkingOverride.value !== null) return thinkingOverride.value
     return false
 })
-const assistantBody = computed(() => parsedThinking.value.body || props.message.content || '')
+const assistantBody = computed(() => {
+    const { role, finish_reason, content } = props.message
+    if (role === 'assistant' && finish_reason === 'error') {
+        // The code and English fallback travel together in persisted room messages.
+        if (content?.startsWith('Error: [PROFILE_FORBIDDEN] ')) return t('groupChat.profileForbidden')
+        if (content?.startsWith('Error: [PROFILE_NOT_FOUND] ')) return t('groupChat.profileNotFound')
+        if (content?.startsWith('Error: [PROFILE_DIRECTORY_UNREADABLE] ')) return t('groupChat.profileDirectoryUnreadable')
+    }
+    return parsedThinking.value.body || content || ''
+})
 function resolveGroupImageUrl(path: string): string {
     return getGroupChatAttachmentUrl({
         roomId: props.message.roomId || groupChatStore.currentRoomId || '',

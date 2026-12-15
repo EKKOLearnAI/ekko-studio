@@ -9,6 +9,7 @@ export const QODER_DEFINITION = {
   packageName: '@qoder-ai/qodercli',
   docsUrl: 'https://docs.qoder.com/cli/installation',
   acpArgs: ['--acp'],
+  acpFullAccessArgs: ['--acp', '--dangerously-skip-permissions'],
   capabilities: { modes: ['global'], installation: 'npm', images: true, nativeCompact: false, automaticUpdates: true },
 } as const
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vPageNode } from '@/plugins/page-nodes'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -24,7 +25,7 @@ const hasInterrupted = computed(() => props.tools.some(tool => tool.toolStatus =
 </script>
 
 <template>
-  <section class="tool-run-card" :data-run-id="runId">
+  <section v-page-node="() => ({ kind: 'tool', key: runId, text: toolNames })" class="tool-run-card" :data-run-id="runId">
     <button
       type="button"
       class="tool-run-header"

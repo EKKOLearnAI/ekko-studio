@@ -7,6 +7,7 @@ const paths = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   chevron: '<path d="m7 10 5 5 5-5"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.83 2.83 0 0 1 4 4L7 21l-5 1 1-5Z"/>',
   trash: '<path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   shield: '<path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/>',
@@ -38,15 +39,11 @@ export function nativeDeviceHtml(kind: 'button' | 'manager' | 'action'): string 
       <footer class="manager-footer">${icons.shield}<span id="storage-note"></span></footer>
     </main>` : `
     <main class="action-shell" id="action-shell">
-      <header class="action-header"><span id="action-icon" class="hero-icon">${icons.arrow}</span><p class="eyebrow">STUDIO</p><h1 id="action-title"></h1></header>
+      <header class="action-header"><span class="hero-icon">${icons.trash}</span><p class="eyebrow">STUDIO</p><h1 id="action-title"></h1></header>
       <section class="target-device surface-card"><span id="target-icon" class="device-icon"></span><div class="info"><p id="target-caption" class="eyebrow"></p><strong id="target-name"></strong><p id="target-address" class="address"></p></div></section>
       <p id="action-hint" class="muted action-hint"></p>
-      <section id="progress" hidden aria-label="Studio" role="status" aria-live="polite">
-        <div class="progress-status"><span class="spinner" aria-hidden="true"></span><strong id="progress-title" tabindex="-1"></strong><span id="elapsed" class="muted" aria-live="off"></span></div>
-        <ol class="progress-steps"><li id="step-check"><span class="step-mark"></span><span id="check-label"></span></li><li id="step-restart"><span class="step-mark"></span><span id="restart-label"></span></li></ol>
-      </section>
       <div id="action-error" class="notice error" role="alert" hidden></div>
-      <footer class="action-footer"><button id="action-cancel"></button><button id="action-new"></button><button id="action-confirm" class="primary"></button></footer>
+      <footer class="action-footer"><button id="action-cancel"></button><button id="action-confirm" class="danger"></button></footer>
     </main>`
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
@@ -96,6 +93,7 @@ h2 { font-size:13px; font-weight:600; }
 .menu-item { justify-content:flex-start; width:100%; text-align:start; border:0; padding:8px; gap:8px; font-size:12px; border-radius:var(--device-radius); }
 .menu-item svg { width:15px; height:15px; color:var(--device-secondary); }
 .menu-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.menu-source { color:var(--device-accent); font-size:10px; font-weight:500; }
 .menu-check { width:14px; }
 .menu-check svg { color:var(--device-accent); }
 #device-menu hr { border:0; border-top:var(--device-borderWidth) solid var(--device-overlayBorder); margin:4px 0; }
@@ -133,15 +131,7 @@ input::placeholder { color:var(--device-secondary); }
 .action-hint { margin-bottom:18px; }
 .action-footer { margin-top:auto; padding-top:20px; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .action-footer button { min-width:80px; }
-.progress-status { display:flex; align-items:center; gap:8px; font-size:13px; }
-#elapsed { margin-inline-start:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .spinner { display:inline-block; width:16px; height:16px; flex-shrink:0; border:2px solid color-mix(in srgb,var(--device-accent) 20%,transparent); border-top-color:var(--device-accent); border-radius:50%; animation:device-spin .75s linear infinite; }
-.progress-steps { display:flex; padding:0; margin:18px 0 0; list-style:none; font-size:11px; color:var(--device-secondary); gap:16px; }
-.progress-steps li { display:flex; align-items:center; gap:6px; flex:1; }
-.step-mark { display:grid; place-items:center; width:18px; height:18px; border:1px solid var(--device-border); border-radius:50%; font-size:10px; }
-.progress-steps .active { color:var(--device-text); }
-.progress-steps .active .step-mark,.progress-steps .done .step-mark { color:var(--device-accent); border-color:var(--device-accent); background:color-mix(in srgb,var(--device-accent) 10%,transparent); }
-.step-mark svg { width:12px; height:12px; }
 #action-error { margin:0; }
 :dir(rtl) .icon-arrow { transform:scaleX(-1); }
 @keyframes device-spin { to { transform:rotate(360deg); } }
@@ -152,7 +142,7 @@ input::placeholder { color:var(--device-secondary); }
 const api = window.studioDevices;
 const icons = ${JSON.stringify(icons)};
 const $ = id => document.getElementById(id);
-let labels, latest, working = false, listSignature = '', notice = null;
+let labels, latest, editing, working = false, listSignature = '', notice = null;
 const number = value => new Intl.NumberFormat(latest.locale).format(value);
 function icon(name) { const template = document.createElement('template');template.innerHTML = icons[name];return template.content.firstChild; }
 function text(id, value) { if ($(id)) $(id).textContent = value; }
@@ -175,7 +165,7 @@ function status(value, error = false) {
  if (!notice) { el.hidden = true;el.textContent = ''; } else paintStatus();
 }
 function makeButton(label, action, iconName) {
- const el = document.createElement('button');el.type = 'button';el.disabled = working || latest.busy;
+ const el = document.createElement('button');el.type = 'button';el.disabled = working;
  if (iconName) el.append(icon(iconName));
  if (label) { const span = document.createElement('span');span.textContent = label;el.append(span); }
  el.addEventListener('click', () => perform(action));return el;
@@ -189,37 +179,61 @@ function applyAppearance(appearance) {
   if (typeof value === 'string' && value.length <= 256 && !/url|var[(]|[{};<>]/i.test(value) && CSS.supports(property,value)) document.documentElement.style.setProperty('--device-'+key,value);
  }
 }
+function openButton(device, label, iconName) {
+ // Start opening independently of the short add/remove form actions.
+ const button = makeButton(label, () => {
+  void api.open(device.id, device.peerId).catch(error => status(error, true));
+ }, iconName);
+ button.dataset.action = 'open';
+ if (device.peerId ? device.opening : latest.opening.includes(device.id)) {
+  button.disabled = true;
+  button.setAttribute('aria-busy','true');
+  button.firstElementChild.replaceWith(Object.assign(document.createElement('span'),{className:'spinner'}));
+  if (label) button.lastElementChild.textContent = labels.busy;
+ }
+ return button;
+}
 function renderToolbar(data) {
  const current = data.state.devices.find(device => device.id === data.state.activeDeviceId);
- const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || labels.local;
- const phase = data.operation?.stage === 'restarting' ? labels.restarting : labels.busy;
- text('device-label', data.busy ? phase : name);$('device-label').dir = 'auto';
- $('toolbar-icon').replaceChildren(data.busy ? Object.assign(document.createElement('span'),{className:'spinner'}) : icon(data.state.activeServerUrl ? 'server' : 'monitor'));
- $('device-button').title = data.busy ? phase : name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
- $('device-button').setAttribute('aria-label', labels.title + ': ' + (data.busy ? phase : name));
- $('device-button').setAttribute('aria-busy', String(data.busy));$('device-button').disabled = data.busy;
+ const name = data.failed ? labels.title : current ? current.name : data.state.activeServerUrl || data.state.localName || labels.local;
+ text('device-label', name);$('device-label').dir = 'auto';
+ $('toolbar-icon').replaceChildren(icon(data.state.activeServerUrl ? 'server' : 'monitor'));
+ $('device-button').title = name + (data.state.activeServerUrl ? '\\n' + data.state.activeServerUrl : '') + '\\n' + labels.manageTitle;
+ $('device-button').setAttribute('aria-label', labels.title + ': ' + name);
  $('device-button').setAttribute('aria-expanded', String(data.menuOpen));
- const menu = $('device-menu');menu.hidden = !data.menuOpen;menu.replaceChildren();
- for (const device of [{id:null,name:labels.local}, ...data.state.devices]) {
+ const menu = $('device-menu');
+ const focused = data.menuOpen && menu.contains(document.activeElement) ? document.activeElement : null;
+ menu.hidden = !data.menuOpen;menu.replaceChildren();
+ for (const device of [{id:null,name:data.state.localName || labels.local}, ...data.state.devices]) {
   const active = device.id === null ? data.state.activeServerUrl === null : data.state.activeDeviceId === device.id;
-  const item = makeButton('', () => active ? api.dismiss() : api.switchTo(device.id), device.id === null ? 'monitor' : 'server');
-  item.className = 'menu-item';item.setAttribute('role','menuitemradio');item.setAttribute('aria-checked',String(active));item.dataset.deviceId = device.id || 'local';
-  item.title = device.name + (device.serverUrl ? '\\n' + device.serverUrl : '');
+  const symbol = device.id === null ? 'monitor' : 'server';
+  const item = active ? makeButton('', () => api.dismiss(), symbol) : openButton(device, '', symbol);
+  item.className = 'menu-item';item.setAttribute('role','menuitem');if (active) item.setAttribute('aria-current','true');item.dataset.deviceId = device.id || 'local';
+  item.title = (active ? labels.current : labels.open) + ' · ' + device.name + (device.serverUrl ? '\\n' + device.serverUrl : '');
   const name = document.createElement('span');name.className = 'menu-name';name.dir = 'auto';name.textContent = device.name;
-  const check = document.createElement('span');check.className = 'menu-check';if (active) check.append(icon('check'));
-  item.append(name,check);menu.append(item);
+  const check = document.createElement('span');check.className = 'menu-check';check.append(icon(active ? 'check' : 'arrow'));
+  item.append(name);
+  if (device.peerId) {
+   item.dataset.peerId = device.peerId;
+   const source = document.createElement('span');source.className = 'menu-source';source.textContent = 'Tailscale';item.append(source);
+  }
+  item.append(check);menu.append(item);
  }
  menu.append(document.createElement('hr'));
  const manage = makeButton(labels.manageTitle, () => api.manage(), 'plus');manage.className = 'menu-item menu-manage';manage.setAttribute('role','menuitem');menu.append(manage);
+ if (focused) {
+  const next = [...menu.querySelectorAll('button:not(:disabled)')].find(button => button.dataset.deviceId === focused.dataset.deviceId);
+  (next || $('device-button')).focus();
+ }
 }
 function renderManager(data) {
  text('title', labels.manageTitle);text('description', labels.description);text('list-title',labels.savedDevices + ' · ' + number(data.state.devices.length+1));
- text('toggle-add-label',labels.add);text('add-title',labels.add);text('name-label',labels.name);text('address-label',labels.address);text('add',labels.add);text('add-hint',labels.addHint);text('storage-note',labels.storedLocally);
+ text('toggle-add-label',labels.add);text('add-title',editing ? labels.rename : labels.add);text('name-label',labels.name);text('address-label',labels.address);text('add',editing ? labels.save : labels.add);text('add-hint',editing ? labels.storedLocally : labels.addHint);text('storage-note',labels.storedLocally);
  $('hide-add').title = labels.close;$('hide-add').setAttribute('aria-label', labels.close);
- const signature = JSON.stringify([data.state,data.busy,working,data.failed,labels]);
+ const signature = JSON.stringify([data.state,data.opening,working,data.failed,labels]);
  if (signature !== listSignature) {
   listSignature = signature;const list = $('devices');list.replaceChildren();
-  for (const device of data.failed ? [] : [{id:null,name:labels.local,serverUrl:''}, ...data.state.devices]) {
+  for (const device of data.failed ? [] : [{id:null,name:data.state.localName || labels.local,serverUrl:''}, ...data.state.devices]) {
    const active = device.id === null ? data.state.activeServerUrl === null : data.state.activeDeviceId === device.id;
    const card = document.createElement('article');card.className = 'device surface-card';card.dataset.deviceId = device.id || 'local';card.dataset.current = String(active);
    const badge = document.createElement('span');badge.className = 'device-icon';badge.append(icon(device.id ? 'server' : 'monitor'));
@@ -228,46 +242,30 @@ function renderManager(data) {
    const address = document.createElement('div');address.className = 'address';address.dir = device.serverUrl ? 'ltr' : 'auto';address.textContent = device.serverUrl || labels.localHint;info.append(address);
    const actions = document.createElement('div');actions.className = 'actions';
    if (active) { const tag = document.createElement('span');tag.className = 'current';tag.append(icon('check'), document.createTextNode(labels.current));actions.append(tag); }
-   else { const connect = makeButton(labels.switch, () => api.switchTo(device.id), 'arrow');connect.dataset.action = 'switch';actions.append(connect); }
-   if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active;actions.append(remove); }
+   else actions.append(openButton(device, labels.open, 'arrow'));
+   const edit = makeButton('', () => showForm(device), 'edit');
+   edit.className = 'icon-button';edit.dataset.action = 'rename';edit.title = labels.rename;
+   edit.setAttribute('aria-label', labels.rename + ' ' + device.name);actions.append(edit);
+   if (device.id) { const remove = makeButton('', () => api.remove(device.id), 'trash');remove.className = 'icon-button';remove.dataset.action = 'remove';remove.title = active ? labels.active : labels.remove;remove.setAttribute('aria-label', labels.remove + ' ' + device.name);remove.disabled ||= active || data.opening.includes(device.id);actions.append(remove); }
    card.append(badge,info,actions);list.append(card);
   }
  }
- for (const el of document.querySelectorAll('input,form button,#toggle-add')) el.disabled = working || data.busy || data.failed;
+ for (const el of document.querySelectorAll('input,form button,#toggle-add')) el.disabled = working || data.failed;
  $('toggle-add').setAttribute('aria-expanded',String(!$('add-form').hidden));
  if (data.failed) status('REMOTE_DEVICE_FAILED',true);
 }
 function renderAction(data) {
  const operation = data.operation;if (!operation) return;
- const switching = operation.kind === 'switch';const pending = operation.stage === 'confirm';const checking = operation.stage === 'checking';const restarting = operation.stage === 'restarting';const failed = operation.stage === 'error';
- $('action-shell').setAttribute('aria-busy',String(data.busy));
- $('action-icon').replaceChildren(icon(switching ? 'arrow' : 'trash'));
- text('action-title',switching ? labels.switchTitle : labels.deleteTitle);
+ const failed = !!operation.error;
+ text('action-title',labels.deleteTitle);
  text('target-caption',labels.target);text('target-name',operation.target.name);$('target-name').title = operation.target.name;$('target-name').dir = 'auto';
- text('target-address',operation.target.serverUrl || labels.localHint);$('target-address').title = operation.target.serverUrl || labels.localHint;$('target-address').dir = operation.target.serverUrl ? 'ltr' : 'auto';
- $('target-icon').replaceChildren(icon(operation.target.serverUrl ? 'server' : 'monitor'));
- text('action-hint',pending ? (switching ? labels.hint : labels.deleteConfirm) : failed ? '' : restarting ? labels.restartHint : labels.checkingHint);
- $('action-hint').hidden = failed;
- $('progress').hidden = !data.busy;
- text('progress-title',restarting ? labels.restarting : operation.target.serverUrl ? labels.busy : labels.preparing);
- text('check-label',labels.checkConnection);text('restart-label',labels.restartStudio);
- $('step-check').className = restarting ? 'done' : 'active';$('step-restart').className = restarting ? 'active' : '';
- $('step-check').firstElementChild.replaceChildren(restarting ? icon('check') : document.createTextNode(number(1)));$('step-restart').firstElementChild.textContent = number(2);
+ text('target-address',operation.target.serverUrl);$('target-address').title = operation.target.serverUrl;$('target-address').dir = 'ltr';
+ $('target-icon').replaceChildren(icon('server'));
+ text('action-hint',labels.deleteConfirm);
  text('action-error',failed ? errorText(operation.error) : '');$('action-error').hidden = !failed;
  $('action-cancel').textContent = failed ? labels.close : labels.cancel;
- $('action-cancel').hidden = data.busy;$('action-confirm').hidden = data.busy;
- $('action-new').textContent = labels.openNew;
- $('action-new').hidden = !switching || data.busy;
- $('action-new').disabled = working || data.busy;
- $('action-confirm').textContent = failed ? labels.retry : switching ? labels.openCurrent : labels.remove;
- $('action-confirm').className = switching ? 'primary' : 'danger';
- $('action-confirm').disabled = working || data.busy;$('action-cancel').disabled = working || data.busy;
- updateElapsed();
-}
-function updateElapsed() {
- const op = latest?.operation;if (!$('elapsed') || !op?.startedAt) return;
- const seconds = Math.max(0,Math.floor((Date.now()-op.startedAt)/1000));
- text('elapsed', labels.elapsed.replace('{seconds}',number(seconds)));
+ $('action-confirm').textContent = failed ? labels.retry : labels.remove;
+ $('action-confirm').disabled = working;$('action-cancel').disabled = working;
 }
 function render(data) {
  latest = data;labels = data.labels;document.documentElement.lang = data.locale;document.documentElement.dir = data.locale === 'ar' ? 'rtl' : 'ltr';applyAppearance(data.appearance);
@@ -276,7 +274,7 @@ function render(data) {
 }
 async function refresh() { try { render(await api.state()); } catch { if (labels) status('REMOTE_DEVICE_FAILED',true); } }
 async function perform(action) {
- if (working || latest.busy) return;
+ if (working) return;
  working = true;render(latest);status('');
  try { await action(); } catch (error) { status(error,true); }
  finally { working = false;await refresh(); }
@@ -293,17 +291,37 @@ if ($('device-button')) {
   }
  });
 }
+function showForm(device) {
+ editing = device;
+ $('add-form').reset();
+ $('address').parentElement.hidden = !!device;
+ $('add-form').hidden = false;
+ $('name').value = device ? device.name : '';
+ render(latest);
+ requestAnimationFrame(() => { $('name').focus();$('name').select(); });
+}
+function hideForm() {
+ editing = undefined;
+ $('add-form').hidden = true;
+ $('toggle-add').setAttribute('aria-expanded','false');
+}
 if ($('add-form')) {
- const setAddOpen = open => { $('add-form').hidden = !open;$('toggle-add').setAttribute('aria-expanded',String(open));if (open) $('name').focus(); };
- $('toggle-add').addEventListener('click', () => setAddOpen($('add-form').hidden));$('hide-add').addEventListener('click', () => setAddOpen(false));
- $('add-form').addEventListener('submit', event => { event.preventDefault();void perform(async () => { await api.add({name:$('name').value,serverUrl:$('address').value});$('add-form').reset();setAddOpen(false);status('saved'); }); });
+ $('toggle-add').addEventListener('click', () => $('add-form').hidden || editing ? showForm() : hideForm());
+ $('hide-add').addEventListener('click', hideForm);
+ $('add-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void perform(async () => {
+   if (editing) await api.rename(editing.id,$('name').value);
+   else await api.add({name:$('name').value,serverUrl:$('address').value});
+   if (!editing) status('saved');
+   hideForm();
+  });
+ });
 }
 if ($('action-confirm')) {
- $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'current')));
- $('action-new').addEventListener('click', () => perform(() => api.confirm(latest.operation.token, 'new')));
+ $('action-confirm').addEventListener('click', () => perform(() => api.confirm(latest.operation.token)));
  $('action-cancel').addEventListener('click', () => api.cancel(latest.operation.token));
- document.addEventListener('keydown', event => { if (event.key === 'Escape' && !latest.busy) void api.cancel(latest.operation.token); });
- setInterval(updateElapsed,1000);
+ document.addEventListener('keydown', event => { if (event.key === 'Escape') void api.cancel(latest.operation.token); });
 }
 api.onChange(refresh);void refresh();
 </script></body></html>`

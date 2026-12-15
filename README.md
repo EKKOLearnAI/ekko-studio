@@ -1,25 +1,20 @@
+<h1 align="center">Ekko Studio</h1>
+
 <p align="center">
-  <strong>Ekko Studio</strong>
+  Run Ekko Agent, <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Claude Code, and Codex on your own machine.<br/>
+  Give a BOT its own workspace, bring agents into a group chat, or connect their steps in a visual workflow.<br/>
+  Open Studio on desktop or the web and follow the same work from your phone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">Download desktop</a> ·
+  <a href="https://ekkostudio.xyz/#download">Download for iOS / Android</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="./README_zh.md">中文</a>
 </p>
 
 <p align="center">
-  A local-first AI workspace for multi-agent chat, coding, and visual workflows.<br/>
-  Available as a desktop app and self-hosted web console, with support for<br/>
-  <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Ekko Agent, and 14 coding-agent integrations, including Claude Code and Codex.<br/>
-  Bring conversations, group collaboration, voice, files, and devices together in one place.
-</p>
-
-<p align="center">
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">Download Ekko Studio Desktop</a>
-  ·
-  <a href="https://ekkostudio.xyz/#/docs/getting-started">Documentation</a>
-  ·
-  <code>npm install -g ekko-studio && ekko-studio-web start</code>
-</p>
-
-<p align="center">
-  <img src="./docs/screenshots/overview/new-chat.png" alt="Ekko Studio new-chat page with Agent cards and a shared composer" width="960"/>
+  <a href="./docs/screenshots/overview/bot.png"><img src="./docs/screenshots/overview/bot.png" alt="New BOT role with character selection and a draft for a release assistant" width="960"/></a>
 </p>
 
 <p align="center">
@@ -28,32 +23,28 @@
   <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="stars"/></a>
 </p>
 
-Ekko Studio was previously named Hermes Studio / Hermes Web UI. The GitHub
-repository is `EKKOLearnAI/ekko-studio`. The primary npm package is
-`ekko-studio`, with the `ekko-studio-web` command. The legacy `hermes-web-ui`
-package and command remain supported and receive the same releases.
-
 ## Screenshots
 
-Captured from the **v0.7.33** client on 2026-10-10. Chat, workflows, and Skills use demo data; Agent versions reflect a local installation. See [capture notes](./docs/screenshots/overview/README.md).
+### On your phone
 
-| Visual workflows | Agent Manager |
+Choose an Agent for a conversation, give a BOT a name and character, or browse the plugin catalog. These screens are from the mobile H5 preview of App 1.1.1.
+
+<p align="center">
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="The new chat screen with Ekko selected in the Agent picker" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="A new BOT with a character, name, and draft first message" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="The plugin catalog showing MIMO Code and Obsidian Notes MCP" width="30%"/></a>
+</p>
+
+The official download page lists the Android APK, Google Play, and App Store options under **App**. [Download Ekko Studio for your phone](https://ekkostudio.xyz/#download)
+
+### Desktop and web
+
+| Start a conversation | Build a workflow |
 | --- | --- |
-| [![Visual workflow connecting research, coding, and review](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) | [![Agent Manager with built-in and coding-agent integrations](./docs/screenshots/overview/agent-manager.png)](./docs/screenshots/overview/agent-manager.png) |
-| Connect agent steps and add a human approval gate. | Manage agent installations, settings, and updates in one place. |
+| [![Agent picker with Ekko selected and a draft message](./docs/screenshots/overview/new-chat.png)](./docs/screenshots/overview/new-chat.png) | [![Three idle workflow nodes for outlining, drafting, and reviewing release notes](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) |
+| Choose an Agent, workspace, and permission mode before sending. | Connect Claude and Codex, with an approval gate before the final review. |
 
-<details>
-<summary>Explore chat progress and Skills</summary>
-
-Follow a task in the conversation, including its plan and per-turn usage.
-
-![Ekko Studio conversation with a completed task plan and usage summary](./docs/screenshots/overview/workspace.png)
-
-Browse installed skills, read their instructions, and enable them as needed.
-
-![Ekko Agent Skills browser showing the GitHub skill](./docs/screenshots/overview/skills.png)
-
-</details>
+[Screenshot sources and versions](./docs/screenshots/overview/README.md)
 
 ## Core Capabilities
 
@@ -64,7 +55,9 @@ Browse installed skills, read their instructions, and enable them as needed.
 | Agent control planes | Keeps Hermes profiles, providers, models, memory, skills, plugins, jobs, Kanban, channels, and runtime management in their owning agent module. |
 | Automation | Builds executable visual workflows and connects the supported runtimes through schedules, approval gates, group-chat rooms, platform channels, and MCP servers. |
 | Workspace tools | Provides a file browser, web terminal, Desktop Agent Browser, screenshot capture, voice input/output, coding-agent runners, device discovery, Journey graph, and performance views. |
-| Distribution | Ships as a desktop app for Windows/macOS/Linux, an npm CLI package, and a Docker image. |
+| BOT assistants | Name a BOT, choose its workspace and execution Agent, and track the tasks it delegates. |
+| Plugins | Add agents, tools, and workspace pages through the [Plugin Center](./docs/plugins.md). |
+| Distribution | Run Studio on Windows, macOS, or Linux, or self-host with npm or Docker. Connect from the iOS or Android companion app. |
 
 ## Supported Agents
 
@@ -251,7 +244,7 @@ See [JEV configuration and integration status](./docs/jev.md).
 
 - Device and LAN peer views for local-network discovery and peer tooling
 - MCP manager for the managed `ekko-studio-*` servers, profile injection, and `api` / `browser` / `devices` / `use` / `plan` toolsets; task plans and clarification use the dedicated `ekko-studio-interaction` server
-- Runtime version and version-preview tooling for testing newer builds in isolation
+- Runtime version management; isolated Studio version previews are provided by the independent Version Preview plugin
 - Performance monitor views for super administrators
 
 ### Authentication
@@ -354,7 +347,16 @@ Desktop auto-updates read the latest feed from
 unavailable, the updater falls back to
 `https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download`.
 
+### Connect the mobile app
+
+1. Open the [official download page](https://ekkostudio.xyz/#download) and select **App**. Install from the App Store or Google Play, or download the Android APK.
+2. With Studio running on your computer, open **Device connections → App → Scan to add**. Choose **LAN connection** or **Cloud connection**, then scan the pairing QR code with the mobile app.
+
+For connection options and account requirements, see [App connectivity](./docs/app-relay.md).
+
 ### npm
+
+Ekko Studio was previously named Hermes Studio / Hermes Web UI.
 
 ```bash
 npm install -g ekko-studio
@@ -439,6 +441,9 @@ These variables configure Ekko Studio, its local Hermes runtime integration, and
 | `HERMES_AGENT_BRIDGE_CONNECT_RETRY_MS` | `5000` | Short retry window for connecting to the bridge socket. |
 | `HERMES_AGENT_BRIDGE_STARTUP_TIMEOUT_MS` | `120000` | Timeout while waiting for the Python bridge to become ready. |
 | `HERMES_DSH_READY_TIMEOUT_MS` | `180000` | DSH configuration helper startup/readiness budget in milliseconds, including its native authentication/frontend probes. Set a positive integer up to `2147483647`; invalid values use the default. For slower plugin-heavy starts, use e.g. `360000`. The two per-request probe timeouts stay at 5 seconds. |
+| `EKKO_STUDIO_DSH_ACP_TIMEOUT_MS` | `60000` | Per-request budget for DSH ACP initialization, session creation/restoration and configuration. For slow starts, use e.g. `240000`. Prompt generation has no request timeout; session close keeps its separate 10-second budget. Compatibility alias: `HERMES_DSH_ACP_TIMEOUT_MS`. |
+| `EKKO_STUDIO_ACP_TIMEOUT_MS` | `60000` | Independent per-request budget for other native ACP agents' initialization, session creation/restoration and model/effort selection. Prompt generation has no request timeout. Compatibility alias: `HERMES_ACP_TIMEOUT_MS`. |
+| `EKKO_STUDIO_AGENT_MODEL_DISCOVERY_TIMEOUT_MS` | `20000` | Total deadline for each native model-discovery subprocess, across all request/response exchanges, independent of both ACP chat request budgets. For slow discovery, use e.g. `240000`. An explicit internal `timeoutMs` override takes precedence over both environment names. Compatibility alias: `HERMES_AGENT_MODEL_DISCOVERY_TIMEOUT_MS`. |
 | `HERMES_AGENT_BRIDGE_STOP_ON_SHUTDOWN` | enabled | Stop the bridge broker during Studio shutdown and restart. Set `0`, `false`, `no`, or `off` to keep the bridge across restarts. |
 | `HERMES_AGENT_BRIDGE_AUTO_RESTART` | enabled | Auto-restart the bridge broker after unexpected exit. Set `0`, `false`, `no`, or `off` to disable. |
 | `HERMES_AGENT_BRIDGE_RESTART_DELAY_MS` | `1000` | Base delay for bridge auto-restart backoff. |
@@ -466,6 +471,25 @@ These variables configure Ekko Studio, its local Hermes runtime integration, and
 | `HERMES_WEB_UI_PREVIEW_AGENT_BRIDGE_ENDPOINT` | isolated preview endpoint | Directly overrides the Version Preview broker endpoint. |
 | `HERMES_WEB_UI_BACKEND_PORT` | `8648` | Backend port used by the Vite dev proxy. |
 | `HERMES_WEB_UI_FRONTEND_PORT` | `8649` | Frontend Vite dev server port. |
+
+For the three `EKKO_STUDIO_*_TIMEOUT_MS` settings above, Studio uses the first
+valid value: the new name, then its `HERMES_*` compatibility alias, then the
+listed default. Values are converted with `Number` and must be integer
+milliseconds in `1..2147483647`; missing, empty, zero, negative, fractional,
+non-finite or overflowing values are skipped. This preserves legacy numeric
+parsing (including surrounding whitespace, scientific notation and hexadecimal).
+The old names remain supported; existing `HERMES_DSH_READY_TIMEOUT_MS`, state
+paths, authentication and Hermes Agent settings are unchanged. The new prefix
+identifies these budgets as Studio-owned Coding Agent settings.
+
+Set them in the **Studio server process environment** and restart the server.
+For npm, for example: `EKKO_STUDIO_DSH_ACP_TIMEOUT_MS=240000 ekko-studio-web restart`.
+For Desktop, fully quit the app and launch it with the variables in its environment;
+remote Desktop clients must configure the remote server. Adding them only to a
+Hermes profile's `.env` or to an agent subprocess does not configure Studio's
+parent-process timers. The supplied [Docker Compose setup](docs/docker.md)
+forwards both new and legacy names from the shell or Compose `.env`; recreate the
+container after changing them. With `docker run`, pass them explicitly using `-e`.
 
 ### CLI Commands
 

@@ -9,6 +9,7 @@ export const COPILOT_DEFINITION = {
   packageName: '@github/copilot',
   docsUrl: 'https://docs.github.com/en/copilot/get-started/cli-quickstart',
   acpArgs: ['--acp'],
+  acpFullAccessArgs: ['--acp', '--allow-all'],
   capabilities: { modes: ['scoped', 'global'], installation: 'npm', images: true, nativeCompact: false, automaticUpdates: true },
 } as const
 

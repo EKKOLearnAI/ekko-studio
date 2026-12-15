@@ -9,7 +9,7 @@ import type { AgentMessage, ModelClient, ModelRequest, ModelResponse, ModelUsage
 import { AgentToolRegistry } from '../tools/registry'
 import { createSkillTools } from '../tools/skills'
 import type { EkkoRuntimeLogContext, EkkoRuntimeLogger } from '../logging/runtime-logger'
-import type { EkkoExternalSkillDirectory } from './external-directories'
+import type { EkkoExternalSkillDirectory, EkkoSkillDiscoverySettings } from './external-directories'
 import { currentEkkoJevRun } from '../jev/client'
 import { shouldReviewSkills } from './jev'
 
@@ -22,6 +22,7 @@ export interface SkillReviewUsageEvent {
 
 export interface SkillReviewScheduleInput {
   modelClient: ModelClient
+  skillDiscovery?: EkkoSkillDiscoverySettings
   model?: string
   messages: AgentMessage[]
   requestLogger?: EkkoRuntimeLogger
@@ -121,6 +122,7 @@ export class SkillReviewService {
           runId: reviewId,
           signal,
           skillMutationSource: 'background-review',
+          skillDiscovery: input.skillDiscovery,
         })
         if (toolCall.name === 'skill_manage' && result.ok) mutations += 1
         messages.push(createToolResultMessage(toolCall.id, result.content, toolCall.name, result.contentParts))

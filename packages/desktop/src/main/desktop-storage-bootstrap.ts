@@ -5,6 +5,7 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
+import { resolveStudioHome } from './studio-home'
 
 export function configureEarlyDesktopStorage(
   host: Pick<typeof app, 'setPath'>,
@@ -17,7 +18,7 @@ export function configureEarlyDesktopStorage(
   }
   // Match webUiHome without importing paths/remote-server (those import other
   // Desktop modules). Preserve the legacy local default Session for normal users.
-  const root = resolve(env.HERMES_WEB_UI_HOME?.trim() || resolve(userHome, '.hermes-web-ui'))
+  const root = resolveStudioHome(env, userHome)
   let savedRemote = false
   try {
     const value = JSON.parse(readFileSync(resolve(root, 'desktop-remote-server.json'), 'utf8')).serverUrl

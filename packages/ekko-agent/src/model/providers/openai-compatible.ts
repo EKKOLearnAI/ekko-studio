@@ -209,6 +209,11 @@ export class OpenAICompatibleModelClient implements ModelClient {
 
           const chunk = parseJson<OpenAIChatResponse>(event)
           if (!chunk) continue
+          if (chunk.error) {
+            throw new ModelProviderError(chunk.error.message ?? 'Model provider returned an error.', {
+              provider: this.provider, details: chunk.error,
+            })
+          }
           responseId = chunk.id ?? responseId
           responseModel = chunk.model ?? responseModel
 
@@ -236,8 +241,8 @@ export class OpenAICompatibleModelClient implements ModelClient {
           for (const toolCallDelta of choice.delta?.tool_calls ?? []) {
             const index = toolCallDelta.index ?? 0
             const current = toolCalls.get(index) ?? { id: '', name: '', argumentsText: '' }
-            current.id = toolCallDelta.id ?? current.id
-            current.name = toolCallDelta.function?.name ?? current.name
+            current.id = toolCallDelta.id || current.id
+            current.name = toolCallDelta.function?.name || current.name
             current.argumentsText += toolCallDelta.function?.arguments ?? ''
             toolCalls.set(index, current)
           }
@@ -381,7 +386,7 @@ export function toOpenAIChatPayload(config: ModelProviderConfig, request: ModelR
   )
   const supportsToolChoice = supportsOpenAIChatToolChoice(model)
   const tools = request.tools?.length ? request.tools.map(toOpenAIToolDefinition) : undefined
-  const messages = sanitizeOpenAIChatToolHistory(request.messages)
+  const messages = consolidateChatSystemMessages(sanitizeOpenAIChatToolHistory(request.messages))
   const chatMessages: OpenAIChatMessage[] = []
   const toolImageMessages: OpenAIChatMessage[] = []
   for (const message of messages) {
@@ -533,7 +538,7 @@ function openAIReasoningReplayField(
   // Several Chat Completions dialects use `reasoning_content`; the remaining
   // OpenAI-compatible Chat adapters receive the common `reasoning` field.
   if (identifier.includes('openrouter')) return 'reasoning_details'
-  if (/^https:\/\/api\.(?:minimax\.io|minimaxi\.com)(?:\/|$)/i.test(config.baseUrl || '')) return 'reasoning_content'
+  if (/^https:\/\/api\.(?:minimax\.(?:io|cn)|minimaxi\.com)(?:\/|$)/i.test(config.baseUrl || '')) return 'reasoning_content'
   if (usesReasoningContentProtocol(identifier)) return 'reasoning_content'
   return 'reasoning'
 }
@@ -691,6 +696,18 @@ function invalidOpenAIToolCallError(provider: string): ModelProviderError {
       details: { reason: 'invalid_tool_call' },
     },
   )
+}
+
+function consolidateChatSystemMessages(messages: AgentMessage[]): AgentMessage[] {
+  const systemMessages = messages.filter(message => message.role === 'system')
+  if (systemMessages.length === 0 || systemMessages.length === 1 && messages[0] === systemMessages[0]) {
+    return messages
+  }
+  // Strict chat templates require one leading system message, as in the other transports.
+  return [{
+    ...systemMessages[0]!,
+    content: systemMessages.map(message => message.content).join('\n\n'),
+  }, ...messages.filter(message => message.role !== 'system')]
 }
 
 function sanitizeOpenAIChatToolHistory(messages: AgentMessage[]): AgentMessage[] {

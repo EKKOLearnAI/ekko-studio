@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { agentReasoningEffortOptions, agentReasoningEffortValue, modelReasoningEfforts } from '@/utils/model-reasoning-effort'
 import NativeCodingAgentModelFields from '@/components/hermes/models/NativeCodingAgentModelFields.vue'
-import { isGlobalOnlyCodingAgent } from "@/utils/agent-catalog"
+import { isGlobalOnlyCodingAgent, agentMetadata } from "@/utils/agent-catalog"
 import DshSessionPresetSelect from "@/components/coding-agents/dsh/DshSessionPresetSelect.vue"
 import { computed, ref, watch } from 'vue'
+import { usePluginCatalog } from '@/composables/usePluginCatalog'
 import { Handle, Position, type NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { NInput, NSelect, NSwitch, NTooltip, useMessage } from 'naive-ui'
@@ -21,6 +22,8 @@ import '@vue-flow/node-resizer/dist/style.css'
 const props = defineProps<NodeProps<WorkflowAgentNodeData>>()
 const { t } = useI18n()
 const message = useMessage()
+const { snapshot: pluginSnapshot } = usePluginCatalog()
+const pluginActions = computed(() => pluginSnapshot.value.plugins.filter(p => p.status === 'active').flatMap(p => p.actions.map(a => ({ label: `${p.manifest.name}: ${a.name}`, value: `${p.manifest.id}/${a.name}` }))))
 const attachmentInputRef = ref<HTMLInputElement | null>(null)
 const uploadingAttachments = ref(false)
 const previewPath = ref('')
@@ -34,8 +37,8 @@ const statusTip = computed(() => (
     : ''
 ))
 const isCodingAgent = computed(() => props.data.agent !== 'hermes')
-const supportsGlobalMode = computed(() => ['claude-code', 'codex', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'antigravity', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode'].includes(props.data.agent))
-const usesScopedModel = computed(() => !isGlobalOnlyCodingAgent(props.data.agent) && (!supportsGlobalMode.value || props.data.agentMode !== 'global'))
+const supportsGlobalMode = computed(() => Boolean(agentMetadata(props.data.agent)?.modes.includes('global')))
+const usesScopedModel = computed(() => !props.data.pluginAction && !isGlobalOnlyCodingAgent(props.data.agent) && (!supportsGlobalMode.value || props.data.agentMode !== 'global'))
 const agentModeOptions = computed(() => [
   { label: t('codingAgents.modelScope'), value: 'scoped' },
   { label: t('codingAgents.launchModeGlobalShort'), value: 'global' },
@@ -60,17 +63,19 @@ const apiModeOptions = computed(() => [
   { label: t('codingAgents.protocolAnthropicMessages'), value: 'anthropic_messages' },
 ])
 const reasoningEffortOptions = computed(() => agentReasoningEffortOptions([
-  { label: t(props.data.agent === 'hermes' ? 'chat.reasoningEffort.options.default' : 'chat.reasoningEffort.options.none'), value: 'default' },
+  { label: t('chat.reasoningEffort.emptyLabel'), value: 'default' },
   ...modelReasoningEfforts(
     props.data.modelGroups,
     props.data.provider,
     props.data.model,
-  ).map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value })),
-], props.data.agent === 'hermes', 'default'))
+  ).map(value => ({ label: value, value })),
+], 'default'))
 const reasoningEffortValue = computed(() => agentReasoningEffortValue(props.data.reasoningEffort, reasoningEffortOptions.value, 'default'))
 watch([reasoningEffortOptions, () => props.data.reasoningEffort], ([options, effort]) => {
-  if (!props.data.readonly && usesScopedModel.value && effort && effort !== 'default' && !options.some(option => option.value === effort)) {
-    updateField('reasoningEffort', 'default')
+  if (props.data.readonly || !usesScopedModel.value || !props.data.model) return
+  const fallback = agentReasoningEffortValue('default', options, 'default')
+  if (((!effort || effort === 'default') && fallback !== 'default') || (effort && effort !== 'default' && !options.some(option => option.value === effort))) {
+    updateField('reasoningEffort', fallback)
   }
 }, { immediate: true })
 const imageAttachments = computed(() => props.data.images.filter(isImagePath))
@@ -193,6 +198,9 @@ async function uploadImages(files: File[]) {
         :placeholder="t('workflow.node.title')"
         @update:value="value => updateField('title', value)"
       />
+      <NSelect v-if="pluginActions.length || data.pluginAction" :value="data.pluginAction || null" :options="pluginActions" :placeholder="t('studioPlugins.action')" :aria-label="t('studioPlugins.action')" data-testid="workflow-plugin-action" :disabled="data.readonly" clearable size="small" @update:value="updateField('pluginAction', $event || undefined)" />
+      <NInput v-if="data.pluginAction" :value="data.pluginInput || '{}'" type="textarea" :placeholder="t('studioPlugins.arguments')" :disabled="data.readonly" @update:value="updateField('pluginInput', $event)" />
+      <template v-if="!data.pluginAction">
       <NSelect
         :value="data.agent"
         :options="data.agentOptions"
@@ -201,6 +209,19 @@ async function uploadImages(files: File[]) {
         :placeholder="t('workflow.node.agent')"
         @update:value="value => updateField('agent', value as string)"
       />
+      <label v-if="data.agent === 'hermes'" class="node-field-row">
+        <span class="node-field-label-row">{{ t('workflow.profile') }}</span>
+        <NSelect
+          data-testid="workflow-node-profile"
+          :aria-label="t('workflow.profile')"
+          :value="data.hermesProfile || ''"
+          :options="data.profileOptions"
+          :disabled="data.readonly"
+          size="small"
+          filterable
+          @update:value="value => updateField('hermesProfile', value || undefined)"
+        />
+      </label>
       <DshSessionPresetSelect v-if="data.agent === 'dsh'" :model-value="data.agentPreset" :disabled="data.readonly"
         @update:model-value="updateField('agentPreset', $event)" @valid="updateField('agentPresetReady', $event)" />
       <NSelect
@@ -220,7 +241,7 @@ async function uploadImages(files: File[]) {
         :disabled="data.readonly"
         @select="handleModelSelect"
       />
-      <NativeCodingAgentModelFields v-else :key="data.agent" :agent="data.agent as CodingAgentId"
+      <NativeCodingAgentModelFields v-else :key="data.agent" :agent="data.agent as CodingAgentId" :profile="data.profile"
         :model="data.model" :reasoning-effort="data.reasoningEffort === 'default' ? '' : data.reasoningEffort"
         :disabled="data.readonly" @change="selection => data.onUpdate(id, { ...selection, reasoningEffort: selection.reasoningEffort || 'default' })" />
       <NSelect
@@ -244,10 +265,11 @@ async function uploadImages(files: File[]) {
           :placeholder="t('chat.reasoningEffort.tooltip')"
           @update:value="value => updateField('reasoningEffort', value as string)"
         />
-        <NativeCodingAgentModelFields v-else :key="data.agent" :agent="data.agent as CodingAgentId"
+        <NativeCodingAgentModelFields v-else :key="data.agent" :agent="data.agent as CodingAgentId" :profile="data.profile"
           field="reasoning-effort" :model="data.model" :reasoning-effort="data.reasoningEffort === 'default' ? '' : data.reasoningEffort"
           :disabled="data.readonly" @change="selection => data.onUpdate(id, { ...selection, reasoningEffort: selection.reasoningEffort || 'default' })" />
       </div>
+      </template>
       <div class="node-field-row">
         <span class="node-field-label-row">
           <span>{{ t('workflow.node.join') }}</span>
@@ -274,6 +296,7 @@ async function uploadImages(files: File[]) {
         />
       </label>
       <NSelect
+        v-if="!data.pluginAction"
         :value="data.skills"
         :options="data.skillOptions"
         :loading="data.skillsLoading"
@@ -296,7 +319,7 @@ async function uploadImages(files: File[]) {
         :placeholder="t('workflow.node.promptPlaceholder')"
         @update:value="value => updateField('input', value)"
       />
-      <div class="node-images">
+      <div v-if="!data.pluginAction" class="node-images">
         <input
           ref="attachmentInputRef"
           class="image-upload-input"

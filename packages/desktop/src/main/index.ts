@@ -1,10 +1,10 @@
 import './desktop-storage-bootstrap'
-import { activateDeviceWindow } from './device-window-activation'
+import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
 import { InstallationCoordinator } from './installation-coordinator'
 import { deviceWindowEndpoint, focusDeviceWindow, ownDeviceWindow } from './device-window-owner'
 import { spawn } from 'node:child_process'
 import { deviceInstanceLaunch, prepareDeviceInstance, DEVICE_INSTANCE_ENV } from './device-instance'
-import { revokesRemoteBrowserGrant } from './browser-remote-navigation'
+import { browserRelayDocument, revokesRemoteBrowserGrant } from './browser-remote-navigation'
 import {
   app,
   BrowserWindow,
@@ -50,6 +50,7 @@ import { isTrustedDesktopAppUrl, normalizeExternalHttpUrl } from './window-open-
 import { desktopPreloadArguments, remoteReadyTimeoutMs, resolveRemoteServerUrl, waitForRemoteServerReady } from './remote-server'
 import { DesktopRemoteDevices } from './remote-devices'
 import { NativeDeviceSwitcher } from './native-device-switcher'
+import { registerStudioNetwork } from './studio-network-ipc'
 import { registerRemoteDevicesIpc } from './remote-devices-ipc'
 import { desktopDeviceStoragePaths, desktopWindowSession } from './desktop-device-storage'
 import {
@@ -195,8 +196,7 @@ function showMainWindow() {
   }
   if (!mainWindow) return
   showWindowWithFade(true)
-  // Cross-process focus requests can precede the sender closing its owned
-  // confirmation dialog. Activate again after that native focus transfer.
+  // Retry after native focus transfer from the other process.
   const requestedWindow = mainWindow
   const timer = setTimeout(() => {
     if (mainWindow === requestedWindow && !requestedWindow.isDestroyed()) activateDeviceWindow(requestedWindow)
@@ -212,17 +212,28 @@ function scheduleAppRestart(delayMs = 100): boolean {
   return appLifecycle.scheduleRestart(delayMs)
 }
 
+function refreshDeviceTitle() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const { devices, activeDeviceId, localName } = desktopRemoteDevices().state()
+  const name = activeRemoteServerUrl ? devices.find(device => device.id === activeDeviceId)?.name : localName
+  if (name) labelDeviceWindow(mainWindow, name)
+}
+
 function desktopRemoteDevices(): DesktopRemoteDevices {
   return remoteDevices ??= new DesktopRemoteDevices({
     home: webUiHome(),
     activeServerUrl: activeRemoteServerUrl,
-    env: process.env,
+    onNamesChanged: () => {
+      refreshDeviceTitle()
+      studioNetwork.refreshNames()
+      nativeDeviceSwitcher?.refresh()
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hermes-desktop:device-names-changed')
+    },
     checkReady: url => waitForRemoteServerReady(url, remoteReadyTimeoutMs()),
-    restart: () => scheduleAppRestart(250),
-    immutableDevice: Boolean(process.env[DEVICE_INSTANCE_ENV]),
     focusInstance: url => focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), url)),
     openInstance: async (serverUrl, devices) => {
-      if (await focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), serverUrl))) return
+      // A different window may have opened this device during the health check.
+      if (serverUrl && await focusDeviceWindow(deviceWindowEndpoint(process.env.EKKO_STUDIO_DEVICE_ROOT || webUiHome(), serverUrl))) return
       const launch = deviceInstanceLaunch({ home: webUiHome(), userData: app.getPath('userData'),
         serverUrl, devices, env: process.env, argv: process.argv, packaged: app.isPackaged })
       // Let the child HTTP server bind port zero itself (no probe/close race).
@@ -240,6 +251,7 @@ async function prepareAppShutdown(): Promise<void> {
   appLifecycle.prepareShutdown()
   if (!appShutdownPromise) {
     appShutdownPromise = (async () => {
+      studioNetwork.stop()
       cancelWindowFade()
       screenshotShortcut.dispose()
       await showShutdownSplash()
@@ -298,7 +310,7 @@ function webUiHashUrl(hashPath: string): string | null {
 }
 
 function mainRouteUrl(): string | null {
-  return webUiHashUrl('/hermes/chat')
+  return webUiHashUrl('/home')
 }
 
 async function openPendingProviderImport(bootstrapped = false): Promise<void> {
@@ -472,6 +484,7 @@ async function handleResetDefaultLogin() {
   showMainWindow()
 
   try {
+    studioNetwork.disconnect()
     await clearWebLoginSession()
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(splashHtml(t('loginReset.resetting')))
@@ -541,14 +554,14 @@ function updateTrayMenu() {
       },
     },
     {
-      label: t('desktop.returnLocal'),
+      label: t('desktop.openLocal'),
       visible: !!activeRemoteServerUrl,
       enabled: !isBootstrapping && !appLifecycle.isQuitting,
       click: async () => {
         try {
-          await desktopRemoteDevices().switchTo(null)
+          await desktopRemoteDevices().openInNewInstance(null)
         } catch {
-          dialog.showErrorBox('Ekko Studio', t('desktop.switchDeviceFailed'))
+          dialog.showErrorBox('Ekko Studio', t('desktop.openDeviceFailed'))
         }
       },
     },
@@ -639,7 +652,17 @@ async function createWindow(): Promise<void> {
     },
   })
 
-  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices, process.platform, () => appLifecycle.isQuitting)
+  try {
+    const root = process.env.EKKO_STUDIO_DEVICE_ROOT
+    if (activeRemoteServerUrl && root && process.env[DEVICE_INSTANCE_ENV]) {
+      mainWindow.once('closed', desktopRemoteDevices().followActiveName(root))
+    }
+    refreshDeviceTitle()
+  } catch {
+    // A damaged address book must not prevent recovery.
+    if (activeRemoteServerUrl) labelDeviceWindow(mainWindow, new URL(activeRemoteServerUrl).host)
+  }
+  nativeDeviceSwitcher = new NativeDeviceSwitcher(mainWindow, desktopRemoteDevices, process.platform, studioNetwork.menu)
 
   mainWindow.once('ready-to-show', () => {
     if (!START_HIDDEN) showWindowWithFade(true)
@@ -1154,24 +1177,31 @@ async function loadServiceFailurePage(error: unknown, title = t('desktop.failedS
   if (!mainWindow || mainWindow.isDestroyed()) return
   const msg = escapeHtml(String(error instanceof Error ? error.message : error))
   const pageBackground = process.platform === 'win32' ? 'transparent' : '#1a1a1a'
-  const html = `<html><body style="margin:0;font-family:system-ui;background:${pageBackground};color:#eee">
+  // Electron can retain the splash screen's drag region across navigation.
+  const html = `<html><head><style>
+    button {
+      padding: 8px 14px;
+      cursor: pointer;
+      -webkit-app-region: no-drag;
+    }
+  </style></head><body style="margin:0;font-family:system-ui;background:${pageBackground};color:#eee">
     <main style="min-height:100vh;padding:32px;background:#1a1a1a;box-sizing:border-box">
       <h2>${escapeHtml(title)}</h2>
       <pre style="white-space:pre-wrap;color:#f88">${msg}</pre>
-      <button id="retry" style="padding:8px 14px;cursor:pointer">Retry</button>
-      ${activeRemoteServerUrl ? `<button id="return-local" style="padding:8px 14px;cursor:pointer">${escapeHtml(t('desktop.returnLocal'))}</button><p id="switch-error"></p>` : ''}
+      <button id="retry">Retry</button>
+      ${activeRemoteServerUrl ? `<button id="open-local">${escapeHtml(t('desktop.openLocal'))}</button><p id="open-error"></p>` : ''}
       <script>
         document.getElementById('retry').addEventListener('click', async function () {
           this.disabled = true
           try { await window.hermesDesktop.retryBootstrap() } finally { this.disabled = false }
         })
-        document.getElementById('return-local')?.addEventListener('click', async function () {
+        document.getElementById('open-local')?.addEventListener('click', async function () {
           this.disabled = true
-          try { await window.hermesDesktop.remoteDevices.returnLocal() }
+          document.getElementById('open-error').textContent = ''
+          try { await window.hermesDesktop.remoteDevices.open(null) }
           catch {
-            document.getElementById('switch-error').textContent = ${JSON.stringify(t('desktop.switchDeviceFailed'))}
-            this.disabled = false
-          }
+            document.getElementById('open-error').textContent = ${JSON.stringify(t('desktop.openDeviceFailed'))}
+          } finally { this.disabled = false }
         })
       </script>
     </main>
@@ -1185,6 +1215,7 @@ async function loadServiceFailurePage(error: unknown, title = t('desktop.failedS
 
 async function recoverUnexpectedWebUiExit(details: { code: number | null; signal: NodeJS.Signals | null }): Promise<void> {
   if (appLifecycle.isQuitting) return
+  studioNetwork.stop()
   serverUrl = null
   updateTrayMenu()
 
@@ -1219,6 +1250,10 @@ ipcMain.handle('hermes-desktop:restart-app', event => {
   }
   return scheduleAppRestart()
 })
+const studioNetwork = registerStudioNetwork(webUiHome(), () => ({
+  contents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+  localURL: activeRemoteServerUrl || isResettingLogin || appLifecycle.isQuitting ? null : serverUrl,
+}), desktopRemoteDevices)
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,
@@ -1370,10 +1405,11 @@ function browserForEvent(event: IpcMainInvokeEvent): BrowserManager {
   return browserManager
 }
 
-// Remote renderer gets an explicit capability, never the local broker's secrets.
+// The authenticated main renderer gets a capability in local and remote mode,
+// never the local broker's secrets. Server-side user/Profile checks select it.
 let remoteBrowserGrantCleanup: (() => void) | null = null
 let remoteBrowserGrantGeneration = 0
-let remoteBrowserGrant: { clientId: string; token: string; endpoint: string } | null = null
+let remoteBrowserGrant: { clientId: string; token: string; endpoint: string; studioUrl: string } | null = null
 function revokeRemoteBrowserGrant(notify = true): void {
   remoteBrowserGrantCleanup?.(); remoteBrowserGrantCleanup = null
   remoteBrowserGrantGeneration++
@@ -1383,13 +1419,14 @@ function revokeRemoteBrowserGrant(notify = true): void {
 }
 ipcMain.handle('hermes-desktop:browser-remote-control', async (event, enable: unknown) => {
   browserForEvent(event)
+  const studioUrl = browserRelayDocument(event.senderFrame?.url || '', serverUrl, event.senderFrame === event.sender.mainFrame)
   if (enable !== true) { revokeRemoteBrowserGrant(); return false }
-  if (!activeRemoteServerUrl || !browserBroker || !mainWindow) throw new Error('Remote device browser is unavailable')
+  if (!browserBroker || !mainWindow) throw new Error('Desktop browser is unavailable')
   revokeRemoteBrowserGrant(false)
   const generation = remoteBrowserGrantGeneration
   const owner = mainWindow.webContents
   const remoteUrl = activeRemoteServerUrl
-  // Clicking the browser-panel switch is the explicit grant. Do not prompt twice.
+  // The authenticated renderer owns this connection. Do not prompt twice.
   if (owner.isDestroyed()) return false
   // Hash/router changes and subframe navigation do not replace the trusted
   // Studio document. Revoke only when its top-level document is replaced.
@@ -1409,14 +1446,15 @@ ipcMain.handle('hermes-desktop:browser-remote-control', async (event, enable: un
   })
   const session = await registration.json() as { client_id: string; session_token: string }
   if (!registration.ok || !session.client_id || !session.session_token) throw new Error('Browser relay registration failed')
-  if (generation !== remoteBrowserGrantGeneration || owner.isDestroyed() || mainWindow?.webContents !== owner || activeRemoteServerUrl !== remoteUrl) { browserBroker?.revokeClient(session.client_id); return false }
-  remoteBrowserGrant = { clientId: session.client_id, token: session.session_token, endpoint: descriptor.endpoint }
+  if (generation !== remoteBrowserGrantGeneration || owner.isDestroyed() || mainWindow?.webContents !== owner || activeRemoteServerUrl !== remoteUrl || serverUrl !== studioUrl) { browserBroker?.revokeClient(session.client_id); return false }
+  remoteBrowserGrant = { clientId: session.client_id, token: session.session_token, endpoint: descriptor.endpoint, studioUrl }
   return true
 })
 ipcMain.handle('hermes-desktop:browser-remote-request', async (event, input: unknown) => {
   browserForEvent(event)
+  const studioUrl = browserRelayDocument(event.senderFrame?.url || '', serverUrl, event.senderFrame === event.sender.mainFrame)
   const grant = remoteBrowserGrant
-  if (!grant || !activeRemoteServerUrl) throw new Error('Desktop browser remote control has not been authorized')
+  if (!grant || grant.studioUrl !== studioUrl) throw new Error('Desktop browser remote control has not been authorized')
   const response = await fetch(grant.endpoint, {
     method: 'POST', headers: { Authorization: `Bearer ${grant.token}`, 'Content-Type': 'application/json', 'X-Hermes-Browser-Client': grant.clientId },
     body: JSON.stringify(input), signal: AbortSignal.timeout(300_000),
@@ -1592,7 +1630,7 @@ function resolveNotificationIcon(icon: unknown): string {
 
 function safeNotificationClickUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  return value.startsWith('/hermes/') && !value.includes('..') && !value.includes('\\') ? value : null
+  return (value === '/person' || value.startsWith('/hermes/')) && !value.includes('..') && !value.includes('\\') ? value : null
 }
 
 ipcMain.handle('hermes-desktop:notify-completion', (_event, payload?: { title?: unknown; body?: unknown; icon?: unknown; tag?: unknown; clickUrl?: unknown }) => {
@@ -1651,6 +1689,13 @@ ipcMain.handle('hermes-desktop:retry-bootstrap', async (_event, source?: Runtime
 
 let installationCoordinator: InstallationCoordinator | null = null
 async function runDesktopApp() {
+  if (QUIT_EXISTING) {
+    // The installer waits for this control process. It must notify the
+    // existing instance without joining or recovering the installation.
+    app.requestSingleInstanceLock({ quit: true })
+    quitApp()
+    return
+  }
   installationCoordinator = new InstallationCoordinator(process.execPath)
   try { installationCoordinator.register(app.getVersion()) } catch (error) {
     if (!(error instanceof Error) || error.message !== 'DESKTOP_INSTALLATION_IN_PROGRESS') throw error
@@ -1678,7 +1723,7 @@ async function runDesktopApp() {
   setWebUiUnexpectedExitHandler(details => {
     void recoverUnexpectedWebUiExit(details)
   })
-  const gotLock = app.requestSingleInstanceLock(QUIT_EXISTING ? { quit: true } : undefined)
+  const gotLock = app.requestSingleInstanceLock()
   if (!gotLock) {
     quitApp()
     return
@@ -1707,10 +1752,6 @@ async function runDesktopApp() {
   app.once('will-quit', releaseDevice)
 
   app.whenReady().then(async () => {
-    if (QUIT_EXISTING) {
-      quitApp()
-      return
-    }
     if (app.isPackaged && !process.env[DEVICE_INSTANCE_ENV]) {
       try {
         if (!app.setAsDefaultProtocolClient(PROVIDER_IMPORT_SCHEME)) {

@@ -2,6 +2,8 @@ import { Readable } from 'stream'
 import { isNativeCodingAgent } from '../../../studio/contracts/agents/native-coding-agents'
 import type { Context } from 'koa'
 import { config } from '../../../studio/public/config'
+import { gatewayToken } from '../../../studio/public/model-gateway-adapters'
+import type { ProviderRequestAffinity } from '../../../studio/public/provider-http'
 import {
   anthropicMessagesUrl as resolveAnthropicMessagesUrl,
   chatCompletionsUrl as resolveChatCompletionsUrl,
@@ -27,61 +29,49 @@ import {
   openAiResponsesSseToResponsesEvents,
   type CanonicalResponsesEvent,
 } from '../../protocol/adapters/responses-stream'
-import { agentRunGateway, ProviderApiError } from '../../protocol/gateway'
+import { agentRunGateway, providerRequestAffinity, ProviderApiError } from '../../protocol/gateway'
 import { teeAsyncIterable } from '../../protocol/stream-tee'
 import { codingAgentRunManager } from '../runtime/run-manager'
 import { logger } from '../../../studio/public/logging'
 
-export type { ApiMode } from '../../protocol/types'
-
 export interface ClaudeCodeProxyTargetInput extends AgentTargetInput {}
 
-type ClaudeCodeProxyTarget = RegisteredAgentTarget<ClaudeCodeProxyTargetInput>
+type ClaudeCodeProxyTarget = RegisteredAgentTarget<ClaudeCodeProxyTargetInput> & { affinity?: ProviderRequestAffinity }
+
+function recordTargetUsage(target: ClaudeCodeProxyTarget, event: CanonicalResponsesEvent, apiDuration?: number, baseUrl?: string) {
+  if (target.onUsageEvent) target.onUsageEvent(event, apiDuration, baseUrl)
+  else codingAgentRunManager.handleProxyUsageEvent(target.agentSessionId, event, apiDuration, baseUrl)
+}
 
 const targetRegistry = new AgentTargetRegistry<ClaudeCodeProxyTargetInput>(
   input => [input.provider, input.model, input.apiMode, input.baseUrl, input.agentSessionId || '', input.chatSessionId || ''],
 )
-const CLAUDE_PROXY_VISIBLE_MODELS = [
-  'claude-haiku-4-5',
-  'claude-sonnet-4-6',
-  'claude-opus-4-7',
-]
-
-function localProxyBaseUrl(routeKey: string): string {
-  return `http://127.0.0.1:${config.port}/api/claude-code-proxy/${routeKey}`
+function localProxyBaseUrl(): string {
+  return `http://127.0.0.1:${config.port}/api/ekko-studio/models`
 }
 
-export function registerClaudeCodeProxyTarget(input: ClaudeCodeProxyTargetInput): { baseUrl: string; token: string; routeKey: string } {
-  const target = targetRegistry.register(input)
+export function revokeClaudeCodeProxyTarget(routeKey: string): number { return targetRegistry.removeWhere(target => target.routeKey === routeKey) }
 
-  return { baseUrl: localProxyBaseUrl(target.routeKey), token: target.token, routeKey: target.routeKey }
-}
+export function registerClaudeCodeProxyTarget(input: ClaudeCodeProxyTargetInput, persisted?: { token: string }): { baseUrl: string; token: string; routeKey: string } {
+  const target = targetRegistry.register(input, persisted)
 
-function findTarget(routeKey: string): ClaudeCodeProxyTarget | null {
-  return targetRegistry.find(routeKey)
-}
-
-function authToken(ctx: Context): string {
-  const apiKey = ctx.get('x-api-key').trim()
-  if (apiKey) return apiKey
-  const auth = ctx.get('authorization').trim()
-  const match = auth.match(/^Bearer\s+(.+)$/i)
-  return match?.[1]?.trim() || ''
+  return { baseUrl: localProxyBaseUrl(), token: target.token, routeKey: target.routeKey }
 }
 
 function requireTarget(ctx: Context): ClaudeCodeProxyTarget | null {
-  const target = findTarget(String(ctx.params.key || ''))
+  const target = targetRegistry.find(String(ctx.params.key || '')) || targetRegistry.findByToken(gatewayToken(ctx))
   if (!target) {
     ctx.status = 404
     ctx.body = { type: 'error', error: { type: 'not_found_error', message: 'Claude proxy target not found' } }
     return null
   }
-  if (authToken(ctx) !== target.token) {
+  if (gatewayToken(ctx) !== target.token && (ctx.state as any).modelGatewayTarget !== target.routeKey) {
     ctx.status = 401
     ctx.body = { type: 'error', error: { type: 'authentication_error', message: 'Invalid Claude proxy token' } }
     return null
   }
-  return target
+  return { ...target, reasoningCodec: (ctx.state as any).modelGatewayReasoningCodec, requestHeaders: { ...(ctx.get('anthropic-beta') ? { 'anthropic-beta': ctx.get('anthropic-beta') } : {}), ...(ctx.get('anthropic-version') ? { 'anthropic-version': ctx.get('anthropic-version') } : {}) }, signal: (ctx.state as any).modelGatewaySignal || target.signal,
+    affinity: providerRequestAffinity(ctx, target) }
 }
 
 function anthropicMessagesUrl(target: ClaudeCodeProxyTarget): string {
@@ -300,15 +290,17 @@ async function callAnthropicMessages(target: ClaudeCodeProxyTarget, body: any): 
   const result = await withCustomEncryptedContentRetry(target, body, nextBody => agentRunGateway.completeJson({
     url: anthropicMessagesUrl(target),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     headers: {
       ...(target.apiKey ? { 'x-api-key': target.apiKey } : {}),
       'anthropic-version': '2023-06-01',
+      ...target.requestHeaders,
     },
     body: anthropicRequestBody(nextBody, target),
   }))
-  codingAgentRunManager.handleProxyUsageEvent(target.agentSessionId, { type: 'response.completed', data: { response: result.value } }, (performance.now() - startedAt) / 1000, target.baseUrl)
+  recordTargetUsage(target, { type: 'response.completed', data: { response: result.value } }, (performance.now() - startedAt) / 1000, target.baseUrl)
   return result.value
 }
 
@@ -322,11 +314,12 @@ async function callOpenAiChat(target: ClaudeCodeProxyTarget, body: any): Promise
   const response = await agentRunGateway.completeJson({
     url: resolveChatCompletionsUrl(target.baseUrl),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     body: anthropicToOpenAiChat(body, target),
   })
-  codingAgentRunManager.handleProxyUsageEvent(target.agentSessionId, { type: 'response.completed', data: { response } }, (performance.now() - startedAt) / 1000, target.baseUrl)
+  recordTargetUsage(target, { type: 'response.completed', data: { response } }, (performance.now() - startedAt) / 1000, target.baseUrl)
   return response
 }
 
@@ -340,11 +333,12 @@ async function callOpenAiResponses(target: ClaudeCodeProxyTarget, body: any): Pr
   const response = await agentRunGateway.completeJson({
     url: resolveResponsesUrl(target.baseUrl),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     body: anthropicToOpenAiResponses(body, target),
   })
-  codingAgentRunManager.handleProxyUsageEvent(target.agentSessionId, { type: 'response.completed', data: { response } }, (performance.now() - startedAt) / 1000, target.baseUrl)
+  recordTargetUsage(target, { type: 'response.completed', data: { response } }, (performance.now() - startedAt) / 1000, target.baseUrl)
   return response
 }
 
@@ -361,7 +355,7 @@ function observeResponsesEvents(target: ClaudeCodeProxyTarget, events: AsyncIter
   void (async () => {
     try {
       for await (const event of events) {
-        codingAgentRunManager.handleProxyUsageEvent(target.agentSessionId, event, (performance.now() - startedAt) / 1000, target.baseUrl)
+        recordTargetUsage(target, event, (performance.now() - startedAt) / 1000, target.baseUrl)
         if (!isNativeCodingAgent(target.agentId)) codingAgentRunManager.handleResponseEvent(target.agentSessionId, event)
       }
     } catch (err) {
@@ -384,7 +378,8 @@ async function openAiChatToAnthropicSseStream(target: ClaudeCodeProxyTarget, bod
   const stream = await agentRunGateway.streamBytes({
     url: resolveChatCompletionsUrl(target.baseUrl),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     body: anthropicToOpenAiChat(body, target, true),
   })
@@ -403,11 +398,13 @@ async function anthropicMessagesSseStream(target: ClaudeCodeProxyTarget, body: a
   const request = (nextBody: any) => agentRunGateway.streamBytes({
     url: anthropicMessagesUrl(target),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     headers: {
       ...(target.apiKey ? { 'x-api-key': target.apiKey } : {}),
       'anthropic-version': '2023-06-01',
+      ...target.requestHeaders,
     },
     body: anthropicRequestBody(nextBody, target),
   })
@@ -455,30 +452,14 @@ async function openAiResponsesToAnthropicSseStream(target: ClaudeCodeProxyTarget
   const stream = await agentRunGateway.streamBytes({
     url: resolveResponsesUrl(target.baseUrl),
     apiKey: target.apiKey,
-    sessionId: target.chatSessionId || target.agentSessionId || target.routeKey,
+    ownerUserId: target.ownerUserId, profile: target.profile, model: target.model, signal: target.signal,
+    affinity: target.affinity,
     provider: target.provider,
     body: anthropicToOpenAiResponses(body, target, true),
   })
   const [clientStream, observerStream] = teeAsyncIterable(stream)
   observeResponsesEvents(target, openAiResponsesSseToResponsesEvents(observerStream), startedAt)
   return anthropicEventStream(openAiResponsesSseToAnthropicEvents(clientStream, target, body?.tools))
-}
-
-export async function claudeProxyModels(ctx: Context) {
-  const target = requireTarget(ctx)
-  if (!target) return
-  const ids = [...new Set([...CLAUDE_PROXY_VISIBLE_MODELS, target.model])]
-  ctx.body = {
-    data: ids.map(id => ({
-      type: 'model',
-      id,
-      display_name: id,
-      created_at: '2026-01-01T00:00:00Z',
-    })),
-    has_more: false,
-    first_id: ids[0],
-    last_id: ids[ids.length - 1],
-  }
 }
 
 export async function claudeProxyMessages(ctx: Context) {
@@ -515,3 +496,30 @@ export async function claudeProxyMessages(ctx: Context) {
     }
   }
 }
+
+export const findClaudeProxyByToken = (token: string) => targetRegistry.findByToken(token)
+
+export async function claudeProxyCountTokens(ctx: Context) {
+  const target = requireTarget(ctx)
+  if (!target) return
+  const body = ctx.request.body as any
+  if (!Array.isArray(body?.messages)) { ctx.status = 400; ctx.body = { type: 'error', error: { type: 'invalid_request_error', message: 'messages must be an array' } }; return }
+  if (target.apiMode === 'anthropic_messages') {
+    try {
+      ctx.body = await agentRunGateway.completeJson({
+        url: `${anthropicMessagesUrl(target)}/count_tokens`,
+        ownerUserId: target.ownerUserId, profile: target.profile, provider: target.provider, model: target.model,
+        apiKey: target.apiKey, signal: target.signal,
+        headers: { 'x-api-key': target.apiKey, 'anthropic-version': '2023-06-01', ...target.requestHeaders },
+        body: anthropicRequestBody(body, target),
+      })
+    } catch (error: any) { ctx.status = error.status || 502; ctx.body = { type: 'error', error: { type: 'api_error', message: error.message } } }
+    return
+  }
+  // Other vendors do not expose an Anthropic tokenizer. Label the local
+  // conservative estimate so callers can distinguish it from native counting.
+  ctx.set('x-studio-token-count-estimated', 'true')
+  ctx.body = { input_tokens: Math.max(1, Buffer.byteLength(JSON.stringify({ messages: body.messages, system: body.system, tools: body.tools }), 'utf8')) }
+}
+
+export const findClaudeGatewayTarget = (routeKey: string) => targetRegistry.find(routeKey)

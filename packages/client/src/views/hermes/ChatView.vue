@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { providePageScripts, supportsPageSession } from '@/plugins/page-host'
 import PageLoading from '@/components/common/PageLoading.vue'
 import { useRoute, useRouter } from 'vue-router'
 import ChatPanel from '@/components/hermes/chat/ChatPanel.vue'
@@ -52,6 +53,15 @@ let disposed = false
 const pageLoading = computed(() => contentMode.value === 'chat' && (
   initializing.value || routeLoading.value || chatStore.isLoadingSessions || chatStore.isLoadingMessages
 ))
+providePageScripts(() => {
+  const session = chatStore.activeSession
+  const name = String(route.name), profile = session?.profile || 'default'
+  if (!['hermes.chat', 'hermes.session', 'desktop.chat'].includes(name) || pageLoading.value || !session || !supportsPageSession(session)
+    || (routeSessionId.value && session.id !== routeSessionId.value)
+    || (routeProfile.value && profile !== routeProfile.value)
+    || profile !== (profilesStore.activeProfileName || 'default')) return null
+  return { page: 'chat', route: name, profile, sessionId: session.id }
+})
 const tabTitle = computed(() => {
   if (route.name !== 'hermes.session' && route.name !== 'desktop.chat') return productTitle
   return chatStore.activeSession?.title?.trim() || productTitle

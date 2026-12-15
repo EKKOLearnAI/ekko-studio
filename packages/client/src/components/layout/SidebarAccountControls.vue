@@ -9,9 +9,11 @@ import LanguageSwitch from '@/components/layout/LanguageSwitch.vue'
 import ThemeSwitch from '@/components/layout/ThemeSwitch.vue'
 import { changelog } from '@/data/changelog'
 import { getStoredUserId } from '@/api/client'
+import { useRemoteControlStore } from '@/stores/remote-control'
+import { cloudViewerPrefix, viewerStorageKey } from '@/api/studio/website-account'
 import { clearThemeBackgroundCache } from '@/api/studio/theme'
 
-const emit = defineEmits<{ 'open-modal': [] }>()
+const emit = defineEmits<{ 'open-modal': []; 'open-navigation-settings': [] }>()
 const { t } = useI18n()
 const message = useMessage()
 const appStore = useAppStore()
@@ -54,9 +56,13 @@ function handleReloadClient() {
 }
 
 async function handleLogout() {
+  useRemoteControlStore().reset()
   const userId = getStoredUserId();
   if (userId) await clearThemeBackgroundCache(userId);
-  localStorage.clear();
+  // The website display belongs to this browser, independently of the local login.
+  for (const key of Object.keys(localStorage)) {
+    if (key !== viewerStorageKey && !key.startsWith(cloudViewerPrefix)) localStorage.removeItem(key)
+  }
   window.location.reload();
 }
 
@@ -89,6 +95,10 @@ function handleUpdateClick() {
     </div>
 
     <div class="sidebar-footer">
+      <button class="nav-item" type="button" @click="emit('open-navigation-settings')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M5.5 8h1M5.5 12h1" /></svg>
+        <span>{{ t('navigation.title') }}</span>
+      </button>
       <div class="logout-row">
         <button class="nav-item logout-item" @click="handleLogout">
           <svg

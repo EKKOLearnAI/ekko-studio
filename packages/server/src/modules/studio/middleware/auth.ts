@@ -1,3 +1,8 @@
+import { gatewayProtocol, gatewayToken } from '../public/model-gateway-adapters'
+import { authenticateInternalModelCredential } from '../public/provider-account'
+import { ownedPersonTaskSession } from '../services/person/task-chat'
+import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../contracts/person-session'
+import { getSession } from '../repositories/session-store'
 import { handleSessionShareHttp } from '../services/session-shares/http-access'
 import type { Context, Next } from 'koa'
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto'
@@ -7,6 +12,7 @@ import { MODEL_API_KEY_PREFIX, findModelApiKey, touchModelApiKey } from '../serv
 import { ModelApiError, modelApiErrorBody } from '../services/model-api/errors'
 import {
   findUserById,
+  getDefaultProfileForUser,
   listUserProfiles,
   touchUserLogin,
   userCanAccessProfile,
@@ -43,6 +49,7 @@ interface JwtPayload {
   username: string
   role: UserRole
   type: 'access' | 'app_access'
+  purpose?: 'interactive' | 'model_run'
   app_device_code?: string
   app_connection_type?: AppConnectionType
   app_token_id?: string
@@ -55,8 +62,12 @@ declare module 'koa' {
   interface DefaultState {
     user?: AuthenticatedUser
     profile?: RequestProfile
+    interactiveLogin?: boolean
+    legacyAccountLogin?: boolean
+    agentRunCredential?: boolean
     serverTokenAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
+    modelGateway?: { userId: number; profile: string; sessionId?: string }
   }
 }
 
@@ -135,6 +146,7 @@ function allowsServerTokenPath(path: string): boolean {
 }
 
 function isLoopbackRequest(ctx: Context): boolean {
+  if (ctx.get('x-studio-private-network') === '1') return false
   const ip = String(ctx.ip || ctx.request.ip || '').trim()
   const remote = String(ctx.req.socket.remoteAddress || '').trim()
   const values = [ip, remote].map(value => value.startsWith('::ffff:') ? value.slice(7) : value)
@@ -166,6 +178,7 @@ export function signUserJwt(
   secret: string,
   now = Date.now(),
   expiresSeconds = DEFAULT_EXPIRES_SECONDS,
+  purpose: 'interactive' | 'model_run' = 'interactive',
 ): string {
   const iat = Math.floor(now / 1000)
   const payload: JwtPayload = {
@@ -173,6 +186,7 @@ export function signUserJwt(
     username: user.username,
     role: user.role,
     type: 'access',
+    purpose,
     aud: JWT_AUDIENCE,
     iat,
     exp: iat + expiresSeconds,
@@ -259,7 +273,7 @@ export async function issueAppJwt(
 
 export async function issueModelRunJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
   const secret = await getJwtSecret()
-  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds())
+  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds(), 'model_run')
 }
 
 export function toAuthenticatedUser(user: Pick<UserRecord, 'id' | 'username' | 'role'>): AuthenticatedUser {
@@ -296,11 +310,15 @@ export async function inspectAppUserToken(token: string): Promise<AppUserTokenIn
   }
 }
 
-export async function authenticateUserToken(token: string): Promise<AuthenticatedUser | null> {
+function isInteractiveLogin(payload: JwtPayload): boolean {
+  return payload.type === 'app_access' || payload.purpose === 'interactive'
+}
+
+export async function authenticateUserToken(token: string, interactiveOnly = false): Promise<AuthenticatedUser | null> {
   const secret = await getJwtSecret()
 
   const payload = token ? verifyUserJwt(token, secret) : null
-  if (!payload) return null
+  if (!payload || (interactiveOnly && !isInteractiveLogin(payload))) return null
 
   if (payload.type === 'app_access' && !isAppConnectionTokenActive(
     payload.app_device_code || '',
@@ -322,9 +340,36 @@ export async function isAuthEnabled(): Promise<boolean> {
 function isAccountModelApiPath(path: string | undefined): boolean {
   // Router paths are case-insensitive and allow a trailing slash.
   path = path?.toLowerCase()
-  return path === '/api/studio/models/cloud-link' || !!path?.startsWith('/api/studio/models/cloud-link/')
+  return path === '/api/studio/person' || !!path?.startsWith('/api/studio/person/')
+    || path === '/api/studio/models/cloud-link' || !!path?.startsWith('/api/studio/models/cloud-link/')
     || path === '/api/studio/models/api-keys' || !!path?.startsWith('/api/studio/models/api-keys/')
-    || path === '/api/ekko-studio/models/v1/models' || path === '/api/ekko-studio/models/v1/responses'
+    || path === '/api/ekko-studio/models/v1/models' || !!gatewayProtocol(path || '')
+}
+
+/** Only session identifiers carry ownership; search text and file paths do not. */
+function requestedPersonSessionIds(ctx: Context): string[] {
+  const body = ctx.request.body as Record<string, unknown> | undefined
+  const query = ctx.query || {}
+  const route = /^\/api\/studio\/(?:sessions\/(?:(?:conversations|hermes)\/)?|person\/conversations\/)([^/]+)/i.exec(ctx.path)
+    || /^\/api\/coding-agents\/runs\/([^/]+)/i.exec(ctx.path)
+  let routeId = route?.[1]
+  try { if (routeId) routeId = decodeURIComponent(routeId) } catch { /* Router rejects invalid escapes. */ }
+  const refs: unknown[] = [routeId]
+  for (const source of [query, body]) {
+    for (const key of ['session_id', 'sessionId', 'parent_session_id', 'session_ids']) refs.push(source?.[key])
+  }
+  if (/^\/api\/studio\/logs\/[^/]+\/?$/i.test(ctx.path)) refs.push(query.session)
+  if (/^\/api\/studio\/sessions\/usage\/?$/i.test(ctx.path) && typeof query.ids === 'string') {
+    refs.push(query.ids.split(','))
+  }
+  if (/^\/api\/studio\/sessions\/batch-delete\/?$/i.test(ctx.path)) {
+    const targets = Array.isArray(body?.sessions) && body.sessions.length ? body.sessions : body?.ids
+    if (Array.isArray(targets)) refs.push(targets.map(target =>
+      typeof target === 'string' ? target : target && typeof target === 'object' ? target.id : undefined))
+  }
+  return [...new Set(refs.flatMap(ref => Array.isArray(ref) ? ref : [ref])
+    .filter((ref): ref is string => typeof ref === 'string')
+    .map(ref => ref.trim()).filter(isPrivatePersonSession))]
 }
 
 export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
@@ -333,18 +378,45 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
     return
   }
 
-  if (await handleSessionShareHttp(ctx, next)) return
+  // Internal Person sessions never become profile-shared HTTP resources.
+  let decodedPath = ctx.path
+  try { decodedPath = decodeURIComponent(ctx.path) } catch { /* Router handles invalid escapes. */ }
+  const refs = requestedPersonSessionIds(ctx)
+  const workerRefs = refs.filter(id => id.startsWith('person-task-'))
+  const workerRead = ctx.method === 'GET' && /^\/api\/studio\/sessions\/(?:conversations\/)?person-task-[^/]+(?:\/(?:messages(?:\/paginated)?|context|usage|workspace-files\/list|workspace-file\/(?:read|content|diff)))?\/?$/i.test(decodedPath)
+  if (workerRefs.length && !workerRead) {
+    ctx.status = 404; ctx.body = { error: 'Session not found' }; return
+  }
+  const personRefs = refs.filter(isPersonSession)
+  if (!workerRefs.length && !personRefs.length && await handleSessionShareHttp(ctx, next)) return
 
   const secret = await getJwtSecret()
-  const token = requestToken(ctx)
+  const token = ctx.path.startsWith('/api/ekko-studio/models/') ? gatewayToken(ctx) || requestToken(ctx) : requestToken(ctx)
+  if (token.startsWith('studio_model_')) {
+    const allowed = (ctx.method === 'POST' && !!gatewayProtocol(ctx.path)) || (ctx.method === 'GET' && ctx.path === '/api/ekko-studio/models/v1/models')
+    const credential = allowed ? await authenticateInternalModelCredential(token) : null
+    const owner = credential ? findUserById(credential.userId) : null
+    if (!credential || !owner || owner.status !== 'active') { ctx.status = 401; ctx.body = { error: 'Invalid internal model credential' }; return }
+    ctx.state.user = toAuthenticatedUser(owner)
+    const requestedProfile = ctx.get('x-studio-profile')
+    const profile = (credential.sessionId ? credential.profile : requestedProfile) || credential.profile || getDefaultProfileForUser(owner.id)
+    if ((credential.sessionId && requestedProfile && requestedProfile !== profile)
+      || ((requestedProfile || credential.sessionId) && owner.role !== 'super_admin' && !userCanAccessProfile(owner.id, profile))) {
+      ctx.status = 403; ctx.body = { error: 'Profile is not available for this user' }; return
+    }
+    ctx.state.modelGateway = { userId: owner.id, profile, ...(credential.sessionId && { sessionId: credential.sessionId }) }
+    ctx.state.profile = { name: profile }
+    await next()
+    return
+  }
   if (token.startsWith(MODEL_API_KEY_PREFIX)) {
     try {
       // Keys never authenticate UI, management, proxy or WebSocket endpoints.
       if (!(ctx.method === 'GET' && ctx.path === '/api/ekko-studio/models/v1/models')
-        && !(ctx.method === 'POST' && ctx.path === '/api/ekko-studio/models/v1/responses')) {
+        && !(ctx.method === 'POST' && !!gatewayProtocol(ctx.path))) {
         throw new ModelApiError('This key only permits Model API requests.', 403)
       }
-      if (ctx.get('authorization') !== `Bearer ${token}`) throw new ModelApiError('Send the API key in the Authorization header.', 401)
+      if (gatewayToken(ctx) !== token) throw new ModelApiError('Send the API key in the Authorization header.', 401)
       const key = findModelApiKey(token)
       if (!key) throw new ModelApiError('Invalid or revoked API key.', 401)
       const user = findUserById(key.userId)
@@ -363,9 +435,9 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   if (runMcpCredentials.recognizes(token)) {
     // A turn-scoped credential must not mint permanent account-wide keys or
     // escape its bound Profile through the aggregated model directory.
-    if (isAccountModelApiPath(ctx.path)) {
+    if (workerRefs.length || personRefs.length || isAccountModelApiPath(ctx.path)) {
       ctx.status = 403
-      ctx.body = { error: 'Model API requires a Studio login token or a Model API key' }
+      ctx.body = { error: 'This account endpoint requires a Studio login token' }
       return
     }
     const binding = runMcpCredentials.authenticate(token)
@@ -401,12 +473,13 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
       return
     }
     ctx.state.profile = { name: binding.profile }
+    ctx.state.agentRunCredential = true
     await next()
     return
   }
   const payload = token ? verifyUserJwt(token, secret) : null
   if (!payload) {
-    if (await allowServerTokenForAgentEndpoint(ctx, token)) {
+    if (!workerRefs.length && !personRefs.length && await allowServerTokenForAgentEndpoint(ctx, token)) {
       await next()
       return
     }
@@ -433,7 +506,21 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
     return
   }
 
+  if (workerRefs.length) {
+    try { for (const id of workerRefs) ownedPersonTaskSession(user.id, id) }
+    catch { ctx.status = 404; ctx.body = { error: 'Session not found' }; return }
+    ctx.state.personTaskRead = workerRefs[0]
+    ctx.state.personSession = getSession(workerRefs[0])
+  }
+  if (personRefs.some(id => !ownsPersonSession(user.id, getSession(id)))) {
+    ctx.status = 404; ctx.body = { error: 'Session not found' }; return
+  }
+  if (personRefs.length) ctx.state.personSession = getSession(personRefs[0])
   ctx.state.user = toAuthenticatedUser(user)
+  // Legacy access JWTs cannot distinguish a browser login from a model run.
+  ctx.state.interactiveLogin = isInteractiveLogin(payload)
+  ctx.state.legacyAccountLogin = payload.type === 'access' && payload.purpose === undefined
+  ctx.state.agentRunCredential = payload.purpose === 'model_run'
   touchUserLogin(user.id)
   await next()
 }
@@ -445,6 +532,26 @@ export async function requireSuperAdmin(ctx: Context, next: Next): Promise<void>
     return
   }
   await next()
+}
+
+export async function requireAgentAccountLogin(ctx: Context, next: Next): Promise<void> {
+  if (ctx.state.user && !ctx.state.sessionShare && !ctx.state.agentRunCredential) {
+    if (ctx.state.interactiveLogin) return next()
+    // Older browser and model credentials have the same shape. The local
+    // desktop can attest to its current session without sending its secret.
+    if (ctx.state.legacyAccountLogin && process.env.HERMES_DESKTOP === 'true' && isLoopbackRequest(ctx)) {
+      const [minute, proof] = ctx.get('x-studio-agent-login').split('.')
+      const now = Math.floor(Date.now() / 60_000)
+      if ((minute === String(now) || minute === String(now - 1)) && proof) {
+        const secret = await getToken()
+        if (secret && safeEqual(proof, sign(`studio-agent-login:${minute}:${requestToken(ctx)}`, secret))) return next()
+      }
+    }
+  }
+  ctx.status = 403
+  ctx.body = ctx.state.legacyAccountLogin
+    ? { error: 'Sign in to Studio once to update this older session, then open the agent again.', code: 'AGENT_LOGIN_LEGACY_SESSION' }
+    : { error: 'Sign in to Studio to manage shared agent accounts.', code: 'AGENT_FORBIDDEN' }
 }
 
 export async function requireAdmin(ctx: Context, next: Next): Promise<void> {
@@ -469,7 +576,8 @@ export function resolveRequestedProfile(ctx: Context): string {
 }
 
 export async function resolveUserProfile(ctx: Context, next: Next): Promise<void> {
-  if (isAccountModelApiPath(ctx.path)) { await next(); return }
+  if (ctx.state.personSession) { ctx.state.profile = { name: ctx.state.personSession.profile || 'default' }; await next(); return }
+  if (isAccountModelApiPath(ctx.path) || ctx.path?.startsWith('/api/studio/jev/')) { await next(); return }
   if (ctx.state.sessionShare) { await next(); return }
   const user = ctx.state.user
   if (!user) {

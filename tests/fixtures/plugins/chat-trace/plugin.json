@@ -1,0 +1,72 @@
+{
+  "apiVersion": 1,
+  "id": "chat-trace",
+  "name": "Chat Trace",
+  "description": "Makes thinking, reasoning details and tool calls easier to read in individual chats.",
+  "version": "1.1.1",
+  "client": "page.mjs",
+  "permissions": [
+    "page.script"
+  ],
+  "pageScript": {
+    "protocol": 1,
+    "pages": [
+      "chat"
+    ],
+    "targets": [
+      "activity",
+      "reasoning",
+      "tool"
+    ]
+  },
+  "i18n": {
+    "en": {
+      "name": "Chat Trace",
+      "description": "Makes thinking, reasoning details and tool calls easier to read in individual chats."
+    },
+    "zh": {
+      "name": "思路与调用",
+      "description": "在单聊中清晰展示思考进度、思考详情和工具调用。"
+    },
+    "zh-TW": {
+      "name": "思路與呼叫",
+      "description": "在一對一聊天中清楚顯示思考進度、思考詳情和工具呼叫。"
+    },
+    "ja": {
+      "name": "思考とツール呼び出し",
+      "description": "個別のチャットで思考の進行状況、詳細、ツール呼び出しを読みやすく表示します。"
+    },
+    "ko": {
+      "name": "생각과 도구 호출",
+      "description": "개별 채팅에서 생각 진행 상태와 세부 내용, 도구 호출을 읽기 쉽게 표시합니다."
+    },
+    "fr": {
+      "name": "Raisonnement et outils",
+      "description": "Affiche la progression du raisonnement, ses détails et les appels d’outils dans les conversations individuelles."
+    },
+    "es": {
+      "name": "Razonamiento y herramientas",
+      "description": "Facilita la lectura del progreso, los detalles del razonamiento y las llamadas a herramientas en chats individuales."
+    },
+    "de": {
+      "name": "Denkverlauf und Werkzeuge",
+      "description": "Zeigt Denkfortschritt, Details zum Denkverlauf und Werkzeugaufrufe in Einzelchats übersichtlich an."
+    },
+    "pt": {
+      "name": "Raciocínio e ferramentas",
+      "description": "Facilita a leitura do progresso, dos detalhes do raciocínio e das chamadas de ferramentas em conversas individuais."
+    },
+    "ru": {
+      "name": "Ход рассуждений и инструменты",
+      "description": "Показывает ход рассуждений, их подробности и вызовы инструментов в личных чатах."
+    },
+    "ar": {
+      "name": "التفكير واستدعاءات الأدوات",
+      "description": "يعرض تقدّم التفكير وتفاصيله واستدعاءات الأدوات بوضوح في المحادثات الفردية."
+    },
+    "tr": {
+      "name": "Akıl yürütme ve araçlar",
+      "description": "Bire bir sohbetlerde düşünme durumunu, akıl yürütme ayrıntılarını ve araç çağrılarını okunaklı biçimde gösterir."
+    }
+  }
+}

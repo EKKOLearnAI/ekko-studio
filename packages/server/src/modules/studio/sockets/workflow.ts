@@ -1,6 +1,10 @@
+import { canAccessWorkflow, canAccessWorkflowRun } from '../services/workflow/node-profile'
+import type { PendingWorkflowApprovals } from '../../../../../shared/pending-interactions'
+import { AccountPendingInbox, isAccountPendingInbox } from './account-pending-inbox'
 import { registerAppEventState, publishAppState, stateEvent } from '../services/webhooks/app-event-state'
 import { bindLegacyAppEvents } from '../services/webhooks/legacy-app-events'
 import { publishDomainEvent } from '../services/webhooks/domain-events'
+import { publishPluginObservation } from '../services/plugins/event-source'
 import type { Server, Socket } from 'socket.io'
 import { authenticateUserToken, isAuthEnabled, type AuthenticatedUser } from '../public/auth'
 import { listUserProfiles } from '../repositories/users-store'
@@ -52,8 +56,7 @@ function canAccessProfile(user: AuthenticatedUser | undefined, profile: string |
 
 function filterAllowedWorkflows(user: AuthenticatedUser | undefined, workflows: WorkflowRecord[]): WorkflowRecord[] {
   const allowed = allowedProfileSet(user)
-  if (!allowed) return workflows
-  return workflows.filter(workflow => allowed.has(workflow.profile || 'default'))
+  return workflows.filter(workflow => (!allowed || allowed.has(workflow.profile || 'default')) && canAccessWorkflow(user, workflow))
 }
 
 function safeAck<T>(ack: Ack<T> | undefined, response: WorkflowSocketAck<T>): void {
@@ -65,14 +68,17 @@ export class WorkflowSocketServer {
   private readonly manager: WorkflowManager
   private readonly removeStatusListener: () => void
   private readonly removeAppState: () => void
+  private readonly approvalInbox = new AccountPendingInbox<PendingWorkflowApprovals>()
+  private readonly workflowsWithApprovals = new Set<string>()
   private readonly notifiedRuns = new Set<string>()
+  private readonly observedRunTransitions = new Set<string>()
 
   constructor(io: Server, manager: WorkflowManager = getWorkflowManager()) {
     this.manager = manager
     this.nsp = io.of(WORKFLOW_NAMESPACE)
     this.removeAppState = registerAppEventState('workflow', (user, profile) => this.manager.listRuntimeStatuses()
       .filter(status => ['queued', 'running', 'pending_approval'].includes(status.status)
-        && (this.manager.get(status.workflowId)?.profile || 'default') === profile && canAccessProfile(user, profile))
+        && (this.manager.get(status.workflowId)?.profile || 'default') === profile && this.canReadStatus(user, status))
       .map(status => this.appState(this.statusWithEvidence(status))))
     this.removeStatusListener = this.manager.onRuntimeStatus(status => this.emitRuntimeStatus(status))
   }
@@ -112,6 +118,16 @@ export class WorkflowSocketServer {
   }
 
   private onConnection(socket: Socket): void {
+    if (isAccountPendingInbox(socket)) {
+      this.approvalInbox.attach(socket, user => this.manager.listRuntimeStatuses().flatMap(status => {
+        if (!status.pendingApprovals.length) return []
+        const pending = this.approvalStatus(status)
+        if (!pending || !this.canReadStatus(user, status)) return []
+        this.workflowsWithApprovals.add(status.workflowId)
+        return [pending]
+      }))
+      return
+    }
     bindLegacyAppEvents(socket, 'workflow', event => {
       const user = socket.data.user as AuthenticatedUser | undefined
       return Boolean(user && canAccessProfile(user, event.profile))
@@ -154,7 +170,7 @@ export class WorkflowSocketServer {
         safeAck(ack, { ok: false, error: 'workflow not found' })
         return
       }
-      if (!canAccessProfile(user, workflow.profile)) {
+      if (!this.canReadStatus(user, this.manager.getRuntimeStatus(workflowId))) {
         safeAck(ack, { ok: false, error: `Profile "${workflow.profile}" is not available for this user` })
         return
       }
@@ -176,7 +192,7 @@ export class WorkflowSocketServer {
     for (const id of workflowIds) void socket.join(this.workflowRoom(id))
     try {
       const statuses = this.manager.listRuntimeStatuses()
-        .filter(status => workflowIds.has(status.workflowId))
+        .filter(status => workflowIds.has(status.workflowId) && this.canReadStatus(user, status))
         .map(status => this.statusWithEvidence(status))
       safeAck(ack, { ok: true, data: { statuses } })
     } catch (err: any) {
@@ -196,6 +212,14 @@ export class WorkflowSocketServer {
     safeAck(ack, { ok: true, data: { ok: true } })
   }
 
+  private canReadStatus(user: AuthenticatedUser | undefined, status: WorkflowRuntimeStatus, snapshot?: WorkflowSocketRuntimeStatus): boolean {
+    const workflow = this.manager.get(status.workflowId)
+    if (!workflow || !canAccessProfile(user, workflow.profile) || !canAccessWorkflow(user, workflow)) return false
+    if (!status.runId) return true
+    const run = snapshot?.run || getWorkflowRunWithEvidence(status.runId)
+    return !!run && run.workflow_id === workflow.id && canAccessProfile(user, run.profile) && canAccessWorkflowRun(user, run)
+  }
+
   private statusWithEvidence(status: WorkflowRuntimeStatus): WorkflowSocketRuntimeStatus {
     if (!status.runId) return { ...status, run: null }
     const run = getWorkflowRunWithEvidence(status.runId)
@@ -213,11 +237,40 @@ export class WorkflowSocketServer {
           node_sessions: snapshot.run.node_sessions.map(node => ({ session_id: node.session_id, profile: node.profile, status: node.status })) } : null } })
   }
 
+  private approvalStatus(status: WorkflowRuntimeStatus): PendingWorkflowApprovals | undefined {
+    const workflow = this.manager.get(status.workflowId)
+    if (!workflow) return
+    return {
+      workflowId: workflow.id, title: workflow.name, profile: workflow.profile || 'default',
+      runId: status.runId, pendingApprovals: status.pendingApprovals,
+    }
+  }
+
   private emitRuntimeStatus(status: WorkflowRuntimeStatus): void {
+    // Also follow workflows created after the Studio shell connected.
+    if (status.pendingApprovals.length || this.workflowsWithApprovals.delete(status.workflowId)) {
+      if (status.pendingApprovals.length) this.workflowsWithApprovals.add(status.workflowId)
+      const pending = this.approvalStatus(status)
+      if (pending) this.approvalInbox.publish(pending, user => this.canReadStatus(user, status))
+    }
     try {
       const snapshot = this.statusWithEvidence(status)
       publishAppState(this.appState(snapshot))
-      this.nsp.to(this.workflowRoom(status.workflowId)).emit('workflow.status.updated', snapshot)
+      if (status.runId && snapshot.run?.status === status.status && ['running', 'canceled'].includes(status.status)) {
+        const key = `${status.runId}:${status.status}`
+        if (!this.observedRunTransitions.has(key)) {
+          this.observedRunTransitions.add(key)
+          if (this.observedRunTransitions.size > 2000) this.observedRunTransitions.delete(this.observedRunTransitions.values().next().value!)
+          const event = this.appState(snapshot)
+          publishPluginObservation(status.status === 'running' ? 'workflow.run.started' : 'workflow.run.stopped',
+            event.profile, 'workflow', event.subject, event.payload)
+        }
+      }
+      // Grants and the definition can change after room subscription. Check the frozen run too.
+      for (const id of this.nsp.adapter?.rooms.get(this.workflowRoom(status.workflowId)) || []) {
+        const socket = this.nsp.sockets.get(id)
+        if (socket && this.canReadStatus(socket.data.user, status, snapshot)) socket.emit('workflow.status.updated', snapshot)
+      }
       if (!status.runId || !snapshot.run || !['completed', 'failed'].includes(status.status)
         || snapshot.run.status !== status.status || this.notifiedRuns.has(status.runId)) return
       const workflow = this.manager.get(status.workflowId)
@@ -227,11 +280,16 @@ export class WorkflowSocketServer {
       publishDomainEvent(status.status === 'failed' ? 'workflow.run.failed' : 'workflow.run.completed', workflow.profile || 'default', { workflow_id: status.workflowId, run_id: status.runId }, { title: workflow.name.slice(0,120), preview: '' })
     } catch (err: any) {
       logger.error(err, '[workflow-socket] failed to load persisted execution evidence for workflow %s', status.workflowId)
-      this.nsp.to(this.workflowRoom(status.workflowId)).emit('workflow.status.error', {
-        workflowId: status.workflowId,
-        runId: status.runId,
-        error: err?.message || 'workflow evidence read failed',
-      })
+      // Never broadcast evidence errors or identifiers to a stale subscription.
+      for (const id of this.nsp.adapter?.rooms.get(this.workflowRoom(status.workflowId)) || []) {
+        const socket = this.nsp.sockets.get(id)
+        if (!socket) continue
+        try {
+          if (this.canReadStatus(socket.data.user, status)) socket.emit('workflow.status.error', {
+            workflowId: status.workflowId, runId: status.runId, error: 'workflow evidence read failed',
+          })
+        } catch { /* fail closed if authorization evidence is unavailable */ }
+      }
     }
   }
 

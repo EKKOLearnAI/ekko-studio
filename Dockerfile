@@ -1,5 +1,5 @@
 ARG BASE_IMAGE=nousresearch/hermes-agent:latest
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS runtime
 
 ARG NODE_VERSION=24.22.1
 
@@ -27,6 +27,7 @@ RUN ARCH=$(dpkg --print-architecture) \
 
 WORKDIR /app
 
+FROM runtime AS build
 COPY package*.json ./
 # Increase Node.js memory limit to prevent OOM during build
 ENV NODE_OPTIONS=--max-old-space-size=4096
@@ -37,14 +38,20 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 RUN npm run verify:sharp-runtime
 
+FROM runtime
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/bin ./bin
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/node_modules ./node_modules
+
 ENV NODE_ENV=production
 ENV HOME=/home/agent
 ENV HERMES_HOME=/home/agent/.hermes
 ENV HERMES_WEB_UI_MANAGED_GATEWAY=1
 ENV STUDIO_P2P_UDP_PORT_RANGE=50000-50127
-# Keep runtime-installed coding agent CLIs in the existing Studio data volume.
-ENV NPM_CONFIG_PREFIX=/home/agent/.hermes-web-ui/coding-agent/npm
-ENV PATH=/home/agent/.hermes-web-ui/coding-agent/npm/bin:/opt/hermes/.venv/bin:$PATH
+# Runtime-installed coding agent CLIs inherit NPM_CONFIG_PREFIX and PATH from
+# /app/bin/start-studio-all.sh based on the resolved Studio home directory.
+ENV PATH=/opt/hermes/.venv/bin:$PATH
 
 EXPOSE 6060
 EXPOSE 50000-50127/udp

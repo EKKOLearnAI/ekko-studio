@@ -17,7 +17,7 @@ import { basename, resolve, dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { platform as osPlatform, arch as osArch, homedir as osHomedir, tmpdir } from 'node:os'
-import { hermesSource } from './runtime-config.mjs'
+import { hermesSource, usesHermesPmBrowser } from './runtime-config.mjs'
 import { hermesInstalledVersionScript } from './hermes-version.mjs'
 import { venvPythonPath } from './python-runtime-layout.mjs'
 
@@ -27,20 +27,6 @@ const ROOT = resolve(__dirname, '..')
 const TARGET_OS = process.env.TARGET_OS || osPlatform()
 const TARGET_ARCH = process.env.TARGET_ARCH || osArch()
 const HERMES_VERSION = hermesSource().version
-// Install the upstream-curated desktop set plus every messaging adapter exposed
-// by Studio. Matrix is included from the lockfile, but python-olm is pruned:
-// it has no portable Windows/macOS build and plaintext Matrix works without it.
-const HERMES_EXTRAS = splitPackageList(
-  process.env.HERMES_EXTRAS || [
-    'all',
-    'messaging',
-    'slack',
-    'matrix',
-    'wecom',
-    'dingtalk',
-    'feishu',
-  ].join(','),
-)
 const BROWSER_PACKAGES = splitPackageList(
   process.env.HERMES_BROWSER_PACKAGES || 'agent-browser@^0.26.0 @askjo/camofox-browser@^1.5.2',
 )
@@ -61,6 +47,7 @@ const NODE_DIR = resolve(ROOT, 'resources', 'node', `${OS_LABEL}-${TARGET_ARCH}`
 const NODE_PREFIX = resolve(PY_DIR, 'node')
 const AGENT_BROWSER_HOME = resolve(PY_DIR, 'agent-browser')
 const PLAYWRIGHT_BROWSERS_PATH = resolve(PY_DIR, 'ms-playwright')
+const USE_HERMES_PM_BROWSER = usesHermesPmBrowser(PY_DIR)
 
 const pyBin = venvPythonPath(VENV_DIR, TARGET_OS)
 
@@ -115,6 +102,20 @@ function pythonBuildEnv() {
   return pythonBuildEnvironment(process.env, TARGET_OS, TARGET_ARCH)
 }
 
+function hermesExtras() {
+  if (process.env.HERMES_EXTRAS) return splitPackageList(process.env.HERMES_EXTRAS)
+  // Messaging adapters moved out of core at different releases. Only request
+  // their Python extras when the selected checkout still provides them.
+  const declared = run(pyBin, ['-c', [
+    'import pathlib, tomllib',
+    'project = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]',
+    'print(" ".join(project["optional-dependencies"]))',
+  ].join('\n')], { cwd: PY_DIR, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })
+  const available = new Set(declared.stdout.trim().split(/\s+/))
+  const platformExtras = ['wecom', 'dingtalk', 'feishu'].filter(extra => available.has(extra))
+  return ['all', 'messaging', 'slack', 'matrix', ...platformExtras]
+}
+
 function installHermesPythonRuntime() {
   if (!hasUv()) {
     console.error('uv is required to install the hash-locked Hermes source runtime')
@@ -126,7 +127,8 @@ function installHermesPythonRuntime() {
   const env = pythonBuildEnv()
 
   try {
-    console.log(`→ Exporting locked Hermes dependencies: ${HERMES_EXTRAS.join(', ')}`)
+    const extras = hermesExtras()
+    console.log(`→ Exporting locked Hermes dependencies: ${extras.join(', ')}`)
     const exportArgs = [
       'export',
       '--project', PY_DIR,
@@ -135,10 +137,11 @@ function installHermesPythonRuntime() {
       '--no-emit-project',
       '--quiet',
       '--format', 'requirements.txt',
+      // Plaintext Matrix works without python-olm, which lacks portable builds.
       '--prune', 'python-olm',
       '--output-file', requirementsPath,
     ]
-    for (const extra of HERMES_EXTRAS) exportArgs.push('--extra', extra)
+    for (const extra of extras) exportArgs.push('--extra', extra)
     run('uv', exportArgs, { cwd: PY_DIR, env })
 
     console.log('→ Installing hash-verified Hermes dependencies into bundled Python')
@@ -451,6 +454,15 @@ function installBrowserRuntime() {
     console.warn('! Skipping bundled browser runtime because HERMES_SKIP_BROWSER_RUNTIME is set')
     return
   }
+  if (USE_HERMES_PM_BROWSER) {
+    console.log('→ Preparing Chromium with the Hermes package manager')
+    run(pyBin, [
+      resolve(__dirname, 'prepare-hermes-browser.py'),
+      '--source', PY_DIR,
+      '--target', `${TARGET_OS}-${TARGET_ARCH}`,
+    ], { env: { ...pythonBuildEnv(), HERMES_DISABLE_LAZY_INSTALLS: '1' } })
+    return
+  }
   if (BROWSER_PACKAGES.length === 0) {
     console.warn('! Skipping bundled browser runtime because HERMES_BROWSER_PACKAGES is empty')
     return
@@ -495,12 +507,7 @@ function installBrowserRuntime() {
   }
 }
 
-function buildHermesFrontends() {
-  if (SKIP_HERMES_FRONTENDS) {
-    console.warn('! Skipping Hermes TUI/dashboard build because HERMES_SKIP_FRONTEND_BUILD is set')
-    return
-  }
-
+function buildNpmFrontends() {
   const npm = npmCommand()
   if (!npm) {
     console.error('npm not found; Hermes TUI/dashboard build requires bundled Node.js/npm')
@@ -520,6 +527,21 @@ function buildHermesFrontends() {
   runInvocation(npm, ['run', 'build', '--workspace', 'ui-tui'], { cwd: PY_DIR, env })
   console.log('→ Building Hermes dashboard')
   runInvocation(npm, ['run', 'build', '--workspace', 'web'], { cwd: PY_DIR, env })
+}
+
+function buildHermesFrontends() {
+  if (SKIP_HERMES_FRONTENDS) {
+    console.warn('! Skipping Hermes TUI/dashboard build because HERMES_SKIP_FRONTEND_BUILD is set')
+    return
+  }
+  if (existsSync(join(PY_DIR, 'pnpm-lock.yaml'))) {
+    run(pyBin, [join(__dirname, 'build-hermes-frontends.py'), PY_DIR, `${TARGET_OS}-${TARGET_ARCH}`], {
+      cwd: PY_DIR,
+      env: pythonBuildEnv(),
+    })
+  } else {
+    buildNpmFrontends()
+  }
 
   for (const required of [
     resolve(PY_DIR, 'ui-tui', 'dist', 'entry.js'),
@@ -541,10 +563,15 @@ run(pyBin, [
   [
     'import importlib.util',
     'import mcp',
-    'import tools.mcp_tool as t',
-    'assert t._MCP_AVAILABLE',
+    'if importlib.util.find_spec("tools.mcp") is None:',
+    '    from tools.mcp_tool import _ensure_mcp_sdk',
+    'elif importlib.util.find_spec("tools.mcp.connection") is not None:',
+    '    from tools.mcp.connection import _ensure_mcp_sdk',
+    'else:',
+    '    from tools.mcp.client import _ensure_mcp_sdk',
+    'assert _ensure_mcp_sdk(), "Hermes MCP SDK could not be initialized"',
     'assert importlib.util.find_spec("websockets") is not None',
-  ].join('; '),
+  ].join('\n'),
 ])
 run(pyBin, ['-c', [
   hermesInstalledVersionScript,
@@ -652,22 +679,33 @@ run(hermesCheckCommand, hermesCheckArgs)
 }
 
 if (!SKIP_BROWSER_RUNTIME) {
-  run(pyBin, [
-    '-c',
-    [
-      'import importlib, importlib.util, os, shutil',
-      `os.environ["PLAYWRIGHT_BROWSERS_PATH"] = ${JSON.stringify(PLAYWRIGHT_BROWSERS_PATH)}`,
-      // Hermes 0.21.3 moved browser installation checks into a separate module.
-      'module = "tools.browser_tool_install" if importlib.util.find_spec("tools.browser_tool_install") else "tools.browser_tool"',
-      '_chromium_installed = importlib.import_module(module)._chromium_installed',
-      'assert shutil.which("agent-browser") is not None',
-      'assert _chromium_installed()',
-    ].join('; '),
-  ], { env: browserRuntimeEnv() })
+  if (USE_HERMES_PM_BROWSER) {
+    run(pyBin, ['-c', [
+      'from pathlib import Path',
+      'from hermes_cli.browser_runtime import chromium_executable',
+      'from tools.browser_use_cli import browser_exec_available',
+      'assert browser_exec_available(), "Hermes browser_exec engine is unavailable"',
+      'executable = chromium_executable(allow_override=False)',
+      `assert executable and Path(executable).resolve().is_relative_to(Path(${JSON.stringify(PY_DIR)}).resolve() / "runtime-tools"), executable`,
+    ].join('\n')], { env: { ...pythonBuildEnv(), HERMES_DISABLE_LAZY_INSTALLS: '1' } })
+  } else {
+    run(pyBin, [
+      '-c',
+      [
+        'import importlib, importlib.util, os, shutil',
+        `os.environ["PLAYWRIGHT_BROWSERS_PATH"] = ${JSON.stringify(PLAYWRIGHT_BROWSERS_PATH)}`,
+        // Older Hermes releases install the browser through agent-browser.
+        'module = "tools.browser_tool_install" if importlib.util.find_spec("tools.browser_tool_install") else "tools.browser_tool"',
+        '_chromium_installed = importlib.import_module(module)._chromium_installed',
+        'assert shutil.which("agent-browser") is not None',
+        'assert _chromium_installed()',
+      ].join('; '),
+    ], { env: browserRuntimeEnv() })
+  }
 }
 
 if (SKIP_BROWSER_RUNTIME) {
   console.log('✓ hermes Python, MCP, and websockets checks passed; browser runtime skipped')
 } else {
-  console.log('✓ hermes Python, MCP, websockets, agent-browser, and Chromium checks passed')
+  console.log('✓ hermes Python, MCP, websockets, browser engine, and bundled Chromium checks passed')
 }

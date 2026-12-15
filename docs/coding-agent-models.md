@@ -1,5 +1,35 @@
 # Native Coding Agent model discovery
 
+## Studio provider protocol selection
+
+Scoped chats and BOT selections use Studio's provider catalog. An explicit
+selection keeps its saved protocol; automatic inference never replaces a fixed provider API mode.
+In **Auto (match model)** mode, known provider/endpoint rules take priority.
+Other custom HTTP(S) endpoints use conservative conversation-model defaults:
+numeric GPT conversation families use Responses, and Claude Opus, Sonnet and
+Haiku families use Anthropic Messages. Namespaces are ignored for matching,
+but the original model ID is sent unchanged.
+
+Dedicated image, audio, realtime, transcription, speech, embedding and search
+model names do not receive these generic conversation defaults. Catalog entries
+whose output modalities exclude text are also left unresolved. Unknown aliases
+require manual protocol selection. These defaults do not probe endpoint support
+or guarantee cache hits; use a fixed provider mode or a manual selection when a
+relay requires another protocol.
+
+Switching models recomputes the automatic protocol. Scoped single chats and BOT
+main conversations retain their protocol confirmation rules. BOT execution-agent
+settings inherit a known model or provider protocol without confirmation, and
+reselecting the same model preserves its saved protocol and reasoning effort.
+Saved presets have no protocol provenance, so every valid saved protocol is
+treated as an explicit choice. Without a valid saved choice, unknown or unsupported
+metadata, or a selection event that disagrees with the catalog, requires confirmation;
+cancelling leaves the saved selection unchanged. A per-model map is authoritative:
+missing or null entries do not inherit the provider default. Native Global mode
+retains CLI configuration.
+
+## Native model directory
+
 `GET /api/coding-agents/models` is the single authenticated API for the native
 model directories of all fourteen Coding Agents. It does not read Studio's
 Hermes Profile model picker or start a Studio chat/run. The server's global CLI
@@ -114,6 +144,31 @@ after editing credentials or model files to bypass the TTL. No credentials,
 account objects, raw native configuration, CLI diagnostics, prompts or upstream
 provider error bodies are returned by the endpoint.
 
+### Bot preset saves
+
+The settings form sends all presets. The server checks access, installation
+and mode even for unchanged entries. For an existing ID whose global runtime,
+profile, provider, model and effort still match the stored selection, it skips
+model discovery. A fully native default needs no model lookup. New or changed
+choices are validated concurrently before a single revision-checked write.
+
+For CLI-backed agents and global plugins, a save can use a successful server
+catalog less than 15 minutes old if a refresh times out or is still pending
+one second after it started. The catalog must confirm the visible model (or
+native default for an effort-only choice) and the requested effort. Timeouts
+never renew that age. Completed results, including removals and authentication
+errors, supersede earlier results. Built-in catalogs are separated by runtime,
+CLI environment and known local auth/config metadata. Plugin snapshots belong
+to one registration, user and profile. External account changes can remain
+invisible until a refresh completes. ZCode reads local configuration directly.
+
+A browser cache cannot authorize a save. Without confirmation, validation
+allows one retry after a fast timeout within a five-second discovery budget.
+If still unverified, the API returns HTTP 409 with `PERSON_NATIVE_MODEL_TIMEOUT`
+and writes nothing. The picker can finish its probe and the user can retry or
+choose the native default. Manual refresh, execution and provider-scoped model
+checks do not use this fallback.
+
 The client API helper is `fetchCodingAgentModels({ agent?, refresh? })` in
 `packages/client/src/api/coding-agents.ts`.
 
@@ -151,10 +206,13 @@ thinking. ACP thought-level choices describe its current model and are attached
 only to that model. Without advertised choices, Studio cannot offer a validated
 effort selector; this does not establish that the model cannot reason. Some
 agents fix their effort internally or do not expose it through discovery.
-The new-chat draft allows effort selection before starting. Created and restored
-global Coding Agent single chats display effort as read-only, even after native
-discovery succeeds. Refreshing native capabilities never clears their saved
-effort. Subsequent global messages retain the selected effort and native model ID.
+The new-chat draft allows model and effort selection before starting. Created and
+restored global Coding Agent single chats also allow switching native models
+(including reverting to the Agent default) and supported reasoning efforts
+mid-conversation while preserving the native session ID, unless a plugin Agent
+explicitly sets `features.modelSwitching: false`. Refreshing native capabilities
+never clears a saved effort. Subsequent global messages apply the updated native
+model ID and reasoning effort.
 Scoped Coding Agent single chats allow effort changes using the selected model's
 supported levels, and subsequent messages use the updated effort.
 

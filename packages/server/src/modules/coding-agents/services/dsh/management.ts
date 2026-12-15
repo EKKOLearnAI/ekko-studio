@@ -6,6 +6,7 @@ import { killOwnedProcessTree } from '../../../studio/public/process-tree'
 import { getWebUiHome } from '../../../studio/public/config'
 import { DshPluginError } from './errors'
 import { prepareDshManagementProfile } from './management-profile'
+import { DSH_UI_ENTRY_UNAVAILABLE } from './ui-slot'
 import { optionalDshFile } from './web-profile'
 
 export interface DshManagementLaunch { installationCommand: string; sourceHome: string; launchPath?: string }
@@ -15,6 +16,11 @@ interface Host {
   commandExecution(command: string, args: string[]): { command: string; args: string[]; windowsVerbatimArguments?: boolean }
 }
 export interface DshUiTarget { endpoint: string; cookie: string; generation: string }
+async function profileFingerprint({ installationCommand, sourceHome }: DshManagementLaunch) {
+  const graph = await Promise.all(['profiles/web/package.json', 'profiles/web/cordis.patch.yml', 'cordis.patch.yml'].map(path => optionalDshFile(join(sourceHome, path))))
+  return createHash('sha256').update(JSON.stringify([installationCommand, sourceHome, graph])).digest('hex')
+}
+
 const DEFAULT_READY_TIMEOUT_MS = 180_000
 function readinessTimeoutMs(): number {
   const value = Number(process.env.HERMES_DSH_READY_TIMEOUT_MS)
@@ -61,9 +67,10 @@ export class DshManagement {
   }
   private async ensure() {
     const input = await this.host.runtimeInput()
-    const graph = await Promise.all(['profiles/web/package.json', 'profiles/web/cordis.patch.yml', 'cordis.patch.yml'].map(path => optionalDshFile(join(input.sourceHome, path))))
-    const fingerprint = createHash('sha256').update(JSON.stringify([input.installationCommand, input.sourceHome, graph])).digest('hex')
-    if (this.target && fingerprint === this.fingerprint && this.child?.exitCode === null && this.child?.signalCode === null) { this.touch(this.target.generation); return this.target }
+    if (this.target && this.child?.exitCode === null && this.child.signalCode === null && await profileFingerprint(input) === this.fingerprint) {
+      this.touch(this.target.generation)
+      return this.target
+    }
     // Lifecycle operations serialize before replacing an owned process.
     const previous = this.child; this.child = undefined; this.target = undefined
     if (previous?.pid && previous.exitCode === null && previous.signalCode === null) {
@@ -74,7 +81,6 @@ export class DshManagement {
     const directory = join(getWebUiHome(), 'coding-agents/dsh/management')
     await mkdir(directory, { recursive: true }); await mkdir(input.sourceHome, { recursive: true })
     this.root = await mkdtemp(join(directory, 'host-'))
-    this.fingerprint = fingerprint
     const prepared = await prepareDshManagementProfile({ command: input.installationCommand, sourceHome: input.sourceHome, rootDir: this.root })
     const execution = this.host.commandExecution(input.installationCommand, ['--profile', prepared.profile, '--patch', prepared.patch, '--host', '127.0.0.1', '--port', '0', '--no-open'])
     const child = spawn(execution.command, execution.args, { cwd: input.sourceHome, detached: process.platform !== 'win32', windowsHide: true,
@@ -96,6 +102,7 @@ export class DshManagement {
         child.stderr?.resume() // Native plugins may log private configuration.
         child.stdout?.on('data', chunk => {
           output = (output + String(chunk)).slice(-4096)
+          if (output.includes(DSH_UI_ENTRY_UNAVAILABLE)) return fail('native browser entry unavailable')
           const found = output.match(/STUDIO_DSH_UI_READY:(http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+)/)
           if (!found || settled || probing) return
           probing = true
@@ -121,6 +128,9 @@ export class DshManagement {
           })
         })
       })
+      // On first launch DSH creates the Web profile. Use those files as the
+      // baseline so the next preset request does not invalidate a fresh frame.
+      this.fingerprint = await profileFingerprint(input)
       this.target = target; this.touch(target.generation); return target
     } catch (error) {
       if (child.pid && child.exitCode === null && child.signalCode === null) await killOwnedProcessTree(child.pid, () => child.kill('SIGKILL'))

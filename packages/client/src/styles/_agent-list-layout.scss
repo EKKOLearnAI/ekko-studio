@@ -1,0 +1,3 @@
+// The list header and its cards share tracks and switch layout at the same list width.
+$columns: minmax(0, 1fr) minmax(0, 2.75fr) minmax(0, 0.8fr);
+$stack-at: 820px;

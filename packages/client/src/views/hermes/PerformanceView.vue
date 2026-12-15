@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hermesUnavailableKey } from '@/utils/hermes-runtime'
 import PageLoading from '@/components/common/PageLoading.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -13,6 +14,7 @@ const loading = ref(true)
 const autoRefresh = ref(true)
 let timer: ReturnType<typeof setInterval> | undefined
 
+const unavailableKey = computed(() => hermesUnavailableKey(snapshot.value?.bridge))
 const brokerMemory = computed(() => snapshot.value?.bridge.broker.process?.memoryRssBytes ?? null)
 const webRssMemory = computed(() => snapshot.value?.web.memory.rss ?? null)
 const workerCount = computed(() => snapshot.value?.bridge.workers.length ?? 0)
@@ -143,13 +145,16 @@ onBeforeUnmount(() => {
             <div class="process-row">
               <div>
                 <strong>Bridge Broker</strong>
-                <span>{{ snapshot.bridge.endpoint }}</span>
+                <span v-if="!unavailableKey">{{ snapshot.bridge.endpoint }}</span>
               </div>
-              <span>{{ formatPercent(snapshot.bridge.broker.process?.cpuPercent) }}</span>
-              <span>{{ formatBytes(brokerMemory) }}</span>
-              <span class="status" :class="{ running: snapshot.bridge.reachable && snapshot.bridge.broker.running }">
-                {{ snapshot.bridge.reachable && snapshot.bridge.broker.running ? statusText(true) : statusText(false) }}
-              </span>
+              <span v-if="unavailableKey" class="status unavailable">{{ t(unavailableKey) }}</span>
+              <template v-else>
+                <span>{{ formatPercent(snapshot.bridge.broker.process?.cpuPercent) }}</span>
+                <span>{{ formatBytes(brokerMemory) }}</span>
+                <span class="status" :class="{ running: snapshot.bridge.reachable && snapshot.bridge.broker.running }">
+                  {{ statusText(snapshot.bridge.reachable && snapshot.bridge.broker.running) }}
+                </span>
+              </template>
             </div>
           </div>
           <div v-if="snapshot.bridge.error" class="runtime-error">{{ snapshot.bridge.error }}</div>
@@ -363,6 +368,13 @@ onBeforeUnmount(() => {
   }
 }
 
+.process-row .unavailable {
+  grid-column: 2 / -1;
+  justify-self: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .runtime-error {
   padding: calc(10px * var(--spacing-scale, 1)) calc(14px * var(--spacing-scale, 1));
   border-top: var(--border-width, 1px) solid $border-light;
@@ -470,6 +482,11 @@ onBeforeUnmount(() => {
 
   .process-row {
     grid-template-columns: 1fr 72px;
+
+    .unavailable {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
 
     > span:nth-child(3),
     > span:nth-child(4) {

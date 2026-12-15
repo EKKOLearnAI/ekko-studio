@@ -2,6 +2,7 @@ import type { AgentRuntime } from '../agents/runtime'
 import type { ChatMessage } from './messages'
 import type { RunMode } from './surface'
 import type { RunUsageSummary } from './run-usage'
+import type { PersonDeliveryClaim } from '../person-session'
 
 export interface EkkoBackgroundContinuationContext {
   version: 1
@@ -10,6 +11,7 @@ export interface EkkoBackgroundContinuationContext {
   originStep: number
   messages: any[]
   memoryPolicy: 'disabled'
+  personDelivery?: PersonDeliveryClaim
 }
 
 export interface HermesBackgroundContinuationContext {
@@ -60,6 +62,9 @@ export interface SessionMessage {
 }
 
 export interface QueuedRun {
+  personStageDelivery?: { userId: number; deliveryId: string }
+  /** Internal account-bound Person result delivery. */
+  personDelivery?: PersonDeliveryClaim
   /** Internal admission check, never serialized or supplied by the client. */
   authorize?: () => Promise<void>
   /** Captured at admission, independent of whichever socket drains the queue. */
@@ -98,6 +103,7 @@ export interface QueuedRun {
   originSocketId?: string
   goalContinuation?: boolean
   reasoningEffort?: string
+  permissionMode?: string
   backgroundDelegationId?: string
   backgroundClaimId?: string
   /** Internal-only origin history for a background callback. Never accepted from socket input. */
@@ -134,6 +140,8 @@ export interface QueueInsertionControl {
 }
 
 export interface SessionState {
+  /** Process-local plugin runtime ownership; never sent to clients. */
+  pluginAgent?: { id: string; flushPartial(): void }
   /** Manual Hermes compression also holds history against message deletion. */
   isCompressing?: boolean
   /** Explicit Stop suppresses automatic wakeups until the next user run. */
@@ -169,13 +177,15 @@ export interface SessionState {
   contextTokens?: number
   /** Ekko's system/tool context, kept separately from conversation history. */
   ekkoContext?: { fixedContextTokens: number }
+  /** Bound to the actual agent for this turn, including account agents such as Person. */
+  ekkoBoundaryInterrupt?: (expectedRunId: string) => { status: string; phase?: string; reason?: string }
   bridgeContext?: BridgeContextState
   isAborting?: boolean
   queue: QueuedRun[]
   queueInsertion?: QueueInsertionControl
   responseRun?: ResponseRunState
   source?: ChatRunSource
-  webhookAgent?: 'bridge' | 'ekko' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
+  webhookAgent?: `plugin:${string}/${string}` | 'bridge' | 'ekko' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
   webhookRoomId?: string
   webhookWorkflowId?: string
   webhookWorkflowNodeId?: string
@@ -194,6 +204,7 @@ export interface SessionState {
   bridgeCompressionResults?: Record<string, BridgeCompressionResult>
   backgroundTasks?: Record<string, Record<string, unknown>>
   backgroundDelegations?: Record<string, BackgroundDelegationState>
+  activePersonDeliveryClaimId?: string
   /** Process-local by design; callbacks after a Studio restart are rejected instead of using live history. */
   backgroundContinuationContexts?: Record<string, BackgroundContinuationContext>
 }
@@ -223,7 +234,7 @@ export interface BridgeContextState {
 }
 
 export type ChatRunSource = 'api_server' | 'cli' | 'coding_agent' | 'builtin_agent' | 'global_agent' | 'workflow' | 'group_chat'
-export type ChatCodingAgentId = 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode' | 'ekko-agent'
+export type ChatCodingAgentId = `plugin:${string}/${string}` | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode' | 'ekko-agent'
 
 export interface BridgeCompressionResult {
   messages: ChatMessage[]

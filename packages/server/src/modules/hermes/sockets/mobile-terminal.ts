@@ -9,7 +9,7 @@ import { getProfileDir, listProfileNamesFromDisk } from '../services/profiles/pr
 import { canOpenTerminal, findShell, pty, resolveTerminalCwd } from '../services/terminal/runtime'
 import { MOBILE_TERMINAL_LIMITS, MobileTerminalSessions, type TerminalScope } from '../services/terminal/mobile-sessions'
 
-export interface TerminalContext { profile: string; source: 'single' | 'group'; sourceId: string }
+export interface TerminalContext { profile: string; source: 'single' | 'group' | 'agent'; sourceId: string }
 type ContextResolver = (context: TerminalContext) => { profile: string; workspace: string } | null
 const OPERATIONS = ['capabilities', 'list', 'create', 'attach', 'read', 'input', 'resize', 'detach', 'close'] as const
 
@@ -31,8 +31,9 @@ export function setupMobileTerminal(io: Server, resolveContext: ContextResolver)
     sessions.closeOwner(owner); forgetCredentials(owner)
     for (const socket of nsp.sockets.values()) if (socket.data.terminalScope?.owner === owner) socket.disconnect(true)
   }
-  const executionUser = async (token: string, share?: SessionShareAccess) => {
-    if (!share) return authenticateUserToken(token)
+  const executionUser = async (token: string, share?: SessionShareAccess, management = false) => {
+    if (!share) return authenticateUserToken(token, management)
+    if (management) return null
     await refreshSessionShare(share, 'terminal')
     return sessionShareExecutionUser(share)
   }
@@ -57,17 +58,17 @@ export function setupMobileTerminal(io: Server, resolveContext: ContextResolver)
       const token = String(socket.handshake.auth?.token || '')
       const shareToken = socketShareToken(socket.handshake.auth)
       const share = shareToken ? await authenticateSessionShare(shareToken, String(socket.handshake.auth?.appAccessToken || '')) : undefined
-      const user = await executionUser(token, share)
+      const source = String(socket.handshake.query.source || '')
+      const user = await executionUser(token, share, source === 'agent')
       if (!user || !canOpenTerminal(user)) throw new Error('terminal_forbidden')
       if (share) assertShareProfile(share, socket.handshake.query.profile)
       const profile = String(socket.handshake.query.profile || share?.share.profile || 'default')
-      const source = String(socket.handshake.query.source || '')
       const sourceId = String(socket.handshake.query.sourceId || '')
       if (share) {
         if (source !== 'single' || sourceId !== share.share.session_id) throw new Error('terminal_invalid_context')
         socket.data.sessionShare = share
       }
-      if (!['single', 'group'].includes(source) || !sourceId || sourceId.length > 200
+      if (!['single', 'group', 'agent'].includes(source) || !sourceId || sourceId.length > 200
         || !listProfileNamesFromDisk().includes(profile)) throw new Error('terminal_invalid_context')
       const context = { profile, source: source as TerminalContext['source'], sourceId }
       const resolved = resolveContext(context)
@@ -107,7 +108,7 @@ export function setupMobileTerminal(io: Server, resolveContext: ContextResolver)
         queue = queue.then(async () => {
           if (!socket.connected || closing) throw new Error('terminal_disconnected')
           if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('terminal_invalid_request')
-          const user = await executionUser(token, share).catch(() => null)
+          const user = await executionUser(token, share, context.source === 'agent').catch(() => null)
           if (!user || user.id !== scope.userId || !canOpenTerminal(user)) {
             sessions.closeOwner(scope.owner)
             throw new Error('terminal_forbidden')

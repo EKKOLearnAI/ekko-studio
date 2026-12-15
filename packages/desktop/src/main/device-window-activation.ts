@@ -15,3 +15,24 @@ export function activateDeviceWindow(window: BrowserWindow, platform: NodeJS.Pla
     if (!pinned && !window.isDestroyed()) window.setAlwaysOnTop(false)
   }
 }
+
+// Keep a single listener per window and preserve the page title across renames.
+const labels = new WeakMap<BrowserWindow, { name: string; title: string }>()
+
+export function labelDeviceWindow(window: BrowserWindow, deviceName: string) {
+  const name = deviceName.replace(/[\r\n\t]/g, ' ').trim()
+  const current = labels.get(window)
+  if (current) {
+    current.name = name
+    window.setTitle(`${name} · ${current.title}`)
+    return
+  }
+  const label = { name, title: window.webContents?.getTitle() || 'Ekko Studio' }
+  labels.set(window, label)
+  window.setTitle(`${name} · ${label.title}`)
+  window.on('page-title-updated', (event, title) => {
+    event.preventDefault()
+    label.title = title.trim() || 'Ekko Studio'
+    window.setTitle(`${label.name} · ${label.title}`)
+  })
+}

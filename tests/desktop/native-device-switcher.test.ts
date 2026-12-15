@@ -1,212 +1,222 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { NativeDeviceSwitcher as NativeDeviceSwitcherInstance } from '../../packages/desktop/src/main/native-device-switcher'
+import type { StudioNetworkState } from '../../packages/desktop/src/main/studio-network'
+import type { DesktopRemoteDevice, DesktopRemoteDevices } from '../../packages/desktop/src/main/remote-devices'
 
-const mock = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => any>(), windows: [] as any[] }))
-vi.mock('electron', async () => {
-  const { EventEmitter } = await import('node:events')
+const { handlers, windows } = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  windows: [] as Array<{ webContents: unknown; isDestroyed(): boolean }>,
+}))
+
+function mockElectron() {
+
   class Contents extends EventEmitter {
     mainFrame = { url: '' }
     session = { setPermissionRequestHandler: vi.fn() }
-    isDestroyed = vi.fn(() => false)
-    close = vi.fn()
-    insertCSS = vi.fn(async () => '')
     send = vi.fn()
     focus = vi.fn()
-    getURL = vi.fn(() => 'data:text/html,splash')
-    executeJavaScriptInIsolatedWorld = vi.fn(async () => null)
     setWindowOpenHandler = vi.fn()
-    loadURL = vi.fn(async (url: string) => { this.mainFrame.url = url })
+    isDestroyed() { return false }
+    async loadURL(url: string) { this.mainFrame.url = url }
+    close() {}
   }
+
   class Window extends EventEmitter {
     webContents = new Contents()
-    contentView = { addChildView: vi.fn(), removeChildView: vi.fn() }
-    getContentSize = () => [1000, 700]
-    isDestroyed = () => false
-    isVisible = () => true
-    setProgressBar = vi.fn()
-    setTitle = vi.fn()
-    destroy = vi.fn(() => this.emit('closed'))
-    close = vi.fn(() => {
-      const event = { prevented: false, preventDefault() { this.prevented = true } }
-      this.emit('close', event)
-      if (!event.prevented) this.emit('closed')
-    })
-    hide = vi.fn()
+    destroyed = false
     show = vi.fn()
+    hide = vi.fn()
     focus = vi.fn()
-    constructor() { super();mock.windows.push(this) }
+    setTitle() {}
+    isDestroyed() { return this.destroyed }
+    close() { this.destroy() }
+    isVisible() { return !this.destroyed }
+    destroy() {
+      this.destroyed = true
+      this.emit('closed')
+    }
+    constructor() {
+      super()
+      windows.push(this)
+    }
   }
-  return {
-    app: { getLocale: () => 'en' }, BrowserWindow: Window,
-    WebContentsView: class { webContents = new Contents();setBackgroundColor = vi.fn();setBounds = vi.fn();setVisible = vi.fn() },
-    ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => mock.handlers.set(name, handler), removeHandler: (name: string) => mock.handlers.delete(name) },
-  }
-})
-import { BrowserWindow } from 'electron'
-import { NativeDeviceSwitcher, nativeDeviceSwitcherLayout } from '../../packages/desktop/src/main/native-device-switcher'
-import type { DesktopRemoteDevices } from '../../packages/desktop/src/main/remote-devices'
 
-beforeEach(() => { vi.clearAllMocks();mock.handlers.clear();mock.windows.length = 0 })
-function setup(quitting: () => boolean = () => false) {
-  const state = { devices: [{ id: 'home', name: 'Home', serverUrl: 'https://home.example.com' }, { id: 'office', name: 'Office', serverUrl: 'https://office.example.com' }], activeDeviceId: 'home', activeServerUrl: 'https://home.example.com' }
-  const manager = { state: vi.fn(() => state), add: vi.fn(), remove: vi.fn(), openInNewInstance: vi.fn(async () => {}), switchTo: vi.fn(async () => {}) }
-  const window = new BrowserWindow()
-  const control = new NativeDeviceSwitcher(window, () => manager as unknown as DesktopRemoteDevices, 'win32', quitting)
-  const contents = control.view.webContents
-  const event = { sender: contents, senderFrame: contents.mainFrame }
-  const fromWindow = (window: any) => ({ sender: window.webContents, senderFrame: window.webContents.mainFrame })
-  const call = (method: string, from = event, input?: unknown) => mock.handlers.get(`studio-native-devices:${method}`)!(from, input)
-  return { control, manager, window, event, fromWindow, call }
+  return {
+    BrowserWindow: Window,
+    app: { getLocale: () => 'en' },
+    WebContentsView: class {
+      webContents = new Contents()
+      setBackgroundColor() {}
+      setVisible() {}
+      setBounds() {}
+    },
+    ipcMain: {
+      handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(channel, handler),
+      removeHandler: (channel: string) => handlers.delete(channel),
+    },
+  }
 }
 
-describe('desktop-owned native device switcher', () => {
-  it('uses a compact control with an 8px header gap on every platform', () => {
-    expect(nativeDeviceSwitcherLayout(1000, 'win32')).toEqual({ bounds: { x: 734, y: 0, width: 120, height: 40 }, inset: 266 })
-    expect(nativeDeviceSwitcherLayout(1000, 'darwin')).toEqual({ bounds: { x: 872, y: 0, width: 120, height: 40 }, inset: 128 })
-    expect(nativeDeviceSwitcherLayout(769, 'linux').bounds.x).toBe(503)
+const requireFromDesktop = createRequire(new URL('../../packages/desktop/package.json', import.meta.url))
+let electronModule = 'electron'
+try { electronModule = requireFromDesktop.resolve('electron') } catch { /* Desktop dependencies are optional for unit tests. */ }
+vi.doMock(electronModule, mockElectron)
+const { NativeDeviceSwitcher } = await import('../../packages/desktop/src/main/native-device-switcher')
+
+let switcher: NativeDeviceSwitcherInstance | undefined
+afterEach(() => { switcher?.dispose(); windows.length = 0; vi.useRealTimers() })
+
+function invoke(name: string, sender: unknown, ...args: unknown[]) {
+  return handlers.get('studio-native-devices:' + name)!({
+    sender,
+    senderFrame: (sender as { mainFrame: unknown }).mainFrame,
+  }, ...args)
+}
+
+function setup(devices: Partial<DesktopRemoteDevices>, network?: ConstructorParameters<typeof NativeDeviceSwitcher>[3]) {
+  const host = Object.assign(new EventEmitter(), {
+    webContents: Object.assign(new EventEmitter(), {
+      insertCSS: vi.fn(async () => ''), getURL: () => '', isDestroyed: () => false,
+    }),
+    contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
+    getContentSize: () => [960, 800],
+    isDestroyed: () => false,
+  })
+  const backend = {
+    state: () => ({ devices: [{ id: 'remote', name: 'Example', serverUrl: 'https://example.invalid' }], activeDeviceId: null, activeServerUrl: null }),
+    openingIds: [],
+    ...devices,
+  } as unknown as DesktopRemoteDevices
+  const ui = switcher = new NativeDeviceSwitcher(host as never, () => backend, 'darwin', network)
+  ui.setVisible(true)
+  const toolbar = ui.view.webContents
+  const state = () => invoke('state', toolbar) as {
+    state: { devices: (DesktopRemoteDevice & { peerId?: string; opening?: boolean })[] }
+    opening: string[]
+    operation: { token: string; error: string | null } | null
+  }
+  return { toolbar, state }
+}
+
+describe('native Studio windows', () => {
+  it('merges an online peer with a saved address and dials it through the authenticated network', async () => {
+    const saved = { id: 'saved', name: 'Office', serverUrl: 'http://100.64.0.1:8748' }
+    const peer = { id: 'node', name: 'Original', ip: '100.64.0.1', online: true }
+    const other = { id: 'second', name: 'Office', ip: 'fd7a::2', online: true }
+    const self = { ...peer, id: 'me', ip: '100.64.0.3' }
+    const network = {
+      state: vi.fn(async (): Promise<StudioNetworkState> => ({
+        phase: 'online', self, peers: [peer, other, self, { ...peer, id: 'offline', ip: '100.64.0.4', online: false }],
+      })),
+      open: vi.fn(async () => {}),
+    }
+    const openInNewInstance = vi.fn()
+    const { toolbar, state } = setup({
+      state: () => ({ devices: [saved], activeDeviceId: null, activeServerUrl: null }), openInNewInstance,
+    }, network)
+    expect(network.state).not.toHaveBeenCalled()
+    invoke('menu', toolbar)
+    await vi.waitFor(() => expect(state().state.devices).toEqual([
+      { ...saved, peerId: 'node', opening: false },
+      { id: 'second', name: 'Office', serverUrl: 'http://[fd7a::2]:8748', peerId: 'second', opening: false },
+    ]))
+    await expect(invoke('open', toolbar, 'offline', 'offline')).rejects.toThrow()
+    await invoke('open', toolbar, 'saved', 'node')
+    expect(network.open).toHaveBeenCalledWith('node')
+    expect(openInNewInstance).not.toHaveBeenCalled()
+    expect(state().state.devices).toEqual([saved])
+    invoke('manage', toolbar)
+    await expect(invoke('open', windows[0].webContents, 'saved', 'node')).rejects.toThrow()
+    expect(network.open).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the native menu independent and returns header space after dismissal', () => {
-    const { control, window, call } = setup()
-    expect(call('state').state.activeDeviceId).toBe('home')
-    window.webContents.emit('dom-ready')
-    expect(window.webContents.insertCSS).toHaveBeenCalledWith(expect.stringContaining('padding-right: 266px'))
-    expect(control.view.webContents.setWindowOpenHandler).toHaveBeenCalled()
-    control.setVisible(true);call('menu')
-    expect(call('state').menuOpen).toBe(true)
-    expect(control.view.setBounds).toHaveBeenLastCalledWith({ x: 630, y: 0, width: 224, height: 340 })
-    window.webContents.emit('before-mouse-event', {}, { type: 'mouseDown' })
-    expect(call('state').menuOpen).toBe(false)
-    expect(control.view.setBounds).toHaveBeenLastCalledWith({ x: 734, y: 0, width: 120, height: 40 })
-    control.dispose()
+  it('drops stale results, refreshes while expanded and preserves manual devices if access is lost', async () => {
+    vi.useFakeTimers()
+    const online: StudioNetworkState = {
+      phase: 'online', peers: [{ id: 'peer', name: 'Home', ip: '100.64.0.2', online: true }],
+    }
+    let finish!: (state: StudioNetworkState) => void
+    const network = {
+      state: vi.fn(async () => online)
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+        .mockResolvedValueOnce({ phase: 'starting', peers: online.peers })
+        .mockResolvedValueOnce(online)
+        .mockRejectedValueOnce(new Error('NETWORK_FORBIDDEN')),
+      open: vi.fn(),
+    }
+    const { toolbar, state } = setup({}, network)
+    const names = () => state().state.devices.map(row => row.name)
+    invoke('menu', toolbar)
+    invoke('dismiss', toolbar)
+    invoke('menu', toolbar)
+    finish(online)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(names()).toEqual(['Example'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(names()).toEqual(['Example', 'Home'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(names()).toEqual(['Example'])
+    invoke('dismiss', toolbar)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(network.state).toHaveBeenCalledTimes(4)
   })
 
-  it.each(['remote page', 'foreign local view', 'subframe', 'navigated native view'])('denies native IPC from a %s', async kind => {
-    const { control, call, event, window, manager } = setup()
-    const bad = { ...event }
-    if (kind === 'remote page') bad.sender = window.webContents
-    if (kind === 'foreign local view') bad.sender = { ...event.sender } as any
-    if (kind === 'subframe') bad.senderFrame = { ...event.senderFrame } as any
-    if (kind === 'navigated native view') (event.senderFrame as any).url = 'https://remote.example.com'
-    for (const method of ['state', 'menu', 'dismiss', 'manage', 'add', 'remove', 'switch', 'confirm', 'cancel']) await expect(Promise.resolve().then(() => call(method, bad))).rejects.toThrow('desktop-owned view')
-    expect(manager.state).not.toHaveBeenCalled()
-    control.dispose()
+  it('allows only the device manager to rename saved devices', () => {
+    const rename = vi.fn()
+    const { toolbar } = setup({ rename })
+    expect(() => invoke('rename', toolbar, 'remote', 'New name')).toThrow()
+    expect(rename).not.toHaveBeenCalled()
+    invoke('manage', toolbar)
+    invoke('rename', windows[0].webContents, 'remote', 'New name')
+    expect(rename).toHaveBeenCalledWith('remote', 'New name')
   })
 
-  it('requires consent in the current action window and lets cancellation leave the connection unchanged', () => {
-    const { control, call, event, manager, fromWindow } = setup()
-    expect(() => call('add', event, {})).toThrow('local manager')
-    control.openManager()
-    const managerEvent = fromWindow(mock.windows[1])
-    call('add', managerEvent, { name: 'Office', serverUrl: 'http://office' })
-    expect(manager.add).toHaveBeenCalledWith({ name: 'Office', serverUrl: 'http://office' })
-    call('switch', event, null)
-    const operation = call('state').operation
-    expect(operation.stage).toBe('confirm')
-    expect(call('state').busy).toBe(false)
-    expect(manager.switchTo).not.toHaveBeenCalled()
-    expect(() => call('confirm', managerEvent, operation.token)).toThrow('current local action window')
-    const actionEvent = fromWindow(mock.windows[2])
-    expect(() => call('add', actionEvent, {})).toThrow('local manager')
-    expect(() => call('remove', actionEvent, 'office')).toThrow('local manager')
-    expect(() => call('confirm', actionEvent, 'stale-token')).toThrow('current local action window')
-    call('cancel', actionEvent, operation.token)
-    expect(call('state').operation).toBeNull()
-    expect(manager.switchTo).not.toHaveBeenCalled()
-    control.dispose()
-  })
-
-  it('shows checking until the request settles, blocks duplicates, and keeps restart feedback visible', async () => {
-    const { control, call, manager, fromWindow, window } = setup()
+  it('opens directly from the toolbar or manager and keeps the other devices available', async () => {
     let finish!: () => void
-    manager.switchTo.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
-    call('switch', undefined, 'office')
-    const actionEvent = fromWindow(mock.windows[1])
-    const token = call('state').operation.token
-    const request = call('confirm', actionEvent, token)
-    expect(call('state')).toMatchObject({ busy: true, operation: { stage: 'checking', target: { id: 'office' }, startedAt: expect.any(Number) } })
-    expect(window.setProgressBar).toHaveBeenCalledWith(2)
-    expect(() => call('switch', undefined, null)).toThrow('BUSY')
-    expect(() => call('cancel', actionEvent, token)).toThrow('BUSY')
-    await expect(call('confirm', actionEvent, token)).rejects.toThrow('BUSY')
-    mock.windows[1].close()
-    expect(call('state').operation.stage).toBe('checking')
-    finish();await request
-    expect(call('state')).toMatchObject({ busy: true, operation: { stage: 'restarting' } })
-    expect(manager.switchTo).toHaveBeenCalledExactlyOnceWith('office')
-    control.dispose()
+    const slow = new Promise<void>(resolve => { finish = resolve })
+    const openInNewInstance = vi.fn((id: unknown) => id === 'remote' ? slow : Promise.resolve())
+    const { toolbar, state } = setup({ openInNewInstance })
+    const pending = invoke('open', toolbar, 'remote')
+    expect(windows).toHaveLength(0)
+    expect(state().operation).toBeNull()
+    invoke('manage', toolbar)
+    await invoke('open', windows[0].webContents, null)
+    expect(openInNewInstance.mock.calls).toEqual([['remote'], [null]])
+    expect(windows).toHaveLength(1)
+    finish()
+    await pending
+    expect(state().operation).toBeNull()
   })
 
-  it('allows application shutdown to close a checking window', async () => {
-    let quitting = false, finish!: () => void
-    const { control, call, manager, fromWindow } = setup(() => quitting)
-    manager.switchTo.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
-    call('switch', undefined, 'office')
-    const action = mock.windows[1]
-    const request = call('confirm', fromWindow(action), call('state').operation.token)
-    quitting = true;action.close()
-    expect(call('state').operation.stage).toBe('checking')
-    expect(() => call('confirm', fromWindow(action), 'stale')).toThrow('desktop-owned view')
-    control.dispose();finish();await request
+  it('keeps a failed open retryable without spawning a confirmation window', async () => {
+    const openInNewInstance = vi.fn().mockRejectedValueOnce(Error('REMOTE_DEVICE_UNREACHABLE')).mockResolvedValue(undefined)
+    const { toolbar, state } = setup({ openInNewInstance })
+    invoke('manage', toolbar)
+    const manager = windows[0].webContents
+    await expect(invoke('open', manager, 'remote')).rejects.toThrow('REMOTE_DEVICE_UNREACHABLE')
+    await invoke('open', manager, 'remote')
+    expect(openInNewInstance).toHaveBeenCalledTimes(2)
+    expect(state().operation).toBeNull()
+    expect(windows).toHaveLength(1)
   })
 
-  it('shows connection failures in the same window and allows a successful retry', async () => {
-    const { control, call, manager, fromWindow, window } = setup()
-    manager.switchTo.mockRejectedValueOnce(new Error('REMOTE_DEVICE_UNREACHABLE'))
-    call('switch', undefined, null)
-    const actionEvent = fromWindow(mock.windows[1]), token = call('state').operation.token
-    await call('confirm', actionEvent, token)
-    expect(call('state')).toMatchObject({ busy: false, operation: { stage: 'error', error: 'REMOTE_DEVICE_UNREACHABLE' } })
-    expect(window.setProgressBar).toHaveBeenLastCalledWith(-1)
-    await call('confirm', actionEvent, token)
-    expect(call('state')).toMatchObject({ busy: true, operation: { stage: 'restarting' } })
-    control.dispose()
+  it('still requires the correct local confirmation window and token for deletion', async () => {
+    const remove = vi.fn()
+    const { toolbar, state } = setup({ remove })
+    invoke('manage', toolbar)
+    const manager = windows[0].webContents
+    invoke('remove', manager, 'remote')
+    const action = windows[1]
+    const token = state().operation!.token
+    expect(() => invoke('confirm', manager, token)).toThrow()
+    expect(() => invoke('confirm', action.webContents, 'wrong')).toThrow()
+    await expect(invoke('open', action.webContents, 'remote')).rejects.toThrow()
+    expect(remove).not.toHaveBeenCalled()
+    invoke('confirm', action.webContents, token)
+    expect(remove).toHaveBeenCalledWith('remote')
+    expect(action.isDestroyed()).toBe(true)
+    expect(state().operation).toBeNull()
   })
-
-  it('uses local confirmation for deletion and protects the active device', async () => {
-    const { control, call, manager, fromWindow } = setup()
-    control.openManager();const managerEvent = fromWindow(mock.windows[1])
-    expect(() => call('remove', managerEvent, 'home')).toThrow('ACTIVE')
-    call('remove', managerEvent, 'office')
-    expect(manager.remove).not.toHaveBeenCalled()
-    await call('confirm', fromWindow(mock.windows[2]), call('state').operation.token)
-    expect(manager.remove).toHaveBeenCalledExactlyOnceWith('office')
-    expect(call('state').operation).toBeNull()
-    control.dispose()
-  })
-
-  it('hides the splash while keeping stalled reload and recovery controls available', () => {
-    const { control, window, call } = setup()
-    expect(control.view.setVisible).toHaveBeenLastCalledWith(false)
-    call('menu');expect(call('state').menuOpen).toBe(false)
-    control.setVisible(true);call('menu')
-    window.webContents.emit('did-start-navigation', {}, 'https://offline.example.com', false, true)
-    expect(control.view.setVisible).toHaveBeenLastCalledWith(true)
-    expect(call('state').menuOpen).toBe(false)
-    window.webContents.emit('did-start-navigation', {}, 'data:text/html,splash', false, true)
-    expect(control.view.setVisible).toHaveBeenLastCalledWith(false)
-    control.setVisible(true)
-    control.dispose()
-    expect(mock.handlers.size).toBe(0)
-    expect(window.contentView.removeChildView).toHaveBeenCalledWith(control.view)
-    expect(control.view.webContents.close).toHaveBeenCalledOnce()
-  })
-})
-
-it('closes successful new-instance confirmation and allows another launch', async () => {
-  const { control, manager, call, fromWindow } = setup()
-  for (let index = 0; index < 2; index++) {
-    call('switch', undefined, 'office')
-    const action = mock.windows.at(-1)
-    const token = call('state').operation.token
-    await mock.handlers.get('studio-native-devices:confirm')!(fromWindow(action), token, 'new')
-    expect(call('state').operation).toBeNull()
-    expect(call('state').busy).toBe(false)
-  }
-  for (const action of mock.windows.slice(1)) {
-    expect(action.hide).toHaveBeenCalled()
-    expect(action.hide.mock.invocationCallOrder[0]).toBeLessThan(action.close.mock.invocationCallOrder[0])
-  }
-  expect(manager.openInNewInstance).toHaveBeenCalledTimes(2)
-  expect(manager.switchTo).not.toHaveBeenCalled()
-  control.dispose()
 })

@@ -10,10 +10,12 @@ const props = defineProps<{
   loading?: boolean
   batchMode: boolean
   batchDisabled?: boolean
+  extraOptions?: DropdownOption[]
 }>()
 const emit = defineEmits<{
   filter: [profile: string | null]
   batch: []
+  action: [key: string]
 }>()
 const { t } = useI18n()
 const show = ref(false)
@@ -39,6 +41,9 @@ const options = computed<DropdownOption[]>(() => {
       { type: 'divider', key: 'divider' },
     )
   }
+  if (props.extraOptions?.length) {
+    items.push(...props.extraOptions, { type: 'divider', key: 'extra-divider' })
+  }
   items.push({ key: 'batch', label: t('chat.toggleBatchMode'), disabled: props.batchMode || props.batchDisabled })
   return items
 })
@@ -48,6 +53,7 @@ function select(key: string) {
   if (key === 'batch') emit('batch')
   else if (key === 'all') emit('filter', null)
   else if (key.startsWith('profile:')) emit('filter', key.slice('profile:'.length))
+  else emit('action', key)
 }
 </script>
 

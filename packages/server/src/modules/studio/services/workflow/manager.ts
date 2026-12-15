@@ -1,3 +1,8 @@
+import { assertWorkflowProfiles, assertWorkflowRunProfiles, hermesProfileOverride, workflowNodeProfile, workflowProfileOwner } from './node-profile'
+import { assertWorkflowImportCapabilities } from './import-capabilities'
+import { listWorkflowSchedules } from '../../repositories/workflow-schedule-store'
+import { isAgentReasoningEffort } from '../../contracts/agents/reasoning-effort'
+import { isPluginAgentId, agentDescriptor } from '../agents/registry'
 import { isNativeCodingAgent, isGlobalOnlyCodingAgent } from '../../contracts/agents/native-coding-agents'
 import { bindRunPushTarget, pushRunTransaction, type PushActor } from '../../repositories/run-push-store'
 import { EventEmitter } from 'events'
@@ -42,23 +47,25 @@ import {
   abortWorkflowSession,
   deleteWorkflowPrimaryAgentSession,
   isWorkflowRunCoordinatorAvailable,
+  getWorkflowAvailableModelGroups,
   runWorkflowAndWait,
   stopWorkflowAgentRun,
 } from '../../public/workflow-runtime'
 import { logger } from '../../public/logging'
 import { assertAgentAvailable } from '../agent-availability'
+import { cancelPluginWorkflow, parsePluginAction, runPluginWorkflow } from '../plugins/workflow'
 
 export type { WorkflowCreateInput, WorkflowRecord, WorkflowUpdateInput }
 
 export type WorkflowRuntimeState = 'idle' | 'queued' | 'running' | 'pending_approval' | 'completed' | 'skipped' | 'failed' | 'approval_rejected' | 'canceled'
 export type WorkflowRunType = 'workflow'
-export type WorkflowNodeAgent = 'hermes' | 'ekko-agent' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
+export type WorkflowNodeAgent = `plugin:${string}/${string}` | 'hermes' | 'ekko-agent' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
 
 export interface WorkflowNodeRunTarget {
   type: WorkflowRunType
   source: 'workflow'
-  agent: 'hermes' | 'ekko-agent' | 'claude' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
-  codingAgentId?: 'ekko-agent' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
+  agent: `plugin:${string}/${string}` | 'hermes' | 'ekko-agent' | 'claude' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
+  codingAgentId?: `plugin:${string}/${string}` | 'ekko-agent' | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
 }
 
 export interface WorkflowRuntimeStatus {
@@ -113,10 +120,13 @@ export interface WorkflowNodeSnapshot {
   type: string
   position?: { x: number; y: number }
   data: {
+    pluginAction?: string
+    pluginInput?: string
     title: string
     agent: string
     agentMode: 'scoped' | 'global'
     agentPreset?: string
+    hermesProfile?: string
     provider: string
     model: string
     apiMode: string
@@ -130,7 +140,7 @@ export interface WorkflowNodeSnapshot {
 }
 
 export function assertWorkflowAgentDependencies(nodes: WorkflowNodeSnapshot[]): void {
-  for (const node of nodes) assertAgentAvailable(node.data.agent)
+  for (const node of nodes) if (!node.data.pluginAction) assertAgentAvailable(node.data.agent)
 }
 
 type WorkflowEdgeRoute = 'success' | 'failure' | 'always'
@@ -239,6 +249,7 @@ function idleStatus(workflowId: string): WorkflowRuntimeStatus {
 }
 
 export function resolveWorkflowNodeRunTarget(agent?: string | null): WorkflowNodeRunTarget {
+  if (isPluginAgentId(agent)) return { type: 'workflow', source: 'workflow', agent, codingAgentId: agent }
   if (agent === 'ekko-agent') {
     return {
       type: 'workflow',
@@ -309,7 +320,6 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()) : []
 }
 
-const WORKFLOW_REASONING_EFFORTS = new Set(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'disabled', 'enabled', 'off', 'on'])
 const WORKFLOW_API_MODES = new Set(['chat_completions', 'codex_responses', 'anthropic_messages'])
 export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null {
   const record = raw && typeof raw === 'object' ? raw as Record<string, any> : {}
@@ -317,7 +327,15 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
   if (!id) return null
   const type = typeof record.type === 'string' && record.type ? record.type : 'agent'
   if (type !== 'agent') throw new Error(`workflow node ${id} must be an Agent node`)
-  const data = record.data && typeof record.data === 'object' ? record.data as Record<string, any> : {}
+  const data = record.data && typeof record.data === 'object' ? { ...record.data } as Record<string, any> : {}
+  const pluginAction = typeof data.pluginAction === 'string' && data.pluginAction ? data.pluginAction : undefined
+  const hermesProfile = hermesProfileOverride(data)
+  if (pluginAction) {
+    parsePluginAction(pluginAction)
+    const args = JSON.parse(data.pluginInput || '{}')
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(`workflow node ${id} requires JSON object arguments`)
+    Object.assign(data, { agent: 'ekko-agent', agentMode: 'scoped', provider: '', model: '', apiMode: '', skills: [], images: [], agentPreset: undefined })
+  }
   let join: 'all' | 'any' = 'all'
   if (Object.prototype.hasOwnProperty.call(data, 'orchestration')) {
     const orchestration = data.orchestration
@@ -328,11 +346,11 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
     join = orchestration.join
   }
   const agent = typeof data.agent === 'string' && data.agent.trim() ? data.agent.trim() : 'hermes'
-  if (agent !== 'hermes' && agent !== 'ekko-agent' && agent !== 'claude-code' && agent !== 'codex' && agent !== 'pi' && agent !== 'grok' && (agent !== 'cursor' && (agent !== 'antigravity' && !isNativeCodingAgent(agent))) && (agent !== 'opencode' && agent !== 'dsh')) {
+  if (!isPluginAgentId(agent) && agent !== 'hermes' && agent !== 'ekko-agent' && agent !== 'claude-code' && agent !== 'codex' && agent !== 'pi' && agent !== 'grok' && (agent !== 'cursor' && (agent !== 'antigravity' && !isNativeCodingAgent(agent))) && (agent !== 'opencode' && agent !== 'dsh')) {
     throw new Error(`workflow node ${id} has unsupported agent runtime`)
   }
-  const agentMode = isGlobalOnlyCodingAgent(agent) ? 'global' : data.agentMode === 'global' ? 'global' : 'scoped'
-  if (agentMode === 'global' && !isNativeCodingAgent(agent) && agent !== 'claude-code' && agent !== 'codex' && agent !== 'pi' && agent !== 'grok' && agent !== 'cursor' && agent !== 'antigravity' && (agent !== 'opencode' && agent !== 'dsh')) {
+  const agentMode = (isGlobalOnlyCodingAgent(agent) || isPluginAgentId(agent) && agentDescriptor(agent)?.modes.length === 1 && agentDescriptor(agent)?.modes[0] === 'global') ? 'global' : data.agentMode === 'global' ? 'global' : 'scoped'
+  if (agentMode === 'global' && !isPluginAgentId(agent) && !isNativeCodingAgent(agent) && agent !== 'claude-code' && agent !== 'codex' && agent !== 'pi' && agent !== 'grok' && agent !== 'cursor' && agent !== 'antigravity' && (agent !== 'opencode' && agent !== 'dsh')) {
     throw new Error(`workflow node ${id} cannot use global mode with this agent runtime`)
   }
   // Old Global nodes retained their ignored Model-mode fields. Native overrides
@@ -354,7 +372,7 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
   const reasoningEffort = hasLegacyGlobalSelection ? 'default' : typeof data.reasoningEffort === 'string' && data.reasoningEffort.trim()
     ? data.reasoningEffort.trim()
     : 'default'
-  if (!WORKFLOW_REASONING_EFFORTS.has(reasoningEffort)) {
+  if (reasoningEffort !== 'default' && !isAgentReasoningEffort(reasoningEffort, agent, agentMode)) {
     throw new Error(`workflow node ${id} has invalid reasoningEffort`)
   }
   const rawPosition = record.position && typeof record.position === 'object' && !Array.isArray(record.position)
@@ -369,6 +387,8 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
     ...(position ? { position } : {}),
     data: {
       title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : id,
+      ...(hermesProfile ? { hermesProfile } : {}),
+      ...(pluginAction ? { pluginAction, pluginInput: data.pluginInput || '{}' } : {}),
       agent,
       agentMode,
       provider,
@@ -385,13 +405,26 @@ export function normalizeWorkflowNode(raw: unknown): WorkflowNodeSnapshot | null
   }
 }
 
+export async function assertWorkflowExecutionCapabilities(profile: string, nodes: WorkflowNodeSnapshot[]): Promise<void> {
+  const groups = new Map<string, WorkflowNodeSnapshot[]>()
+  for (const node of nodes) {
+    const key = workflowNodeProfile(node, profile)
+    const group = groups.get(key) || []
+    group.push(node)
+    groups.set(key, group)
+  }
+  for (const [name, group] of groups) {
+    assertWorkflowImportCapabilities(group, await getWorkflowAvailableModelGroups(name))
+  }
+}
+
 export async function assertWorkflowNodeSkillDependencies(
-  nodes: Array<{ id: string; data: { agent?: string; skills?: string[] } }>,
+  nodes: Array<{ id: string; data: { agent?: string; hermesProfile?: string; skills?: string[] } }>,
   profile: string,
 ): Promise<void> {
   for (const node of nodes) {
     for (const skillName of node.data.skills || []) {
-      const skill = await resolveWorkflowSkillContent({ agent: node.data.agent, profile, skillName })
+      const skill = await resolveWorkflowSkillContent({ agent: node.data.agent, profile: workflowNodeProfile(node, profile), skillName })
       if (!skill) {
         const err = new Error(`workflow node ${node.id} requires unavailable skill: ${skillName}`)
         ;(err as any).status = 409
@@ -960,7 +993,7 @@ function workflowOutputConditionContext(output: string, edges: WorkflowEdgeSnaps
 
 function isWorkflowCodingAgentSession(session?: { source?: string | null; agent?: string | null; agent_session_id?: string | null } | null): boolean {
   const agent = String(session?.agent || '').trim()
-  return agent === 'ekko-agent' || agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'grok' || (agent === 'cursor' || agent === 'antigravity' || isNativeCodingAgent(agent)) || (agent === 'opencode' || agent === 'dsh') || Boolean(session?.agent_session_id)
+  return isPluginAgentId(agent) || agent === 'ekko-agent' || agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'grok' || (agent === 'cursor' || agent === 'antigravity' || isNativeCodingAgent(agent)) || (agent === 'opencode' || agent === 'dsh') || Boolean(session?.agent_session_id)
 }
 
 async function deleteHermesSessionIfPresent(sessionId: string, profile: string): Promise<void> {
@@ -1040,12 +1073,16 @@ export async function withinWorkflowRunDeadline<T>(
   }
 }
 
-function withoutRemovedWorkflowNodePolicy(nodes: unknown[] | undefined): unknown[] | undefined {
+function withoutRemovedWorkflowNodePolicy(nodes: unknown[] | undefined, allowProfile = true): unknown[] | undefined {
   return nodes?.map(node => {
     if (!node || typeof node !== 'object' || Array.isArray(node)) return node
     const record = node as Record<string, unknown>
     if (!record.data || typeof record.data !== 'object' || Array.isArray(record.data)) return node
-    const { executionPolicy: _removed, ...data } = record.data as Record<string, unknown>
+    const { executionPolicy: _removed, profile: _legacyHint, ...data } = record.data as Record<string, unknown>
+    // Old definitions could contain arbitrary, inert node fields. Require the server opt-in marker.
+    const selected = allowProfile && hermesProfileOverride(data)
+    if (selected) data.hermesProfile = selected
+    else delete data.hermesProfile
     return { ...record, data }
   })
 }
@@ -1054,8 +1091,8 @@ function withoutRemovedWorkflowEdgeNodePolicy(edges: unknown[] | undefined): unk
   return edges?.map(edge => {
     if (!edge || typeof edge !== 'object' || Array.isArray(edge)) return edge
     const record = edge as Record<string, unknown>
-    const sourceNode = withoutRemovedWorkflowNodePolicy([record.sourceNode])?.[0]
-    const targetNode = withoutRemovedWorkflowNodePolicy([record.targetNode])?.[0]
+    const sourceNode = withoutRemovedWorkflowNodePolicy([record.sourceNode], false)?.[0]
+    const targetNode = withoutRemovedWorkflowNodePolicy([record.targetNode], false)?.[0]
     return {
       ...record,
       ...(record.sourceNode === undefined ? {} : { sourceNode }),
@@ -1067,7 +1104,7 @@ function withoutRemovedWorkflowEdgeNodePolicy(edges: unknown[] | undefined): unk
 function withoutRemovedWorkflowRecordPolicy(workflow: WorkflowRecord): WorkflowRecord {
   return {
     ...workflow,
-    nodes: withoutRemovedWorkflowNodePolicy(workflow.nodes) || [],
+    nodes: withoutRemovedWorkflowNodePolicy(workflow.nodes, workflow.profile_owner_id != null) || [],
     edges: withoutRemovedWorkflowEdgeNodePolicy(workflow.edges) || [],
   }
 }
@@ -1100,19 +1137,26 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
     return workflow ? withoutRemovedWorkflowRecordPolicy(workflow) : null
   }
 
-  create(input: WorkflowCreateInput): WorkflowRecord {
+  create(input: WorkflowCreateInput, actor?: AuthenticatedUser): WorkflowRecord {
     return createWorkflow({
       ...input,
+      profile_owner_id: workflowProfileOwner(actor, input.profile?.trim() || 'default', input.nodes || []),
       nodes: withoutRemovedWorkflowNodePolicy(input.nodes),
       edges: withoutRemovedWorkflowEdgeNodePolicy(input.edges),
     })
   }
 
-  update(id: string, input: WorkflowUpdateInput): WorkflowRecord | null {
-    const existing = getWorkflow(id)
+  update(id: string, input: WorkflowUpdateInput, actor?: AuthenticatedUser): WorkflowRecord | null {
+    const existing = this.get(id)
     if (!existing) return null
+    assertWorkflowProfiles(actor, existing)
+    const owner = workflowProfileOwner(actor, existing.profile, input.nodes ?? existing.nodes)
+    if (owner != null && listWorkflowSchedules(id).some(schedule => schedule.owner_user_id !== owner)) {
+      throw Object.assign(new Error('Workflow has schedules owned by a different account'), { status: 409 })
+    }
     return updateWorkflow(id, {
       ...input,
+      profile_owner_id: owner,
       nodes: withoutRemovedWorkflowNodePolicy(input.nodes ?? existing.nodes),
       edges: withoutRemovedWorkflowEdgeNodePolicy(input.edges ?? existing.edges),
     })
@@ -1135,7 +1179,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
   async recoverActiveRuns(workflowId?: string): Promise<{ runs: number; sessions: number }> {
     const activeRuns = listActiveWorkflowRuns().filter(run => !workflowId || run.workflow_id === workflowId)
     if (activeRuns.length === 0) return { runs: 0, sessions: 0 }
-    const reason = 'Workflow runtime cannot safely resume because the server restarted'
+    const reason = 'Workflow execution was interrupted because the server process exited or restarted. Automatic resume is unsafe; check completed work and rerun from a node in the run details.'
     const finishedAt = Date.now()
     const sessionIds = new Set<string>()
     for (const run of activeRuns) {
@@ -1189,6 +1233,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
     if (!run || run.workflow_id !== workflowId) return null
     if (run.status !== 'queued' && run.status !== 'running') return run
     this.canceledRunIds.add(runId)
+    cancelPluginWorkflow(runId)
     cancelWorkflowQualityReviews(runId)
     this.cancelPendingNodeApprovals(runId)
     const finishedAt = Date.now()
@@ -1366,6 +1411,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
   private ensureWorkflowNodeSession(args: {
     sessionId: string
     profile: string
+    userId: number | null
     workspace: string | null
     node: WorkflowNodeSnapshot
     target: WorkflowNodeRunTarget
@@ -1375,6 +1421,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
     createSession({
       id: args.sessionId,
       profile: args.profile,
+      studio_user_id: args.userId,
       source: 'workflow',
       agent: args.target.agent,
       agent_mode: args.node.data.agent === 'hermes' ? '' : args.node.data.agentMode,
@@ -1406,7 +1453,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
     executionScope?: string
     ignoreHistoricalIncomingForStartNodes?: boolean
   }): Promise<WorkflowRunNowResult> {
-    const { workflowId, workspace, run, profile, nodes, edges, loops, startNodeIds, activeIds, runDeadline, runTimeoutMessage } = args
+    const { workflowId, workspace, run, profile: runProfile, nodes, edges, loops, startNodeIds, activeIds, runDeadline, runTimeoutMessage } = args
     const executionScope = args.executionScope?.trim() || ''
     const nodeById = new Map(nodes.map(node => [node.id, node]))
     const activeNodes = nodes.filter(node => activeIds.has(node.id))
@@ -1510,12 +1557,16 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
         (!activeIds.has(edge.source) && outputs.has(edge.source) && Boolean(evidenceForEdge(edge)))
         || latestEdgeDecisions.get(edge)?.status === 'taken'
       ))
+      const profile = workflowNodeProfile(node, runProfile)
       let assembledInput: string | ContentBlock[]
+      const overrideInput = path.every(item => item.iteration === 0) && startNodeIds.includes(node.id) ? args.input : undefined
       try {
+        assertWorkflowRunProfiles(args.user, run)
         assembledInput = await withinWorkflowRunDeadline(() => this.buildNodeUserMessage({
           node, incomingEdges: consumedIncoming, nodeById, outputs,
-          overrideInput: path.every(item => item.iteration === 0) && startNodeIds.includes(node.id) ? args.input : undefined, profile,
+          overrideInput, profile,
         }), runDeadline, runTimeoutMessage)
+        assertWorkflowRunProfiles(args.user, run)
       } catch (err) {
         nodeStatuses[node.id] = 'failed'
         publishRunningStatus()
@@ -1524,7 +1575,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       const nodeStartedAt = Date.now()
       const remainingTimeoutMs = runDeadline === null ? undefined : runDeadline - nodeStartedAt
       if (remainingTimeoutMs !== undefined && remainingTimeoutMs <= 0) throw new Error(runTimeoutMessage!)
-      this.ensureWorkflowNodeSession({ sessionId, profile, workspace, node, target })
+      this.ensureWorkflowNodeSession({ sessionId, profile, userId: run.user_id, workspace, node, target })
       const nodeSession = createWorkflowRunNodeSession({
         run_id: run.id, workflow_id: workflowId, node_id: node.id, execution_id: executionId,
         iteration_path: path,
@@ -1537,8 +1588,11 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       nodeStatuses[node.id] = 'running'
       publishRunningStatus()
       try {
-        const runResult = await runWorkflowAndWait({
+        const runResult = node.data.pluginAction ? await runPluginWorkflow(node.data.pluginAction, node.data.pluginInput || '{}', assembledInput, {
+          userId: args.user?.id || 0, profile, sessionId, runId: run.id, workspace: workspace || undefined, surface: 'workflow',
+        }, remainingTimeoutMs) : await runWorkflowAndWait({
           session_id: sessionId, source: 'workflow', session_source: 'workflow', input: assembledInput,
+          skill_routing_text: this.workflowNodeTaskText(node, overrideInput),
           workflow_id: workflowId, workflow_node_id: node.id,
           profile, workspace: workspace,
           ...(node.data.model ? { model: node.data.model } : {}),
@@ -1554,7 +1608,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
           ...(node.data.reasoningEffort !== 'default'
             ? { reasoning_effort: node.data.reasoningEffort }
             : {}),
-        }, { profile, user: args.user, timeoutMs: remainingTimeoutMs, approvalChoice: 'once', pushRoot: { kind: 'workflow', profile, runId: run.id } })
+        }, { profile, user: args.user, timeoutMs: remainingTimeoutMs, approvalChoice: 'once', pushRoot: { kind: 'workflow', profile: run.profile, runId: run.id } })
         if (isCanceled()) throw new Error(getWorkflowRun(run.id)?.error || 'Workflow run canceled')
         if (!runResult.ok) {
           const rawError = runResult.error || `node ${node.id} failed`
@@ -1864,7 +1918,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
     executionScope?: string
     ignoreHistoricalIncomingForStartNodes?: boolean
   }): Promise<WorkflowRunNowResult> {
-    const { workflowId, workspace, run, profile, nodes, edges, startNodeIds, activeIds, runDeadline, runTimeoutMessage } = args
+    const { workflowId, workspace, run, profile: runProfile, nodes, edges, startNodeIds, activeIds, runDeadline, runTimeoutMessage } = args
     const nodeById = new Map(nodes.map(node => [node.id, node]))
     const activeNodes = nodes.filter(node => activeIds.has(node.id))
     const activeEdges = edges.filter(edge => activeIds.has(edge.source) && activeIds.has(edge.target))
@@ -2012,16 +2066,20 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
             (!activeIds.has(edge.source) && outputs.has(edge.source) && Boolean(evidenceForEdge(edge)))
             || edgeDecisions.get(edge)?.status === 'taken'
           ))
+          const profile = workflowNodeProfile(node, runProfile)
           let assembledInput: string | ContentBlock[]
+          const overrideInput = startNodeIds.includes(node.id) ? args.input : undefined
           try {
+            assertWorkflowRunProfiles(args.user, run)
             assembledInput = await withinWorkflowRunDeadline(() => this.buildNodeUserMessage({
               node,
               incomingEdges: consumedIncoming,
               nodeById,
               outputs,
-              overrideInput: startNodeIds.includes(node.id) ? args.input : undefined,
+              overrideInput,
               profile,
             }), runDeadline, runTimeoutMessage)
+            assertWorkflowRunProfiles(args.user, run)
           } catch (err) {
             const error = err instanceof Error ? err.message : String(err)
             nodeStatuses[node.id] = 'failed'
@@ -2032,7 +2090,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
           if (remainingTimeoutMs !== undefined && remainingTimeoutMs <= 0) {
             return { node, ok: false, deadlineExceeded: true, error: runTimeoutMessage! }
           }
-          this.ensureWorkflowNodeSession({ sessionId: nodeSessionId, profile, workspace, node, target })
+          this.ensureWorkflowNodeSession({ sessionId: nodeSessionId, profile, userId: run.user_id, workspace, node, target })
           const nodeSession = createWorkflowRunNodeSession({
             run_id: run.id,
             workflow_id: workflowId,
@@ -2050,13 +2108,16 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
             started_at: nodeStartedAt,
           })
           nodeSessionRecordIds.set(node.id, nodeSession.id)
-          const runResult = await runWorkflowAndWait({
+          const runResult = node.data.pluginAction ? await runPluginWorkflow(node.data.pluginAction, node.data.pluginInput || '{}', assembledInput, {
+            userId: args.user?.id || 0, profile, sessionId: nodeSessionId, runId: run.id, workspace: workspace || undefined, surface: 'workflow',
+          }, remainingTimeoutMs) : await runWorkflowAndWait({
             session_id: nodeSessionId,
             source: 'workflow',
             session_source: 'workflow',
             workflow_id: workflowId,
             workflow_node_id: node.id,
             input: assembledInput,
+            skill_routing_text: this.workflowNodeTaskText(node, overrideInput),
             profile,
             workspace: workspace,
             ...(node.data.model ? { model: node.data.model } : {}),
@@ -2078,7 +2139,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
             user: args.user,
             timeoutMs: remainingTimeoutMs,
             approvalChoice: 'once',
-            pushRoot: { kind: 'workflow', profile, runId: run.id },
+            pushRoot: { kind: 'workflow', profile: run.profile, runId: run.id },
           })
           if (!runResult.ok) {
             const error = runResult.error || `node ${node.id} failed`
@@ -2259,8 +2320,11 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
         throw err
       }
 
-      profile = input.profile?.trim() || workflow.profile || 'default'
+      assertWorkflowProfiles(input.user, workflow)
+      profile = workflow.profile_owner_id != null ? workflow.profile : input.profile?.trim() || workflow.profile || 'default'
       executionPreflight = await preflightWorkflowExecutionDefinition(workflow.nodes, workflow.edges, profile, input.startNodeIds || [])
+      await assertWorkflowExecutionCapabilities(profile, executionPreflight.activeNodes)
+      assertWorkflowProfiles(input.user, workflow)
       const startedAt = Date.now()
       const runDeadline = input.timeoutMs && input.timeoutMs > 0 ? startedAt + input.timeoutMs : null
       const snapshot = workflowRunSnapshotGraph(workflow.nodes, workflow.edges, executionPreflight.compiled)
@@ -2360,8 +2424,12 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       throw err
     }
 
-    const profile = input.profile?.trim() || run.profile || workflow.profile || 'default'
+    assertWorkflowProfiles(input.user, workflow)
+    assertWorkflowRunProfiles(input.user, { ...run, node_sessions: listWorkflowRunNodeSessions(runId) })
+    const profile = run.profile || workflow.profile || 'default'
     const rerunPreflight = await preflightWorkflowRerunDefinition({ run, nodeId, profile, preserveStartNode: input.preserveStartNode })
+    await assertWorkflowExecutionCapabilities(profile, rerunPreflight.activeNodes)
+    assertWorkflowRunProfiles(input.user, run)
     const acceptedRun = getWorkflowRun(runId)
     if (!acceptedRun || acceptedRun.workflow_id !== workflowId) {
       throw Object.assign(new Error('workflow run not found'), { status: 404 })
@@ -2456,6 +2524,11 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       : this.executeCompletionDrivenDagRun(sharedSchedulerArgs)
   }
 
+  /** Node task text without the injected upstream and selected-skill blocks. */
+  private workflowNodeTaskText(node: WorkflowNodeSnapshot, overrideInput?: string | null): string {
+    return overrideInput ?? node.data.input
+  }
+
   private async buildNodeUserMessage(args: {
     node: WorkflowNodeSnapshot
     incomingEdges: WorkflowEdgeSnapshot[]
@@ -2486,7 +2559,7 @@ export class WorkflowManager extends EventEmitter<WorkflowManagerEvents> {
       }
     }
 
-    const currentTask = args.overrideInput ?? args.node.data.input
+    const currentTask = this.workflowNodeTaskText(args.node, args.overrideInput)
     parts.push(`\n[Current task]\n${currentTask || 'Execute the current workflow node.'}`)
     const text = parts.join('\n').trim()
     if (args.node.data.images.length === 0) return text

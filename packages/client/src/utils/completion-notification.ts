@@ -4,6 +4,7 @@ interface CompletionNotificationPayload {
   body?: string
   icon?: string
   tag?: string
+  clickUrl?: string
 }
 
 export interface SystemNotificationPayload extends CompletionNotificationPayload {
@@ -56,7 +57,7 @@ function isBrowserNotificationSecureContext(): boolean {
 }
 
 function safeHermesClickUrl(value?: string): string | undefined {
-  if (!value || !value.startsWith('/hermes/') || value.includes('..') || value.includes('\\')) return undefined
+  if (!value || (value !== '/person' && !value.startsWith('/person?') && !value.startsWith('/hermes/')) || value.includes('..') || value.includes('\\')) return undefined
   return value
 }
 
@@ -75,7 +76,7 @@ async function showServiceWorkerNotification(payload: SystemNotificationPayload)
 
   try {
     const registration = await withTimeout(
-      navigator.serviceWorker.register('/notification-sw.js'),
+      navigator.serviceWorker.register(deploymentUrl('/notification-sw.js')),
       3000,
       null,
     )

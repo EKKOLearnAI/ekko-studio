@@ -1,3 +1,5 @@
+import { requestAcpPermission } from '../../protocol/acp/permission'
+import type { RequestToolApproval } from '../../protocol/acp/permission'
 import type { ChildProcess } from 'node:child_process'
 import type { ManagedCodingAgentRun } from '../runtime/run-manager'
 import type { CodingAgentImageInput } from '../../protocol/types'
@@ -27,6 +29,7 @@ export interface DshTurnHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(): void
   fail(message: string): void
+  requestApproval?: RequestToolApproval
 }
 
 /** ACP lifecycle and event translation belong to DSH; the shared manager only
@@ -49,8 +52,12 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
     env: run.launch.mode === 'global' ? { ...process.env, ...run.launch.env } : isolatedCodingAgentChildEnv(run.launch.env),
   })
   run.currentChild = child
+  const isAsk = run.launch.permissionMode === 'ask'
   const turn = new DshAcpTurn(child, {
     permissionRequired: run.launch.approvalRequired,
+    ...(isAsk ? {
+      requestPermission: ({ toolCall, options }) => requestAcpPermission('DSH', toolCall, options, host.requestApproval),
+    } : {}),
     usage: event => {
       // Scoped calls are already owned by the provider proxy ledger.
       if (run.launch.mode !== 'global' || !event || typeof event.requestId !== 'string' || !event.requestId) return
@@ -73,13 +80,10 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
     config: options => {
       if (run.launch.mode !== 'global') return
       const model = options.find(option => option.id === 'model')?.currentValue
-      try {
-        const [, name] = JSON.parse(model)
-        if (typeof name === 'string') {
-          run.launch.model = name
-          updateSession(run.launch.sessionId, { model: name })
-        }
-      } catch { /* Older ACP implementations may use opaque model values. */ }
+      if (typeof model === 'string' && model.trim() && !run.launch.model) {
+        run.launch.model = model
+        updateSession(run.launch.sessionId, { model })
+      }
     },
     update: update => {
       if (run.exited || run.stoppedByUser || run.printCompleted) return

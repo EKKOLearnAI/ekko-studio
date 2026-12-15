@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { NButton, NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import type { CodingAgentId } from '@/api/coding-agents'
@@ -8,26 +8,30 @@ import { useCodingAgentModels } from '@/composables/useCodingAgentModels'
 import { nativeCatalogModel, nativeModelLabel, nativeModelEffortChoices, nativeModelFamilies, nativeModelPickerId, selectNativeModelEffort } from '@/utils/native-model-families'
 import ModelCascader from './ModelCascader.vue'
 
-const props = defineProps<{ agent: CodingAgentId; model: string; reasoningEffort: string; disabled?: boolean; field?: 'model' | 'reasoning-effort' }>()
+const props = defineProps<{ agent: CodingAgentId; model: string; reasoningEffort: string; disabled?: boolean; profile?: string; field?: 'model' | 'reasoning-effort' }>()
 const emit = defineEmits<{ change: [selection: { model: string; reasoningEffort: string }] }>()
-const { t, te } = useI18n()
-const { catalog, loading, refreshFailed, reload } = useCodingAgentModels(() => props.agent, () => true)
+const { t } = useI18n()
+const { catalog, loading, refreshFailed, reload } = useCodingAgentModels(() => props.agent, () => true, () => props.profile)
 const models = computed(() => catalog.value?.models || [])
 const selected = computed(() => nativeCatalogModel(models.value, props.model))
 const choices = computed(() => nativeModelEffortChoices(models.value, props.model))
 const effort = computed(() => props.reasoningEffort || selected.value?.reasoningEffort || '')
-const effortLabel = (value: string) => !value ? t('chat.reasoningEffort.options.none')
-  : te(`chat.reasoningEffort.options.${value}`) ? t(`chat.reasoningEffort.options.${value}`) : value
+const effortLabel = (value: string) => value || t('chat.reasoningEffort.emptyLabel')
 const effortOptions = computed(() => {
   const options = choices.value?.map(choice => ({ label: effortLabel(choice.effort), value: choice.effort }))
     || ['', ...(selected.value?.reasoningEfforts || [])].map(value => ({ label: effortLabel(value), value }))
-  if (effort.value && !options.some(option => option.value === effort.value)) options.push({ label: effortLabel(effort.value), value: effort.value })
-  return agentReasoningEffortOptions(options, false)
+  if (effort.value && !options.some(option => option.value === effort.value)) options.push({ label: effort.value, value: effort.value })
+  return agentReasoningEffortOptions(options)
 })
 const canSelectEffort = computed(() => Boolean(selected.value?.reasoningEfforts?.length)
   && effortOptions.value.length > 1 && (!effort.value || (choices.value
     ? choices.value.some(choice => choice.effort === effort.value)
     : selected.value?.reasoningEfforts?.includes(effort.value))))
+watch([selected, effortOptions, () => props.reasoningEffort, () => props.disabled], () => {
+  if (props.disabled || !canSelectEffort.value || effort.value) return
+  const value = agentReasoningEffortValue('', effortOptions.value)
+  if (value) emit('change', selectNativeModelEffort(models.value, props.model, value))
+}, { immediate: true })
 const groups = computed(() => [{ provider: `native:${props.agent}`, label: catalog.value?.name || props.agent,
   base_url: '', api_key: '', models: ['', ...new Set(nativeModelFamilies(models.value).map(model => model.id))] }])
 function displayName(id: string) {

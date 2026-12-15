@@ -7,6 +7,7 @@ import { defaultWorkflowWorkspace, selectWorkspace } from '../services/workspace
 export interface WorkflowRecord {
   id: string
   name: string
+  profile_owner_id?: number | null
   profile: string
   workspace: string | null
   nodes: unknown[]
@@ -19,6 +20,7 @@ export interface WorkflowRecord {
 export interface WorkflowCreateInput {
   id?: string
   name: string
+  profile_owner_id?: number | null
   profile?: string | null
   workspace?: string | null
   nodes?: unknown[]
@@ -27,6 +29,7 @@ export interface WorkflowCreateInput {
 }
 
 export interface WorkflowUpdateInput {
+  profile_owner_id?: number | null
   name?: string
   workspace?: string | null
   nodes?: unknown[]
@@ -37,6 +40,7 @@ export interface WorkflowUpdateInput {
 interface WorkflowRow {
   id: string
   name: string
+  profile_owner_id: number | null
   profile: string
   workspace: string | null
   nodes_json: string
@@ -82,6 +86,7 @@ function rowToRecord(row: WorkflowRow | Record<string, any>): WorkflowRecord {
     id: String(raw.id || ''),
     name: String(raw.name || ''),
     profile: profileName(raw.profile),
+    profile_owner_id: raw.profile_owner_id == null ? null : Number(raw.profile_owner_id),
     workspace: raw.workspace == null || raw.workspace === '' ? null : String(raw.workspace),
     nodes: parseArrayJson(raw.nodes_json ?? raw.nodes),
     edges: parseArrayJson(raw.edges_json ?? raw.edges),
@@ -96,6 +101,7 @@ function recordToJsonRow(record: WorkflowRecord): WorkflowRow {
     id: record.id,
     name: record.name,
     profile: profileName(record.profile),
+    profile_owner_id: record.profile_owner_id ?? null,
     workspace: record.workspace,
     nodes_json: JSON.stringify(record.nodes || []),
     edges_json: JSON.stringify(record.edges || []),
@@ -141,6 +147,7 @@ export function createWorkflow(input: WorkflowCreateInput): WorkflowRecord {
   const record: WorkflowRecord = {
     id,
     name: input.name.trim(),
+    profile_owner_id: input.profile_owner_id ?? null,
     profile,
     workspace,
     nodes: input.nodes || [],
@@ -158,12 +165,13 @@ export function createWorkflow(input: WorkflowCreateInput): WorkflowRecord {
 
   db.prepare(`
     INSERT INTO ${WORKFLOWS_TABLE} (
-      id, name, profile, workspace, nodes_json, edges_json, viewport_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, profile, profile_owner_id, workspace, nodes_json, edges_json, viewport_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     row.id,
     row.name,
     row.profile,
+    row.profile_owner_id,
     row.workspace,
     row.nodes_json,
     row.edges_json,
@@ -184,6 +192,7 @@ export function updateWorkflow(id: string, input: WorkflowUpdateInput): Workflow
 
   const next: WorkflowRecord = {
     ...existing,
+    profile_owner_id: input.profile_owner_id === undefined ? existing.profile_owner_id : input.profile_owner_id,
     name: input.name === undefined ? existing.name : input.name.trim(),
     workspace,
     nodes: input.nodes === undefined ? existing.nodes : input.nodes,
@@ -200,10 +209,11 @@ export function updateWorkflow(id: string, input: WorkflowUpdateInput): Workflow
 
   db.prepare(`
     UPDATE ${WORKFLOWS_TABLE}
-    SET name = ?, workspace = ?, nodes_json = ?, edges_json = ?, viewport_json = ?, updated_at = ?
+    SET name = ?, profile_owner_id = ?, workspace = ?, nodes_json = ?, edges_json = ?, viewport_json = ?, updated_at = ?
     WHERE id = ?
   `).run(
     row.name,
+    row.profile_owner_id,
     row.workspace,
     row.nodes_json,
     row.edges_json,

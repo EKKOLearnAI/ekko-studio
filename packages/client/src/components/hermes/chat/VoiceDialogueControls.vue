@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { VoiceDialogueEvent } from '@/utils/voiceDialogueEvents'
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VoiceTranscriptOverlay, { type VoiceDialogueStatus } from './VoiceTranscriptOverlay.vue'
 
@@ -21,12 +21,28 @@ const props = withDefaults(defineProps<{
 
 const activeStatuses = new Set<VoiceDialogueStatus>(['capturing', 'transcribing', 'sending'])
 const { t } = useI18n()
+const controlsRef = ref<HTMLElement | null>(null)
+const overlayDismissed = ref(false)
 
 const isActive = computed(() => activeStatuses.has(props.status))
-const shouldShowOverlay = computed(() => isActive.value || Boolean(props.transcript) || Boolean(props.error))
+const shouldShowOverlay = computed(() => isActive.value || (!overlayDismissed.value && (Boolean(props.transcript) || Boolean(props.error))))
 const toggleLabel = computed(() => (isActive.value ? t('chat.voiceInput.stopCaptureAndInsert') : t('chat.voiceInput.startCapture')))
 
+watch(() => [props.status, props.transcript, props.error], () => {
+  overlayDismissed.value = false
+})
+
+function dismissOverlay(event: PointerEvent) {
+  if (!isActive.value && event.target instanceof Node && !controlsRef.value?.contains(event.target)) {
+    overlayDismissed.value = true
+  }
+}
+
+onMounted(() => document.addEventListener('pointerdown', dismissOverlay, true))
+onUnmounted(() => document.removeEventListener('pointerdown', dismissOverlay, true))
+
 async function toggle() {
+  overlayDismissed.value = false
   if (isActive.value) {
     await props.onStop()
     return
@@ -41,7 +57,7 @@ function cancel() {
 </script>
 
 <template>
-  <div class="voice-dialogue-controls voice-dialogue-controls--floating-overlay" :class="{ active: isActive }">
+  <div ref="controlsRef" class="voice-dialogue-controls voice-dialogue-controls--floating-overlay" :class="{ active: isActive }">
     <VoiceTranscriptOverlay
       v-if="shouldShowOverlay"
       floating
@@ -153,16 +169,16 @@ function cancel() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   padding: 0;
   border-radius: 999px;
 }
 
 .voice-dialogue-controls__toggle:hover {
-  color: var(--text-secondary);
-  background: rgba(128, 128, 128, 0.12);
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
 .voice-dialogue-controls__toggle:focus-visible {
@@ -171,12 +187,12 @@ function cancel() {
 }
 
 .voice-dialogue-controls__toggle.active {
-  color: var(--error-color, #d03050);
-  background: rgba(208, 48, 80, 0.12);
+  color: var(--error);
+  background: rgba(var(--error-rgb), 0.12);
 }
 
 .voice-dialogue-controls__toggle.active:hover {
-  background: rgba(208, 48, 80, 0.18);
+  background: rgba(var(--error-rgb), 0.18);
 }
 
 .voice-dialogue-controls__icon {
@@ -204,7 +220,7 @@ function cancel() {
 }
 
 .voice-dialogue-controls__cancel:hover {
-  color: var(--text-secondary);
-  background: rgba(128, 128, 128, 0.12);
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 </style>

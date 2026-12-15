@@ -8,12 +8,12 @@ export function minimaxThinkingParameters(
 ) {
   let host: string
   try { host = new URL(config.baseUrl || '').hostname } catch { return {} }
-  if (!['api.minimax.io', 'api.minimaxi.com'].includes(host)) return {}
+  if (!['api.minimax.io', 'api.minimax.cn', 'api.minimaxi.com'].includes(host)) return {}
   const model = request.model ?? config.defaultModel
-  if (model === 'MiniMax-M3.1-Flash') {
+  if (model === 'MiniMax-M4' || model === 'MiniMax-M3.1-Flash') {
     const effort = request.reasoningEffort ?? 'max'
     if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) {
-      throw new Error('MiniMax-M3.1-Flash requires reasoning effort low, medium, high, xhigh, or max.')
+      throw new Error(`${model} requires reasoning effort low, medium, high, xhigh, or max.`)
     }
     return {
       thinking: { type: 'adaptive' },

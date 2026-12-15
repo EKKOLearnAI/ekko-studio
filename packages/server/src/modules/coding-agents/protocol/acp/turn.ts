@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { readFileSync } from 'node:fs'
 import type { CodingAgentImageInput } from '../../protocol/types'
 import { logger } from '../../../studio/public/logging'
+import { timeoutFromEnv } from '../timeouts'
 
 interface Pending {
   resolve(value: any): void
@@ -22,7 +23,9 @@ export class NativeAcpTurn {
   constructor(private child: ChildProcess, private callbacks: {
     update(update: any): void
     session(id: string): void
+    usage?(usage: unknown): void
     permissionRequired?: boolean
+    requestPermission?: (request: { toolCall?: any; options: any[] }) => Promise<string | null>
   }) {
     child.stdout?.on('data', (chunk: Buffer) => {
       try {
@@ -59,7 +62,7 @@ export class NativeAcpTurn {
     this.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
   }
 
-  private request(method: string, params: object, timeout = 60_000): Promise<any> {
+  private request(method: string, params: object, timeout = timeoutFromEnv('EKKO_STUDIO_ACP_TIMEOUT_MS', 'HERMES_ACP_TIMEOUT_MS', 60_000)): Promise<any> {
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
       const timer = timeout ? setTimeout(() => {
@@ -82,9 +85,25 @@ export class NativeAcpTurn {
       if (message.method === 'session/update' && message.params?.sessionId === this.sessionId) {
         this.callbacks.update(message.params.update)
       } else if (message.id !== undefined) {
-        if (message.method === 'session/request_permission' && message.params?.sessionId === this.sessionId) {
-          const kind = this.callbacks.permissionRequired ? 'reject_once' : 'allow_once'
-          const option = message.params.options?.find((entry: any) => entry.kind === kind)
+        if (message.method === 'session/request_permission' && this.sessionId && message.params?.sessionId === this.sessionId) {
+          const options = Array.isArray(message.params.options) ? message.params.options : []
+          if (this.callbacks.requestPermission) {
+            const requestId = message.id
+            void this.callbacks.requestPermission({ toolCall: message.params.toolCall, options })
+              .then(optionId => {
+                if (this.closed) return
+                const valid = typeof optionId === 'string' && options.some((entry: any) => entry?.optionId === optionId)
+                this.write({ id: requestId, result: { outcome: valid ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } })
+              })
+              .catch(() => {
+                if (!this.closed) this.write({ id: requestId, result: { outcome: { outcome: 'cancelled' } } })
+              })
+            return
+          }
+          const preferredKinds = this.callbacks.permissionRequired
+            ? ['reject_once', 'reject_always']
+            : ['allow_once', 'allow_always']
+          const option = preferredKinds.map(kind => options.find((entry: any) => entry?.kind === kind)).find(Boolean)
           this.write({ id: message.id, result: { outcome: option
             ? { outcome: 'selected', optionId: option.optionId }
             : { outcome: 'cancelled' } } })
@@ -123,6 +142,7 @@ export class NativeAcpTurn {
     })
     this.sessionId = session?.sessionId || input.nativeSessionId
     if (!this.sessionId || typeof this.sessionId !== 'string') throw new Error('ACP returned no session ID')
+    if (input.nativeSessionId && this.sessionId !== input.nativeSessionId) throw new Error('ACP restored an unexpected session')
     this.callbacks.session(this.sessionId)
     let options = Array.isArray(session.configOptions) ? session.configOptions : []
     if (input.model) {
@@ -145,6 +165,7 @@ export class NativeAcpTurn {
       data: readFileSync(image.path).toString('base64'),
     })
     const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    if (result?.usage) this.callbacks.usage?.(result.usage)
     this.child.stdin?.end()
     return String(result?.stopReason || 'unknown')
   }

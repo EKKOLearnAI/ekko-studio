@@ -1,3 +1,4 @@
+import type { RequestToolApproval } from '../../protocol/acp/permission'
 import type { ChildProcess } from 'node:child_process'
 import type { AcpEventHost } from '../../protocol/acp/events'
 
@@ -14,4 +15,5 @@ export interface NativeTurnHost extends AcpEventHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(usage?: any): void
   fail(message: string): void
+  requestApproval?: RequestToolApproval
 }

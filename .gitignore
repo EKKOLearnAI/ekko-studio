@@ -20,12 +20,14 @@ server/dist
 packages/server/dist
 *.local
 ROADMAP.md
+!/packages/mcu/m5stack-stackchan/docs/ROADMAP.md
 pnpm-lock.yaml
 pnpm-workspace.yaml
 # Server data
 packages/server/data/
 packages/server/node_modules/
 .hermes-web-ui/
+.ekko-studio/
 packages/desktop/dist/
 packages/desktop/release/
 packages/desktop/release-update-test/

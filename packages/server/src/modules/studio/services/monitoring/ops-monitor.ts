@@ -5,6 +5,8 @@ import {
   getPrimaryAgentBridgeRuntimeState,
   pingPrimaryAgentBridge,
 } from '../../public/agent-ops'
+import type { HermesRuntimeAvailability } from '../../../../../../shared/hermes-runtime'
+import { getHermesRuntimeAvailability } from '../../public/agent-status-registry'
 
 export interface ProcessUsage {
   pid: number
@@ -37,7 +39,7 @@ export interface OpsRuntimeSnapshot {
     memory: NodeJS.MemoryUsage
     cpuPercent: number
   }
-  bridge: {
+  bridge: Partial<HermesRuntimeAvailability> & {
     endpoint: string
     reachable: boolean
     error?: string
@@ -537,12 +539,16 @@ export async function getOpsRuntimeSnapshot(): Promise<OpsRuntimeSnapshot> {
   let bridgeReachable = false
   let bridgeError: string | undefined
   let bridgePing: Record<string, any> = {}
+  // Bootstrap skips the bridge when Hermes is unavailable, so its socket never exists.
+  const runtime = getHermesRuntimeAvailability()
 
-  try {
-    bridgePing = await pingPrimaryAgentBridge(managerState.endpoint) as Record<string, any>
-    bridgeReachable = true
-  } catch (err: any) {
-    bridgeError = err?.message || 'Agent bridge is not reachable'
+  if (!runtime.unavailableReason) {
+    try {
+      bridgePing = await pingPrimaryAgentBridge(managerState.endpoint) as Record<string, any>
+      bridgeReachable = true
+    } catch (err: any) {
+      bridgeError = err?.message || 'Agent bridge is not reachable'
+    }
   }
 
   const workerEntries = Object.entries((bridgePing.worker_details || {}) as Record<string, unknown>)
@@ -613,6 +619,7 @@ export async function getOpsRuntimeSnapshot(): Promise<OpsRuntimeSnapshot> {
     },
     bridge: {
       endpoint: managerState.endpoint,
+      ...runtime,
       reachable: bridgeReachable,
       error: bridgeError,
       broker: {

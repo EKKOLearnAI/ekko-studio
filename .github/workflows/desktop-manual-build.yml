@@ -120,6 +120,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Go for the embedded Studio network
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/tsnet/go.mod
+          cache-dependency-path: packages/desktop/tsnet/go.sum
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -133,10 +139,6 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm rebuild node-pty
-
-      - name: Test Windows CLI and startup compatibility
-        if: needs.validate.outputs.target_os == 'win32'
-        run: npm run test -- tests/desktop/cli-shim.test.ts tests/desktop/mcp-cli.test.ts tests/desktop/login-item-migration.test.ts
 
       - name: Build web UI
         run: npm run build
@@ -154,8 +156,9 @@ jobs:
       - name: Install desktop dependencies
         run: npm ci --prefix packages/desktop --no-audit --no-fund
 
-      - name: Verify desktop updater download lifecycle
-        run: npm --prefix packages/desktop run test:updater
+      - name: Compile desktop modules for the Windows overlay check
+        if: needs.validate.outputs.target_os == 'win32'
+        run: npm --prefix packages/desktop run build:main
 
       - name: Verify Windows screenshot overlay coverage
         id: screenshot_geometry

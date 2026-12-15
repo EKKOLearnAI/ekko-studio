@@ -17,7 +17,9 @@
   --bg-card: #ffffff;
   --bg-card-rgb: 255, 255, 255;
   --bg-card-hover: #fafafa;
+  --bg-hover: rgba(var(--text-primary-rgb), 0.06);
   --bg-input: #ffffff;
+  --bg-composer: #ffffff;
   --bg-sidebar-surface: var(--bg-card);
   --bg-sidebar-surface-rgb: var(--bg-card-rgb);
   --bg-main-surface: var(--bg-card);
@@ -46,6 +48,12 @@
   --input-border-color: rgba(var(--accent-primary-rgb), 0.18);
   --input-border-hover-color: rgba(var(--accent-primary-rgb), 0.32);
   --input-border-focus-color: var(--accent-primary);
+  --composer-border-color: rgba(var(--accent-primary-rgb), 0.14);
+  --composer-border-hover-color: rgba(var(--accent-primary-rgb), 0.26);
+  --composer-border-focus-color: rgba(var(--accent-primary-rgb), 0.42);
+  --composer-shadow: 0 4px 20px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --composer-shadow-focus: 0 8px 28px rgba(0, 0, 0, 0.09), 0 0 0 3px rgba(var(--accent-primary-rgb), 0.08);
+  --overlay-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
 
   // Status
   --success: #2e7d32;
@@ -94,7 +102,9 @@
   --bg-card: #2a2a2a;
   --bg-card-rgb: 42, 42, 42;
   --bg-card-hover: #333333;
+  --bg-hover: rgba(var(--text-primary-rgb), 0.08);
   --bg-input: #2a2a2a;
+  --bg-composer: #242424;
   --bg-sidebar-surface: var(--bg-primary);
   --bg-sidebar-surface-rgb: var(--bg-primary-rgb);
   --bg-main-surface: var(--bg-primary);
@@ -106,6 +116,12 @@
   // Borders
   --border-color: #3a3a3a;
   --border-light: #333333;
+  --composer-border-color: rgba(var(--text-primary-rgb), 0.12);
+  --composer-border-hover-color: rgba(var(--text-primary-rgb), 0.22);
+  --composer-border-focus-color: rgba(var(--accent-primary-rgb), 0.38);
+  --composer-shadow: 0 6px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --composer-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.38), 0 0 0 3px rgba(var(--accent-primary-rgb), 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --overlay-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
 
   // Accent
   --accent-primary: #e0e0e0;
@@ -165,6 +181,11 @@
   --font-ui: 'Comic Neue', 'ZCOOL KuaiLe', 'Zen Maru Gothic', 'Gaegu', cursive, sans-serif;
   --comic-border-width: 2.5px;
   --comic-shadow: 3px 3px 0px rgba(0, 0, 0, 0.15);
+  --composer-border-color: var(--border-color);
+  --composer-border-hover-color: var(--border-color);
+  --composer-border-focus-color: var(--accent-primary);
+  --composer-shadow: var(--comic-shadow);
+  --composer-shadow-focus: var(--comic-shadow);
 }
 
 .dark.comic {

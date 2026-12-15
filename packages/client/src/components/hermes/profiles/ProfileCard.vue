@@ -53,6 +53,8 @@ async function performHermesSwitch() {
   try {
     const ok = await profilesStore.switchHermesProfile(props.profile.name)
     if (ok) {
+      // The backend switch does not move the frontend profile scope; keep them together.
+      await profilesStore.switchProfile(props.profile.name)
       message.success(t('profiles.switchSuccess', { name: props.profile.name }))
       // Reload to refresh all profile-dependent data
       setTimeout(() => window.location.reload(), 500)

@@ -1,7 +1,9 @@
+import { agentLoginRequest } from '@/api/agent-login'
 import { request } from './client'
+import { agentMetadata } from '../utils/agent-catalog'
 import type { ProviderApiMode } from './studio/provider-api-mode'
 
-export type CodingAgentId = 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
+export type CodingAgentId = `plugin:${string}/${string}` | 'claude-code' | 'codex' | 'pi' | 'grok' | 'opencode' | 'dsh' | 'cursor' | 'antigravity' | 'qwen' | 'kimi' | 'codebuddy' | 'qoder' | 'copilot' | 'zcode'
 export type ChatCodingAgentId = CodingAgentId | 'ekko-agent'
 export const CODING_AGENT_API_MODES = [
   'chat_completions',
@@ -62,6 +64,7 @@ export interface CodingAgentToolStatus {
   source?: 'user-cli' | 'not-installed'
   path?: string
   error?: string
+  compatibility?: { pinnedVersion: string; previousVersion: string; adapterRevision: number; verifiedVersion: string }
 }
 
 export interface CodingAgentsStatus {
@@ -95,7 +98,11 @@ export interface CodingAgentModelCatalog {
   cached: boolean
 }
 
-export async function fetchCodingAgentModels(options: { agent?: CodingAgentId; refresh?: boolean } = {}) {
+export async function fetchCodingAgentModels(options: { agent?: CodingAgentId; refresh?: boolean; profile?: string } = {}) {
+  if (options.agent?.startsWith('plugin:')) {
+    const catalog = await request<CodingAgentModelCatalog>(`/api/studio/agents/${encodeURIComponent(options.agent)}/models?refresh=${options.refresh === true}`, options.profile ? { headers: { 'X-Hermes-Profile': options.profile } } : {})
+    return { agents: [{ ...catalog, agentId: options.agent, name: agentMetadata(options.agent)?.name || options.agent, source: 'sdk' as const, checkedAt: new Date().toISOString(), cached: false }] }
+  }
   const params = new URLSearchParams()
   if (options.agent) params.set('agent', options.agent)
   if (options.refresh !== undefined) params.set('refresh', String(options.refresh))
@@ -178,8 +185,8 @@ export async function fetchCodingAgentsStatus(): Promise<CodingAgentsStatus> {
   return request<CodingAgentsStatus>('/api/coding-agents')
 }
 
-export async function installCodingAgent(id: CodingAgentId): Promise<CodingAgentMutationResult> {
-  return request<CodingAgentMutationResult>(`/api/coding-agents/${id}/install`, { method: 'POST' })
+export async function installCodingAgent(id: CodingAgentId, options: { version?: string; rollback?: boolean } = {}): Promise<CodingAgentMutationResult> {
+  return request<CodingAgentMutationResult>(`/api/coding-agents/${id}/install`, { method: 'POST', body: JSON.stringify(options) })
 }
 
 export async function checkCodingAgentUpdate(id: CodingAgentId): Promise<CodingAgentUpdateResult> {
@@ -270,3 +277,85 @@ export interface AgentUpdatePolicyState {
 }
 export function getAgentUpdatePolicies() { return request<{agents:Record<string,AgentUpdatePolicyState>}>('/api/coding-agents/update-policies') }
 export function setAgentAutoUpdate(id: CodingAgentId, autoUpdate: boolean) { return request<{agents:Record<string,AgentUpdatePolicyState>}>(`/api/coding-agents/${id}/update-policy`, {method:'PUT',body:JSON.stringify({autoUpdate})}) }
+
+export type CodingAgentLoginMode = 'oauth' | 'device' | 'cli' | 'terminal'
+
+export interface CodingAgentAccountStatus {
+  supported: boolean
+  signedIn: boolean
+  label?: string
+  plan?: string
+  expired?: boolean
+  canLogin?: boolean
+  loginMode?: CodingAgentLoginMode
+  source?: string
+  checkedAt: string
+}
+
+export interface CodingAgentQuotaWindow {
+  id: string
+  label: string
+  usedPercent: number
+  resetsAt?: string
+  displayText?: string
+}
+
+export interface CodingAgentQuotaStatus {
+  supported: boolean
+  windows: CodingAgentQuotaWindow[]
+  balanceText?: string
+  extraUsageText?: string
+  plan?: string
+  asOf?: string
+  checkedAt: string
+  error?: string
+  errorCode?: 'reauth_required' | 'query_failed'
+}
+
+export interface CodingAgentTelemetryEntry {
+  id: CodingAgentId
+  account: CodingAgentAccountStatus
+  quota: CodingAgentQuotaStatus
+}
+
+export interface CodingAgentLoginSession {
+  id: string
+  agentId: CodingAgentId
+  mode: CodingAgentLoginMode
+  state: 'waiting' | 'done' | 'failed' | 'canceled'
+  url?: string
+  code?: string
+  pasteCallback?: boolean
+  instructions?: string
+  user?: string
+  plan?: string
+  error?: string
+}
+
+export function fetchCodingAgentsTelemetry(options: { refresh?: boolean; agent?: CodingAgentId; afterLogin?: boolean } = {}) {
+  const params = new URLSearchParams()
+  if (options.refresh) params.set('refresh', 'true')
+  if (options.afterLogin) params.set('afterLogin', 'true')
+  if (options.agent) params.set('agent', options.agent)
+  const query = params.toString()
+  return request<{ agents: Record<string, CodingAgentTelemetryEntry> }>(`/api/coding-agents/telemetry${query ? `?${query}` : ''}`)
+}
+
+export function startCodingAgentLogin(id: CodingAgentId) {
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/${encodeURIComponent(id)}/login`, { method: 'POST' })
+}
+
+export function pollCodingAgentLogin(sessionId: string) {
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`)
+}
+
+export function submitCodingAgentLoginInput(sessionId: string, value: string) {
+  return agentLoginRequest<CodingAgentLoginSession>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}/input`, {
+    method: 'POST',
+    body: JSON.stringify({ value }),
+  })
+}
+
+export function cancelCodingAgentLogin(sessionId: string) {
+  return agentLoginRequest<{ canceled: boolean }>(`/api/coding-agents/login/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+}

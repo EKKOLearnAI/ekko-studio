@@ -17,7 +17,7 @@ import { CURSOR_DEFINITION, CURSOR_CONFIG_FILES } from '../cursor/definition'
 import { NATIVE_CODING_AGENTS } from './native-agents'
 
 export const TOOL_DEFINITIONS: CodingAgentDefinition[] = [
-  ...NATIVE_CODING_AGENTS.map(({ acpArgs, docsUrl, ...agent }) => agent),
+  ...NATIVE_CODING_AGENTS.map(({ acpArgs, acpFullAccessArgs, docsUrl, ...agent }) => agent),
   ANTIGRAVITY_DEFINITION,
   CLAUDE_CODE_DEFINITION,
   CODEX_DEFINITION,

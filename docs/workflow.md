@@ -1,8 +1,7 @@
 # Workflow Page
 
 This document records the current Workflow page implementation in Hermes Web UI.
-The page is still a front-end workflow builder plus persistence layer. Workflow
-execution is intentionally not wired yet.
+The page edits workflows, starts runs, and displays saved execution snapshots.
 
 ## Entry Points
 
@@ -42,8 +41,7 @@ history, and group chat. The workflow list also lives in the left sidebar.
 - The canvas toolbar includes:
   - add node
   - save
-  - start execution placeholder
-- The start execution button currently only shows a "not connected yet" message.
+  - start execution
 
 ## Node Behavior
 
@@ -51,6 +49,7 @@ Workflow nodes are custom agent nodes. Each node has:
 
 - title
 - agent selector: `hermes`, `claude-code`, `codex`
+- optional Profile selector on Hermes nodes
 - provider/model selector
 - API mode selector for coding agents
 - skills tag input
@@ -138,6 +137,7 @@ CREATE TABLE workflows (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   profile TEXT NOT NULL DEFAULT 'default',
+  profile_owner_id INTEGER,
   workspace TEXT,
   nodes_json TEXT NOT NULL DEFAULT '[]',
   edges_json TEXT NOT NULL DEFAULT '[]',
@@ -224,6 +224,43 @@ Batch delete body:
 The controller enforces profile access for non-super-admin users. The store
 persists data in SQLite when available and falls back to the JSON store helpers
 when no SQLite database is active.
+
+## Hermes node Profiles
+
+A Hermes node inherits the workflow Profile. Choose a Profile on that node to
+use its Hermes instructions, skill paths, model catalog and memory context.
+Changing the effective Profile in the editor clears the previous skill and
+model selections and loads options for the new Profile. Every execution opens
+a fresh session. Incoming edges still pass upstream results and the workflow
+workspace is shared. Selecting another Profile does not isolate files.
+
+For a node such as the following, the portable field is `data.hermesProfile`.
+
+```json
+{
+  "id": "write",
+  "type": "agent",
+  "position": { "x": 380, "y": 0 },
+  "data": { "agent": "hermes", "hermesProfile": "writer", "input": "Draft the summary" }
+}
+```
+
+- Omit the field or use an empty value for inheritance. Other runtimes and
+  plugin actions reject a nonempty override. The old canvas hint `data.profile`
+  remains inert. No existing node gets an override during schema sync.
+- The server records the opting-in account in nullable `profile_owner_id`.
+  While an override is present the definition is scoped to that account, even
+  if another user has the same Profiles. Clearing the last override restores
+  ordinary definition sharing. Historical runs keep their original owner and
+  frozen node selections. The execution history shows each session's Profile.
+- A named Profile must exist and the actor must retain access to the root and
+  all selected Profiles. The server checks this at save, import preview and
+  confirmation, execution, scheduled trigger, rerun, and history access.
+  Unavailable or revoked Profiles fail closed. Schedules owned by another
+  account must be resolved before enabling overrides.
+- Export preserves the selected names, omits the local owner and keeps the
+  existing model-binding portability rules. On import the destination account
+  becomes the owner. Adjust missing Profile names before importing.
 
 ## Execution Design
 
@@ -312,6 +349,9 @@ Rules:
   workflow snapshot.
 - Node attachments belong to the current node. Upstream attachments are not
   inherited automatically in the first implementation.
+- Automatic skill routing uses only the current node task: hosts pass it as
+  `skill_routing_text`, so upstream results and selected skill bodies remain
+  model context but never select additional skills automatically.
 
 ### Workflow System Context
 
@@ -352,8 +392,8 @@ fails, the entire workflow run is marked as failed and `C` must not run.
 
 ## Current Limitations
 
-- Server-side save validation currently validates request shapes and profile
-  access. Graph semantic validation is implemented in the client save path.
+- The server validates graph structure and Profile access on save. Skill and
+  model availability are checked again for the active nodes before execution.
 - Attachments are stored as uploaded file paths on node data. There is no
   separate workflow attachment table.
 - Skills are stored as names on the node and resolved at run time.

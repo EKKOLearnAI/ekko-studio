@@ -5,6 +5,7 @@ import { authenticateUserToken, inspectAppUserToken } from '../../middleware/aut
 import { config } from '../../public/config'
 import { logger } from '../../public/logging'
 import { getDeviceId } from '../../public/system-info'
+import { StudioBrowserStreams, type BrowserFrame } from './browser-tcp'
 import { P2PRelaySessions } from './p2p'
 import type { AppConnectionType } from '../../repositories/app-connections-store'
 import {
@@ -60,6 +61,8 @@ const ALLOWED_REQUEST_HEADERS = new Set([
   'x-session-share-token',
 ])
 const ALLOWED_CHAT_RUN_CLIENT_EVENTS = new Set([
+  'sessions.state.request',
+  'sessions.read',
   'app.events.subscribe',
   'app.events.unsubscribe',
   'run',
@@ -95,7 +98,8 @@ const ALLOWED_WORKFLOW_CLIENT_EVENTS = new Set([
   'workflow.status.unsubscribe',
 ])
 const ALLOWED_TERMINAL_CLIENT_EVENTS = new Set(['terminal.capabilities', 'terminal.list', 'terminal.create', 'terminal.attach', 'terminal.read', 'terminal.input', 'terminal.resize', 'terminal.detach', 'terminal.close'])
-const ALLOWED_SOCKET_NAMESPACES = new Set(['/terminal', '/chat-run', '/group-chat', '/workflow'])
+const ALLOWED_PLUGIN_CLIENT_EVENTS = new Set(['session.open', 'session.command', 'session.close'])
+const ALLOWED_SOCKET_NAMESPACES = new Set(['/plugins', '/terminal', '/chat-run', '/group-chat', '/workflow', '/person-presence'])
 const NON_STREAMING_SUPPRESSED_EVENTS = new Set([
   'message.delta',
   'message.interim',
@@ -162,6 +166,7 @@ export class LocalAppRelayServer {
   private readonly downloadSessions = new RelayDownloadSessions()
   private readonly localBaseUrl: string
   private readonly fetchImpl: typeof fetch
+  private readonly browser: StudioBrowserStreams
   private readonly p2p: P2PRelaySessions
   private readonly configuredMachineId: string
   private readonly entitlementRequired: boolean
@@ -175,7 +180,8 @@ export class LocalAppRelayServer {
     this.localBaseUrl = (options.localBaseUrl || `http://127.0.0.1:${config.port}`).replace(/\/$/, '')
     this.configuredMachineId = String(options.machineId || '').trim()
     this.fetchImpl = options.fetchImpl || fetch
-    this.p2p = new P2PRelaySessions(this.localBaseUrl)
+    this.browser = new StudioBrowserStreams(this.localBaseUrl)
+    this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.entitlementRequired = options.entitlementRequired ?? config.appRelay.entitlementRequired
     this.verifyEntitlementToken = options.verifyEntitlementToken || verifyAppEntitlementToken
     this.inspectEntitlementToken = options.inspectEntitlementToken
@@ -375,10 +381,23 @@ export class LocalAppRelayServer {
       role: 'app',
       machineId,
       hostConnected: true,
-      capabilities: ['http.request', 'http.download.chunked', 'socket.chat-run', 'socket.group-chat', 'socket.workflow', 'app.entitlement', 'p2p.direct.v1'],
+      chatResumeOnOpen: true,
+      capabilities: ['http.request', 'http.download.chunked', 'socket.chat-run', 'socket.group-chat', 'socket.workflow', 'socket.plugins', 'app.entitlement', 'p2p.direct.v1'],
     })
     if (socket.data.localUserToken) this.scheduleTokenExpiry(socket)
     if (socket.data.appEntitlement) this.scheduleEntitlementExpiry(socket)
+
+    socket.on('browser.tcp', (frame: BrowserFrame, ack?: (response: unknown) => void) => {
+      if (typeof ack !== 'function') return
+      if (socket.conn.transport.name !== 'websocket') return ack({ error: 'port_unavailable' })
+      void this.browser.handle(socket.id, frame, async () => {
+        if (!await this.authorized(socket)) return false
+        const token = await inspectAppUserToken(String(socket.data.localUserToken || ''))
+        return socket.connected && token?.status === 'active' && token.user?.role === 'super_admin'
+          && token.deviceCode === socket.data.appDeviceCode && token.connectionType === 'lan'
+      }).then(ack, () => ack({ error: 'port_unavailable' }))
+    })
+    socket.once('disconnect', () => this.browser.close(socket.id))
 
     socket.on('p2p.offer', (request: Record<string, any> = {}, ack?: (response: unknown) => void) => {
       void (async () => {
@@ -443,10 +462,12 @@ export class LocalAppRelayServer {
     if (!path) return httpError(request.id, 'path_not_allowed', 'Relay request path is not allowed', 403)
 
     const appLoginRequest = method === 'POST' && path === '/api/auth/app-login'
-    const loginRequest = method === 'POST' && (path === '/api/auth/login' || appLoginRequest)
+    const appRefreshRequest = method === 'POST' && path === '/api/auth/app-token/refresh'
+    const loginRequest = method === 'POST' && (path === '/api/auth/login' || appLoginRequest || appRefreshRequest)
     const entitlement = socket.data.appEntitlement as AppEntitlementClaims | null | undefined
-    if (appLoginRequest && entitlement) {
+    if ((appLoginRequest || appRefreshRequest) && entitlement) {
       const loginDeviceCode = relayRequestIdentifier(request.body, 'device_code', 'deviceCode')
+        || normalizeIdentifier(socket.data.appDeviceCode)
       if (!loginDeviceCode || loginDeviceCode !== entitlement.deviceCode) {
         return httpError(request.id, 'app_entitlement_device_mismatch', 'The App device does not match its cloud entitlement', 403)
       }
@@ -455,15 +476,29 @@ export class LocalAppRelayServer {
         return httpError(request.id, 'app_entitlement_account_mismatch', 'The App account does not match its cloud entitlement', 403)
       }
     }
-    const authenticated = Boolean(socket.data.localUserToken) && await this.authorized(socket)
+    if (appRefreshRequest) {
+      if (this.entitlementRequired && !entitlement) {
+        this.revokeEntitlement(socket, 'entitlement_required')
+        return httpError(request.id, 'app_entitlement_required', 'App entitlement is required', 403)
+      }
+      if (entitlement && entitlement.expiresAt <= Math.floor(Date.now() / 1000)) {
+        this.revokeEntitlement(socket, 'entitlement_expired')
+        return httpError(request.id, 'app_entitlement_expired', 'App entitlement has expired', 403)
+      }
+    }
+    const authenticated = appRefreshRequest
+      ? false
+      : Boolean(socket.data.localUserToken) && await this.authorized(socket)
     if (!authenticated && !loginRequest) {
       return httpError(request.id, 'app_relay_unauthorized', 'Log in to Ekko Studio before using the App relay', 401)
     }
 
     const headers = normalizeHeaders(request.headers)
     headers.delete('authorization')
-    if (appLoginRequest) headers.set('x-hermes-app-connection', 'lan')
-    if (authenticated) headers.set('authorization', `Bearer ${socket.data.localUserToken}`)
+    if (appLoginRequest || appRefreshRequest) headers.set('x-hermes-app-connection', 'lan')
+    if (authenticated || (appRefreshRequest && socket.data.localUserToken)) {
+      headers.set('authorization', `Bearer ${socket.data.localUserToken}`)
+    }
     const normalizedBody = normalizeRequestBody(request, method, headers)
     if (isHttpErrorResponse(normalizedBody)) return normalizedBody
     if (normalizedBody.contentType) headers.set('content-type', normalizedBody.contentType)
@@ -555,6 +590,7 @@ export class LocalAppRelayServer {
 
     this.closeSocket(socket, { id })
     const localSocket = createClientSocket(`${this.localBaseUrl}${namespace}`, {
+      forceNew: namespace === '/chat-run' && String(request.query?.session_state) === '1',
       auth: {
         ...normalizeSocketAuth(request.auth),
         token: socket.data.localUserToken,
@@ -584,6 +620,13 @@ export class LocalAppRelayServer {
     localSocket.onAny((event: string, ...args: unknown[]) => {
       this.handleLocalSocketEvent(socket, bridge, event, args.length <= 1 ? args[0] : args)
     })
+    const resume = request.chatResume
+    if (namespace === '/chat-run' && String(request.query?.session_state) !== '1'
+      && resume && typeof resume.session_id === 'string' && resume.session_id.length > 0 && resume.session_id.length <= 256
+      && typeof resume.id === 'string' && resume.id.length <= 128) {
+      localSocket.emit('app.resume', { session_id: resume.session_id, id: resume.id, timeline: resume.timeline === true })
+      return { id, ok: true, namespace, stream: bridge.stream, chatResumeAccepted: true }
+    }
     return { id, ok: true, namespace: bridge.namespace, stream: bridge.stream }
   }
 
@@ -1060,6 +1103,8 @@ function isMediaHttpRequest(request: AppRelayHttpRequest): boolean {
 }
 
 function isAllowedSocketEvent(namespace: string, event: string): boolean {
+  if (namespace === '/plugins') return ALLOWED_PLUGIN_CLIENT_EVENTS.has(event)
+  if (namespace === '/person-presence') return event === 'person.activity'
   if (namespace === '/terminal') return ALLOWED_TERMINAL_CLIENT_EVENTS.has(event)
   if (namespace === '/chat-run') return ALLOWED_CHAT_RUN_CLIENT_EVENTS.has(event)
   if (namespace === '/group-chat') return ALLOWED_GROUP_CHAT_CLIENT_EVENTS.has(event)

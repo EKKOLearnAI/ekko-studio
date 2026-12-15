@@ -1,8 +1,11 @@
+import { inspectAppUserToken } from '../../middleware/auth'
+import { verifyAppEntitlementToken } from '../auth/app-entitlement'
 import { CloudModelUsageOutbox } from './model-api-usage'
 import { CloudModelApiSessions } from './model-api'
 import { randomUUID } from 'crypto'
 import { io, type Socket } from 'socket.io-client'
 import { config } from '../../public/config'
+import { StudioBrowserStreams, type BrowserFrame } from './browser-tcp'
 import { P2PRelaySessions } from './p2p'
 import {
   assignLegacyCloudAppConnectionUser,
@@ -45,11 +48,14 @@ const ALLOWED_REQUEST_HEADERS = new Set([
   'x-expected-sha256',
 ])
 const ALLOWED_TERMINAL_CLIENT_EVENTS = new Set(['terminal.capabilities', 'terminal.list', 'terminal.create', 'terminal.attach', 'terminal.read', 'terminal.input', 'terminal.resize', 'terminal.detach', 'terminal.close'])
-const ALLOWED_SOCKET_NAMESPACES = new Set(['/terminal', '/chat-run', '/group-chat', '/workflow', '/group-chat-agent-relay'])
+const ALLOWED_PLUGIN_CLIENT_EVENTS = new Set(['session.open', 'session.command', 'session.close'])
+const ALLOWED_SOCKET_NAMESPACES = new Set(['/plugins', '/terminal', '/chat-run', '/group-chat', '/workflow', '/group-chat-agent-relay', '/person-presence'])
 const ALLOWED_GROUP_AGENT_CLIENT_EVENTS = new Set([
   'run.accepted', 'run.completed', 'run.failed', 'agent.event', 'agent.events', 'agent.config.update', 'attachment.read', 'connector.revoke',
 ])
 const ALLOWED_CHAT_RUN_CLIENT_EVENTS = new Set([
+  'sessions.state.request',
+  'sessions.read',
   'app.events.subscribe',
   'app.events.unsubscribe',
   'run',
@@ -155,6 +161,7 @@ export interface AppRelaySocketOpenRequest {
   auth?: Record<string, unknown>
   query?: Record<string, string | number | boolean | undefined>
   stream?: boolean
+  chatResume?: { session_id: string; id: string; timeline?: boolean }
 }
 
 export interface AppRelaySocketEventRequest {
@@ -177,6 +184,7 @@ export interface AppRelaySocketResponse {
   event?: string
   stream?: boolean
   payload?: unknown
+  chatResumeAccepted?: boolean
   error?: { code: string; message: string }
 }
 
@@ -233,6 +241,7 @@ export class AppRelayClient {
   private readonly bridges = new Map<string, LocalSocketBridge>()
   private readonly relayUrl: string
   private readonly localBaseUrl: string
+  private readonly browser: StudioBrowserStreams
   private readonly p2p: P2PRelaySessions
   private readonly fetchImpl: typeof fetch
   private pairingCode = ''
@@ -257,7 +266,8 @@ export class AppRelayClient {
   }) {
     this.relayUrl = resolveAppRelayUrl(options.relayUrl)
     this.localBaseUrl = options.localBaseUrl.replace(/\/$/, '')
-    this.p2p = new P2PRelaySessions(this.localBaseUrl)
+    this.browser = new StudioBrowserStreams(this.localBaseUrl)
+    this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.fetchImpl = options.fetchImpl
     this.modelApiUsage = new CloudModelUsageOutbox((value, done) => {
       if (!this.socket?.connected || !this.cloudSupportsModelApi) return false
@@ -283,6 +293,8 @@ export class AppRelayClient {
           timestamp,
           signature,
           replaceExistingHost: this.options.replaceExistingHost,
+          chatResumeOnOpen: true,
+          connectionRefresh: true,
           machine: this.options.machineInfo,
         })
       },
@@ -325,6 +337,12 @@ export class AppRelayClient {
       ack?: (response: Record<string, unknown>) => void,
     ) => {
       void this.authorizeCloudConnection(request).then(response => ack?.(response))
+    })
+    this.socket.on('connection.refresh', (
+      request: Record<string, unknown> = {},
+      ack?: (response: Record<string, unknown>) => void,
+    ) => {
+      void this.refreshCloudConnection(request).then(response => ack?.(response))
     })
     this.socket.on('connection.activated', (payload: Record<string, unknown> = {}) => {
       const preconnectId = String(payload.preconnectId || payload.preconnect_id || '').trim()
@@ -369,6 +387,26 @@ export class AppRelayClient {
       void this.handleHttpRequest(request)
         .then(response => ack?.(response))
         .catch(err => ack?.(httpError(request?.id, 'relay_internal_error', err instanceof Error ? err.message : String(err), 500)))
+    })
+    // The cloud signaling service binds the P2P owner as p2p:<app socket id>.
+    this.socket.on('app.browser.release', (owner: string) => this.browser.close(`p2p:${owner}`))
+    this.socket.on('app.browser.tcp', (request: {
+      owner: string; frame: BrowserFrame; studioUserId: number; deviceCode: string; cloudUserId: number
+      token: string; entitlementToken: string
+    }, ack?: (response: unknown) => void) => {
+      if (!request || typeof ack !== 'function') return
+      const socket = this.socket
+      if (socket?.io.engine.transport.name !== 'websocket') return ack({ error: 'port_unavailable' })
+      if (typeof request.owner !== 'string' || !request.owner) return ack({ error: 'port_invalid' })
+      void this.browser.handle(`p2p:${request.owner}`, request.frame, async () => {
+        const token = await inspectAppUserToken(request.token)
+        const claims = verifyAppEntitlementToken(request.entitlementToken)
+        if (config.appRelay.entitlementRequired && !claims) return false
+        if (request.entitlementToken && (!claims || claims.deviceCode !== request.deviceCode || claims.userId !== request.cloudUserId)) return false
+        return socket.connected && token?.status === 'active' && token.connectionType === 'cloud'
+          && token.deviceCode === request.deviceCode && token.user?.id === request.studioUserId
+          && token.user?.role === 'super_admin'
+      }).then(ack, () => ack({ error: 'port_unavailable' }))
     })
     this.socket.on('app.p2p.offer', (request: Record<string, any>, ack?: (response: unknown) => void) => {
       void this.p2p.offer(request.owner, request).then(response => ack?.(response)).catch(() => ack?.({ ok: false, error: 'p2p_unavailable' }))
@@ -578,7 +616,7 @@ export class AppRelayClient {
     if (!path) return httpError(request.id, 'path_not_allowed', 'Relay request path is not allowed', 403)
 
     const headers = normalizeHeaders(request.headers)
-    if (method === 'POST' && path === '/api/auth/app-login') {
+    if (method === 'POST' && (path === '/api/auth/app-login' || path === '/api/auth/app-token/refresh')) {
       headers.delete('authorization')
       headers.set('x-hermes-app-connection', 'cloud')
     }
@@ -651,6 +689,7 @@ export class AppRelayClient {
 
     this.closeLocalSocket({ id })
     const localSocket = io(`${this.localBaseUrl}${namespace}`, {
+      forceNew: namespace === '/chat-run' && String(request.query?.session_state) === '1',
       auth: normalizeSocketAuth(request.auth),
       query: normalizeSocketQuery(request.query),
       transports: ['websocket', 'polling'],
@@ -768,6 +807,7 @@ export class AppRelayClient {
   }
 
   private clearRelaySessionState(): void {
+    this.browser.closeAll()
     this.p2p.closeAll()
     this.modelApiSessions.cancelAll()
     this.cloudSupportsModelApi = false
@@ -874,6 +914,61 @@ export class AppRelayClient {
       }
     } catch {
       return { ok: false, error: 'studio_authorization_invalid' }
+    }
+  }
+
+  private async refreshCloudConnection(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const studioToken = String(request.studioToken || request.studio_token || request.token || '').trim()
+    const deviceCode = String(request.deviceCode || request.device_code || '').trim()
+    const cloudUserId = normalizeCloudUserId(
+      request.appUserId || request.app_user_id || request.userId || request.user_id,
+    )
+    if (!studioToken || !deviceCode || !cloudUserId) {
+      return { ok: false, error: 'studio_refresh_invalid_request' }
+    }
+
+    const response = await this.handleHttpRequest({
+      id: `cloud-refresh-${randomUUID()}`,
+      method: 'POST',
+      path: '/api/auth/app-token/refresh',
+      headers: { 'content-type': 'application/json' },
+      body: {
+        token: studioToken,
+        device_code: deviceCode,
+        cloud_user_id: cloudUserId,
+      },
+    })
+    if (Number(response.status) < 200 || Number(response.status) >= 300 || typeof response.body !== 'string') {
+      let errorCode = response.error?.code || `studio_refresh_http_${Number(response.status || 0)}`
+      if (typeof response.body === 'string') {
+        try {
+          const parsed = JSON.parse(response.body) as Record<string, unknown>
+          if (typeof parsed.code === 'string' && parsed.code.trim()) errorCode = parsed.code.trim()
+        } catch {
+          // Keep default error code.
+        }
+      }
+      return { ok: false, error: errorCode }
+    }
+    try {
+      const body = JSON.parse(response.body) as Record<string, any>
+      const appConnection = body.appConnection && typeof body.appConnection === 'object'
+        ? body.appConnection as Record<string, unknown>
+        : {}
+      const token = String(body.token || '').trim()
+      const studioUserId = Number(body.userId)
+      if (!token || !Number.isSafeInteger(studioUserId) || studioUserId <= 0) {
+        return { ok: false, error: 'studio_refresh_invalid' }
+      }
+      return {
+        ok: true,
+        studioUserId,
+        studioToken: token,
+        studioTokenExpiresAt: Number(appConnection.token_expires_at) || 0,
+        profiles: Array.isArray(body.profiles) ? body.profiles : [],
+      }
+    } catch {
+      return { ok: false, error: 'studio_refresh_invalid' }
     }
   }
 
@@ -1255,6 +1350,8 @@ function isMediaHttpRequest(request: AppRelayHttpRequest): boolean {
 }
 
 function isAllowedSocketEvent(namespace: string, event: string): boolean {
+  if (namespace === '/plugins') return ALLOWED_PLUGIN_CLIENT_EVENTS.has(event)
+  if (namespace === '/person-presence') return event === 'person.activity'
   if (namespace === '/terminal') return ALLOWED_TERMINAL_CLIENT_EVENTS.has(event)
   if (namespace === '/group-chat-agent-relay') return ALLOWED_GROUP_AGENT_CLIENT_EVENTS.has(event)
   if (namespace === '/chat-run') return ALLOWED_CHAT_RUN_CLIENT_EVENTS.has(event)

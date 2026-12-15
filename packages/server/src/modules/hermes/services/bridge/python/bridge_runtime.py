@@ -501,16 +501,46 @@ def _ensure_agent_imports() -> None:
     # Updated Hermes installs may re-exec into a new Python interpreter here.
     # Finish that bootstrap before either bridge binds its socket/reports ready;
     # deferring it to the first run_agent import drops the in-flight chat socket.
+    # The managed payload already carries its locked dependencies. Prevent Hermes
+    # from finishing a source update while its bootstrap module is first imported.
+    skip_bootstrap_install = (
+        os.environ.get("HERMES_RUNTIME_SOURCE") == "managed-runtime"
+        and "hermes_bootstrap" not in sys.modules
+        and "HERMES_DISABLE_LAZY_INSTALLS" not in os.environ
+    )
+    if skip_bootstrap_install:
+        os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     try:
         importlib.import_module("hermes_bootstrap")
     except ModuleNotFoundError as exc:
         if exc.name != "hermes_bootstrap":
             raise
         # Older Hermes runtimes do not have a bootstrap module.
+    finally:
+        if skip_bootstrap_install:
+            os.environ.pop("HERMES_DISABLE_LAZY_INSTALLS", None)
+    _install_platform_tls_trust()
     _apply_openrouter_attribution_override()
     from bridge_mcp import install_studio_mcp_env
 
     install_studio_mcp_env()
+
+
+def _install_platform_tls_trust() -> None:
+    """Install Hermes' platform TLS trust before Hermes dependencies load.
+
+    Libraries such as botocore bind ``ssl.SSLContext`` at import time. If
+    truststore replaces it afterwards, building a new context recurses in the
+    ``SSLContext.options`` setter, so this must run before any agent import.
+    """
+    try:
+        from agent.ssl_verify import install_truststore
+    except ImportError as exc:
+        if exc.name not in ("agent", "agent.ssl_verify"):
+            raise
+        # Older Hermes runtimes do not manage platform TLS trust.
+        return
+    install_truststore()
 
 
 def _apply_openrouter_attribution_override() -> None:
@@ -884,14 +914,9 @@ def _load_enabled_toolsets() -> list[str] | None:
 def _discover_bridge_mcp_tools() -> list[str]:
     _ensure_agent_imports()
     try:
-        try:
-            from tools.mcp_tool_discovery import discover_mcp_tools
-        except ModuleNotFoundError as exc:
-            if exc.name != "tools.mcp_tool_discovery":
-                raise
-            from tools.mcp_tool import discover_mcp_tools
+        from bridge_mcp import import_hermes_mcp_module
 
-        tools = discover_mcp_tools()
+        tools = import_hermes_mcp_module("discovery").discover_mcp_tools()
         return list(tools) if isinstance(tools, list) else []
     except Exception as exc:
         print(

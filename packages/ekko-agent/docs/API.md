@@ -4,6 +4,14 @@
 
 ## 安装与最小示例
 
+宿主可以在 `AgentToolContext` 提供四个异步扩展回调：
+`transformInput(AgentMessageInput[])` 在准备本轮消息时转换输入；
+`transformContext(AgentMessage[])` 在每次模型请求前转换消息副本；
+`beforeTool(name, input)` 返回新参数，并在之后执行正常工具授权；
+`afterTool(name, input, result)` 转换成功执行的结果。授权拒绝或失败结果不会进入
+`afterTool`，回调抛错会终止相应操作。回调应遵循上下文的 `signal`，不得跨调用保留。
+这些宿主扩展不要求独立运行的 Ekko Agent 安装 Studio。
+
 ```bash
 npm install ekko-agent
 ```
@@ -223,6 +231,8 @@ JavaScript 运行时也会为不与根字段冲突的 Profile 安装直接属性
 | `logWriter?`, `logProfile?` | 自定义结构化日志写入器和 Profile 标签。 |
 
 `AgentRuntime.run(input)` 的 `input` 字段包括：必填 `messages`；可选 `signal`、`systemPrompt`、`skills`、`maxSteps`、`maxModelRetries`、`toolFailureRecoveryThreshold`、兼容字段 `maxConsecutiveToolFailures`、`toolContext`、`model`、`temperature`、`maxTokens`、`reasoningEffort`、`reasoningSummary`、`metadata`、`modelClient`、`modelDefaults`、`contextKey`、`context`、`memoryEnabled`、`memoryInput`、`backgroundDelegationEnabled`、`logContext`、`onSkillReviewUsage`、`onEvent`。同一工具连续失败达到阈值时，runtime 注入纠错指令并继续运行，不会因该阈值终止。完整方法签名见文末自动清单。
+
+`toolExecutionGuidelinesEnabled` 默认为 true；没有执行工具的受限宿主可以设为 false，省略通用终端、代码执行及命令环境提示。它仅控制提示，不会授予或移除工具，普通 Ekko 对话保持默认行为。
 
 宿主提供 `listSessionTasks` / `updateSessionTasks` 回调时，主对话可维护跨轮 session 目标。仅记录有独立交付价值、需要持续跟进或用户明确要求跟踪的事项；简单问答、即时查询和没有长期追踪价值的一次性微调可跳过。同一目标的补充、纠错和执行约束复用已有 id。摘要用一两句话说明结果和遗留问题，验证依据放入 `completion_evidence`；读取后没有变化无需写入。读取状态包括 `open`、`completed` 和用户手动设置的 `closed`；模型写入仍只接受前两种状态。已关闭目标必须保持不变，由用户在任务列表中手动重开后才可继续更新。
 
@@ -1031,7 +1041,7 @@ export const EKKO_SESSIONS_TABLE = 'sessions'
 
 export const EKKO_MESSAGES_TABLE = 'messages'
 
-export const EKKO_CONVERSATION_MIGRATIONS: EkkoDatabaseMigration[] = [ { component: 'conversations', version: 1, migrate(database) { database.exec(` CREATE TABLE IF NOT EXISTS ${EKKO_SESSIONS_TABLE} ( id TEXT PRIMARY KEY, profile TEXT NOT NULL DEFAULT 'default', source TEXT NOT NULL DEFAULT 'ekko-agent', agent TEXT NOT NULL DEFAULT 'ekko-agent', agent_mode TEXT NOT NULL DEFAULT '', agent_session_id TEXT NOT NULL DEFAULT '', agent_native_session_id TEXT NOT NULL DEFAULT '', user_id TEXT, model TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', api_mode TEXT NOT NULL DEFAULT '', title TEXT, parent_session_id TEXT, fork_point_message_id TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT, message_count INTEGER NOT NULL DEFAULT 0, tool_call_count INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, billing_provider TEXT, estimated_cost_usd REAL NOT NULL DEFAULT 0, actual_cost_usd REAL, cost_status TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '', last_active INTEGER NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0, workspace TEXT, category_id INTEGER, history_revision INTEGER NOT NULL DEFAULT 0 ); CREATE TABLE IF NOT EXISTS ${EKKO_MESSAGES_TABLE} ( id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', display_role TEXT, display_content TEXT, tool_call_id TEXT, tool_calls TEXT, tool_name TEXT, timestamp INTEGER NOT NULL, token_count INTEGER, finish_reason TEXT, reasoning TEXT, reasoning_details TEXT, reasoning_content TEXT ); CREATE INDEX IF NOT EXISTS idx_sessions_profile_last_active ON ${EKKO_SESSIONS_TABLE}(profile, last_active DESC); CREATE INDEX IF NOT EXISTS idx_sessions_source_last_active ON ${EKKO_SESSIONS_TABLE}(source, last_active DESC); CREATE INDEX IF NOT EXISTS idx_sessions_parent ON ${EKKO_SESSIONS_TABLE}(parent_session_id); CREATE INDEX IF NOT EXISTS idx_messages_session_id ON ${EKKO_MESSAGES_TABLE}(session_id, id); CREATE INDEX IF NOT EXISTS idx_messages_session_timestamp ON ${EKKO_MESSAGES_TABLE}(session_id, timestamp, id); `) }, }, ]
+export const EKKO_CONVERSATION_MIGRATIONS: EkkoDatabaseMigration[] = [ { component: 'conversations', version: 1, migrate(database) { database.exec(` CREATE TABLE IF NOT EXISTS ${EKKO_SESSIONS_TABLE} ( id TEXT PRIMARY KEY, profile TEXT NOT NULL DEFAULT 'default', source TEXT NOT NULL DEFAULT 'ekko-agent', agent TEXT NOT NULL DEFAULT 'ekko-agent', agent_mode TEXT NOT NULL DEFAULT '', agent_session_id TEXT NOT NULL DEFAULT '', agent_native_session_id TEXT NOT NULL DEFAULT '', user_id TEXT, model TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', api_mode TEXT NOT NULL DEFAULT '', title TEXT, parent_session_id TEXT, fork_point_message_id TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT, message_count INTEGER NOT NULL DEFAULT 0, tool_call_count INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0, billing_provider TEXT, estimated_cost_usd REAL NOT NULL DEFAULT 0, actual_cost_usd REAL, cost_status TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '', last_active INTEGER NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0, workspace TEXT, category_id INTEGER, history_revision INTEGER NOT NULL DEFAULT 0 ); CREATE TABLE IF NOT EXISTS ${EKKO_MESSAGES_TABLE} ( id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', display_role TEXT, display_content TEXT, tool_call_id TEXT, tool_calls TEXT, tool_name TEXT, timestamp INTEGER NOT NULL, token_count INTEGER, finish_reason TEXT, reasoning TEXT, reasoning_details TEXT, reasoning_content TEXT ); CREATE INDEX IF NOT EXISTS idx_sessions_profile_last_active ON ${EKKO_SESSIONS_TABLE}(profile, last_active DESC); CREATE INDEX IF NOT EXISTS idx_sessions_source_last_active ON ${EKKO_SESSIONS_TABLE}(source, last_active DESC); CREATE INDEX IF NOT EXISTS idx_sessions_parent ON ${EKKO_SESSIONS_TABLE}(parent_session_id); CREATE INDEX IF NOT EXISTS idx_messages_session_id ON ${EKKO_MESSAGES_TABLE}(session_id, id); CREATE INDEX IF NOT EXISTS idx_messages_session_timestamp ON ${EKKO_MESSAGES_TABLE}(session_id, timestamp, id); `) }, }, { component: 'conversations', version: 2, migrate(database) { // NULL marks older histories whose derived preview and counters need one refresh. database.exec('ALTER TABLE ' + EKKO_SESSIONS_TABLE + ' ADD COLUMN message_preview TEXT') }, }, ]
 ```
 ### `src/conversations/store.ts`
 
@@ -2518,7 +2528,7 @@ export interface EkkoModelProviderPreset {
   builtin: boolean
 }
 
-export const BUILTIN_MODEL_PROVIDER_PRESETS: Record<string, EkkoModelProviderPreset> = presetMap([ { id: 'openai-api', label: 'OpenAI API', type: 'openai', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5.6-sol', models: [ 'gpt-5.6-sol', 'gpt-5.6-sol-pro', 'gpt-5.6-terra', 'gpt-5.6-terra-pro', 'gpt-5.6-luna', 'gpt-5.6-luna-pro', 'gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5-mini', 'gpt-5.3-codex', 'gpt-4.1', 'gpt-4o', 'gpt-4o-mini', ], authType: 'api-key', builtin: true, }, { id: 'anthropic', label: 'Anthropic', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', defaultModel: 'claude-fable-5', models: [ 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5-20251101', 'claude-sonnet-4-5-20250929', 'claude-opus-4-20250514', 'claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001', ], authType: 'api-key', builtin: true, }, { id: 'gemini', label: 'Google AI Studio', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-3.1-pro-preview', models: [ 'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3.5-flash', 'gemini-3.1-flash-lite-preview', ], authType: 'api-key', builtin: true, }, { id: 'deepseek', label: 'DeepSeek', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://api.deepseek.com', defaultModel: 'deepseek-v4-pro', models: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'], authType: 'api-key', builtin: true, }, { id: 'ionet', label: 'IO Intelligence (io.net)', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://api.intelligence.io.solutions/api/v1', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct', models: [ 'meta-llama/Llama-3.3-70B-Instruct', 'deepseek-ai/DeepSeek-R1-0528', 'deepseek-ai/DeepSeek-V4.1-Flash', 'moonshotai/Kimi-K2.7-Code', 'zai-org/GLM-5.3', 'openai/gpt-oss-120b', ], authType: 'api-key', builtin: true, }, { id: 'xai', label: 'xAI', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.x.ai/v1', defaultModel: 'grok-build-0.1', models: [ 'grok-build-0.1', 'grok-composer-2.5-fast', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning', 'grok-4.20-multi-agent-0309', ], authType: 'api-key', builtin: true, }, { id: 'alibaba', label: 'Alibaba Cloud', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', defaultModel: 'qwen3.7-max', models: [ 'qwen3.7-max', 'qwen3.6-plus', 'kimi-k2.5', 'qwen3.5-plus', 'qwen3-coder-plus', 'qwen3-coder-next', 'glm-5', 'glm-4.7', ], authType: 'api-key', builtin: true, }, { id: 'minimax', label: 'MiniMax', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.minimax.io/anthropic/v1', defaultModel: 'MiniMax-M3.1-Flash', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'], authType: 'api-key', builtin: true, }, { id: 'nous', label: 'Nous Portal', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://inference-api.nousresearch.com/v1', defaultModel: 'anthropic/claude-fable-5', models: [ 'anthropic/claude-fable-5', 'anthropic/claude-opus-4.8', 'anthropic/claude-sonnet-5', 'anthropic/claude-haiku-4.5', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna', 'openai/gpt-5.5', 'google/gemini-3.1-pro-preview', 'google/gemini-3.5-flash', 'x-ai/grok-4.5', 'deepseek/deepseek-v4-pro', 'qwen/qwen3.7-max', 'moonshotai/kimi-k2.7-code', 'minimax/minimax-m3', 'z-ai/glm-5.2', ], authType: 'oauth', builtin: true, }, { id: 'openai-codex', label: 'OpenAI Codex', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://chatgpt.com/backend-api/codex', defaultModel: 'gpt-5.6-sol', models: [ 'gpt-5.6-sol', 'gpt-5.6-sol-pro', 'gpt-5.6-terra', 'gpt-5.6-terra-pro', 'gpt-5.6-luna', 'gpt-5.6-luna-pro', 'gpt-5.5', 'gpt-5.4-mini', 'gpt-5.4', 'gpt-5.3-codex', 'gpt-5.3-codex-spark', ], authType: 'oauth', builtin: true, }, { id: 'xai-oauth', label: 'xAI Grok OAuth', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.x.ai/v1', defaultModel: 'grok-build-0.1', models: [ 'grok-build-0.1', 'grok-composer-2.5-fast', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning', 'grok-4.20-multi-agent-0309', ], authType: 'oauth', builtin: true, }, { id: 'qwen-oauth', label: 'Qwen OAuth', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://portal.qwen.ai/v1', defaultModel: 'qwen3.5-plus', models: ['qwen3.5-plus', 'qwen3-coder-plus', 'qwen3-coder-next'], authType: 'oauth', builtin: true, }, { id: 'claude-oauth', label: 'Claude OAuth', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', defaultModel: 'claude-fable-5', models: [ 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5', ], authType: 'oauth', builtin: true, }, { id: 'minimax-oauth', label: 'MiniMax Coding Plan', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.minimax.io/anthropic', defaultModel: 'MiniMax-M3', models: ['MiniMax-M3'], authType: 'oauth', builtin: true, }, ])
+export const BUILTIN_MODEL_PROVIDER_PRESETS: Record<string, EkkoModelProviderPreset> = presetMap([ { id: 'openai-api', label: 'OpenAI API', type: 'openai', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5.6-sol', models: [ 'gpt-5.6-sol', 'gpt-5.6-sol-pro', 'gpt-5.6-terra', 'gpt-5.6-terra-pro', 'gpt-5.6-luna', 'gpt-5.6-luna-pro', 'gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5-mini', 'gpt-5.3-codex', 'gpt-4.1', 'gpt-4o', 'gpt-4o-mini', ], authType: 'api-key', builtin: true, }, { id: 'anthropic', label: 'Anthropic', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', defaultModel: 'claude-fable-5', models: [ 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5-20251101', 'claude-sonnet-4-5-20250929', 'claude-opus-4-20250514', 'claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001', ], authType: 'api-key', builtin: true, }, { id: 'gemini', label: 'Google AI Studio', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-3.1-pro-preview', models: [ 'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3.5-flash', 'gemini-3.1-flash-lite-preview', ], authType: 'api-key', builtin: true, }, { id: 'deepseek', label: 'DeepSeek', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://api.deepseek.com', defaultModel: 'deepseek-v4-pro', models: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'], authType: 'api-key', builtin: true, }, { id: 'ionet', label: 'IO Intelligence (io.net)', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://api.intelligence.io.solutions/api/v1', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct', models: [ 'meta-llama/Llama-3.3-70B-Instruct', 'deepseek-ai/DeepSeek-R1-0528', 'deepseek-ai/DeepSeek-V4.1-Flash', 'moonshotai/Kimi-K2.7-Code', 'zai-org/GLM-5.3', 'openai/gpt-oss-120b', ], authType: 'api-key', builtin: true, }, { id: 'xai', label: 'xAI', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.x.ai/v1', defaultModel: 'grok-build-0.1', models: [ 'grok-build-0.1', 'grok-composer-2.5-fast', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning', 'grok-4.20-multi-agent-0309', ], authType: 'api-key', builtin: true, }, { id: 'alibaba', label: 'Alibaba Cloud', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', defaultModel: 'qwen3.7-max', models: [ 'qwen3.7-max', 'qwen3.6-plus', 'kimi-k2.5', 'qwen3.5-plus', 'qwen3-coder-plus', 'qwen3-coder-next', 'glm-5', 'glm-4.7', ], authType: 'api-key', builtin: true, }, { id: 'minimax', label: 'MiniMax', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.minimax.io/anthropic/v1', defaultModel: 'MiniMax-M3.1-Flash', models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'], authType: 'api-key', builtin: true, }, { id: 'nous', label: 'Nous Portal', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://inference-api.nousresearch.com/v1', defaultModel: 'anthropic/claude-fable-5', models: [ 'anthropic/claude-fable-5', 'anthropic/claude-opus-4.8', 'anthropic/claude-sonnet-5', 'anthropic/claude-haiku-4.5', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna', 'openai/gpt-5.5', 'google/gemini-3.1-pro-preview', 'google/gemini-3.5-flash', 'x-ai/grok-4.5', 'deepseek/deepseek-v4-pro', 'qwen/qwen3.7-max', 'moonshotai/kimi-k2.7-code', 'minimax/minimax-m3', 'z-ai/glm-5.2', ], authType: 'oauth', builtin: true, }, { id: 'openai-codex', label: 'OpenAI Codex', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://chatgpt.com/backend-api/codex', defaultModel: 'gpt-5.6-sol', models: [ 'gpt-5.6-sol', 'gpt-5.6-sol-pro', 'gpt-5.6-terra', 'gpt-5.6-terra-pro', 'gpt-5.6-luna', 'gpt-5.6-luna-pro', 'gpt-5.5', 'gpt-5.4-mini', 'gpt-5.4', 'gpt-5.3-codex', 'gpt-5.3-codex-spark', ], authType: 'oauth', builtin: true, }, { id: 'xai-oauth', label: 'xAI Grok OAuth', type: 'openai-compatible', apiMode: 'codex_responses', requestStyle: 'openai-responses', baseUrl: 'https://api.x.ai/v1', defaultModel: 'grok-build-0.1', models: [ 'grok-build-0.1', 'grok-composer-2.5-fast', 'grok-4.5', 'grok-4.3', 'grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning', 'grok-4.20-multi-agent-0309', ], authType: 'oauth', builtin: true, }, { id: 'qwen-oauth', label: 'Qwen OAuth', type: 'openai-compatible', apiMode: 'chat_completions', requestStyle: 'openai-chat', baseUrl: 'https://portal.qwen.ai/v1', defaultModel: 'qwen3.5-plus', models: ['qwen3.5-plus', 'qwen3-coder-plus', 'qwen3-coder-next'], authType: 'oauth', builtin: true, }, { id: 'claude-oauth', label: 'Claude OAuth', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', defaultModel: 'claude-fable-5', models: [ 'claude-fable-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5', ], authType: 'oauth', builtin: true, }, { id: 'minimax-oauth', label: 'MiniMax Coding Plan', type: 'anthropic', apiMode: 'anthropic_messages', requestStyle: 'anthropic-messages', baseUrl: 'https://api.minimax.io/anthropic', defaultModel: 'MiniMax-M3', models: ['MiniMax-M3'], authType: 'oauth', builtin: true, }, ])
 
 export function listBuiltInModelProviderPresets(): EkkoModelProviderPreset[]
 
@@ -2865,6 +2875,7 @@ export interface SystemPromptInput {
   runtimeInstructions?: string[]
   userSystemMessages?: string[]
   memoryContext?: string
+  toolExecutionGuidelinesEnabled?: boolean
   planningEnabled?: boolean
   sessionTasksEnabled?: boolean
   clarificationEnabled?: boolean
@@ -2930,6 +2941,7 @@ export interface AgentRuntimeOptions {
   skillDirectory?: string
   externalSkillDirectories?: EkkoExternalSkillDirectory[]
   disabledSkillNames?: string[]
+  resolveSkillDiscovery?: () => EkkoSkillDiscoverySettings
   skillReviewEveryToolCalls?: number
   systemPrompt?: string
   runtimeInstructions?: string[]
@@ -2953,7 +2965,9 @@ export interface AgentRuntimeRunInput {
   messages: AgentMessageInput[]
   signal?: AbortSignal
   systemPrompt?: string
+  toolExecutionGuidelinesEnabled?: boolean
   skills?: AgentSkill[]
+  skillRoutingText?: string
   maxSteps?: number
   maxModelRetries?: number
   toolFailureRecoveryThreshold?: number
@@ -2977,6 +2991,7 @@ export interface AgentRuntimeRunInput {
   logContext?: EkkoRuntimeLogContext
   onSkillReviewUsage?: (input: SkillReviewUsageEvent) => void
   onPlanUpdate?: (plan: import('../tools/plan').AgentTaskPlan) => void
+  onToolBatchComplete?: () => AgentOutputMessage | { finalReply: string; finishReason?: string } | undefined
   onEvent?: (event: AgentRuntimeEvent) => void
 }
 
@@ -3108,6 +3123,12 @@ export interface EkkoExternalSkillDirectoryStatus extends EkkoExternalSkillDirec
   isDirectory: boolean
 }
 
+export interface EkkoSkillDiscoverySettings {
+  skillDirectory: string
+  externalSkillDirectories: EkkoExternalSkillDirectory[]
+  disabledSkillNames: string[]
+}
+
 export interface ResolveEkkoExternalSkillDirectoriesOptions {
   env?: NodeJS.ProcessEnv
   homeDirectory?: string
@@ -3195,6 +3216,7 @@ export interface SkillReviewUsageEvent {
 
 export interface SkillReviewScheduleInput {
   modelClient: ModelClient
+  skillDiscovery?: EkkoSkillDiscoverySettings
   model?: string
   messages: AgentMessage[]
   requestLogger?: EkkoRuntimeLogger
@@ -3652,7 +3674,7 @@ export class SkillListTool implements AgentTool<SkillListInput> {
   readonly concurrency = 'parallel' as const
   constructor(private readonly skillDirectory?: string, private readonly externalSkillDirectories: EkkoExternalSkillDirectory[] = [], private readonly disabledSkillNames: string[] = [])
   readonly definition = { name: 'skill_list', description: 'Fallback discovery for skills in this Ekko Agent instance\'s configured skill directory. Available skill names are already present in the system prompt; use skill_view directly when one clearly matches.', parameters: { type: 'object', properties: { query: { type: 'string', description: 'Optional case-insensitive search across skill names, descriptions, and maintained keywords.', }, }, additionalProperties: false, }, }
-  async execute(input: SkillListInput): Promise<AgentToolResult>
+  async execute(input: SkillListInput, context: AgentToolContext = {}): Promise<AgentToolResult>
 }
 
 export class SkillViewTool implements AgentTool<SkillViewInput> {
@@ -3778,6 +3800,10 @@ export interface AgentToolAuthorizationDecision {
 export type AgentToolAuthorizer = ( toolName: string, input: Record<string, unknown>, context?: AgentToolContext, ) => Promise<AgentToolAuthorizationDecision>
 
 export interface AgentToolContext {
+  beforeTool?: (name: string, input: Record<string, unknown>) => Promise<Record<string, unknown>>
+  afterTool?: (name: string, input: Record<string, unknown>, result: AgentToolResult) => Promise<AgentToolResult>
+  transformInput?: (messages: import('../model/messages').AgentMessageInput[]) => Promise<import('../model/messages').AgentMessageInput[]>
+  transformContext?: (messages: import('../model/types').AgentMessage[]) => Promise<import('../model/types').AgentMessage[]>
   listSessionTasks?: () => import('./session-tasks').AgentSessionTasksSnapshot | Promise<import('./session-tasks').AgentSessionTasksSnapshot>
   updateSessionTasks?: (update: import('./session-tasks').AgentSessionTasksUpdate) => import('./session-tasks').AgentSessionTasksSnapshot | Promise<import('./session-tasks').AgentSessionTasksSnapshot>
   updatePlan?: (update: import('./plan').AgentPlanUpdate) => import('./plan').AgentTaskPlan
@@ -3809,6 +3835,7 @@ export interface AgentToolContext {
   modelProvider?: string
   modelName?: string
   skillMutationSource?: 'foreground' | 'background-review'
+  skillDiscovery?: EkkoSkillDiscoverySettings
   delegationDepth?: number
   delegateTask?: AgentTaskDelegate
 }

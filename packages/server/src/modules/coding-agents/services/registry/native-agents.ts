@@ -22,7 +22,7 @@ import { checkCopilotEnvironment } from '../copilot/environment'
 import { checkQoderPlatform } from '../qoder/environment'
 
 interface NativeAgentAdapter {
-  definition: { id: NativeCodingAgentId; name: string; provider: string; command: string; packageName: string; docsUrl: string; acpArgs: readonly string[] }
+  definition: { id: NativeCodingAgentId; name: string; provider: string; command: string; packageName: string; docsUrl: string; acpArgs: readonly string[]; acpFullAccessArgs?: readonly string[] }
   prepareScoped?: (input: ScopedRuntimeInput) => Promise<ScopedRuntimeConfig>
   usesChatCompletions?: (model: string) => boolean
   startTurn: typeof startAcpChatTurn

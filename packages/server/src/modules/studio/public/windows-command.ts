@@ -47,3 +47,11 @@ export function windowsCmdShimExecution(command: string, args: string[]): Window
     windowsVerbatimArguments: true,
   }
 }
+
+export function commandExecution(command: string, args: string[], platform: NodeJS.Platform = process.platform): { command: string; args: string[]; windowsVerbatimArguments?: true } {
+  const normalizedCommand = normalizeWindowsCommandPath(command)
+  if (platform === 'win32' && windowsCommandNeedsShell(normalizedCommand)) {
+    return windowsCmdShimExecution(normalizedCommand, args)
+  }
+  return { command: normalizedCommand, args }
+}

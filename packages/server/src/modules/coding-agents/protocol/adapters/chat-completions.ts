@@ -1,4 +1,20 @@
+import { isChatFunctionCall, isToolArgumentObjectString } from '../../../studio/public/chat-tool-arguments'
 import type { CanonicalResponsesEvent } from './responses-stream'
+
+export function nativeChatToolArgumentError(messages: unknown): { param: string; message: string } | undefined {
+  if (!Array.isArray(messages)) return { param: 'messages', message: 'messages must be an array.' }
+  for (const [i, message] of messages.entries()) {
+    const calls = message?.tool_calls
+    if (calls == null) continue
+    const field = `messages[${i}].tool_calls`
+    if (!Array.isArray(calls)) return { param: field, message: `${field} must be an array.` }
+    const j = calls.findIndex(call => isChatFunctionCall(call) && !isToolArgumentObjectString(call?.function?.arguments))
+    if (j >= 0) {
+      const param = `${field}[${j}].function.arguments`
+      return { param, message: `${param} must be a valid JSON object string.` }
+    }
+  }
+}
 
 /** Chat Completions clients use the same provider gateway as Responses clients. */
 export function chatCompletionsToResponses(body: any): any {
@@ -14,6 +30,7 @@ export function chatCompletionsToResponses(body: any): any {
       const content = Array.isArray(message.content) ? message.content.map((part: any) => {
         if (part.type === 'text') return { type: message.role === 'assistant' ? 'output_text' : 'input_text', text: part.text }
         if (part.type === 'image_url') return { type: 'input_image', image_url: part.image_url?.url, detail: part.image_url?.detail }
+        if (part.type === 'file' && (part.file?.file_data || part.file?.file_id)) return { type: 'input_file', ...part.file }
         throw Object.assign(new Error(`Unsupported Chat Completions content: ${part.type}`), { status: 400 })
       }) : message.content
       input.push({ role: message.role, content })

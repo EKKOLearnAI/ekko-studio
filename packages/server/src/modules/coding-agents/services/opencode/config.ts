@@ -1,4 +1,5 @@
 import type { CodingAgentContextPolicy } from '../context-policy'
+import { mergePluginMcpServers } from '../../../studio/public/plugin-mcp'
 
 export const OPENCODE_PROVIDER_ID = 'hermes-studio'
 export const OPENCODE_CONFIG_FILE = 'opencode.json'
@@ -130,6 +131,7 @@ export function createOpenCodeConfig(host: {
       baseUrl?: string
       systemPrompt?: string
       contextPolicy?: CodingAgentContextPolicy
+      permissionMode?: string
       studioMcpTokenFile?: string
     },
     ...existingContents: Array<string | null | undefined>
@@ -190,11 +192,8 @@ export function createOpenCodeConfig(host: {
           ...(runtime.systemPrompt ? [runtime.systemPrompt] : []),
         ])],
       } : {}),
-      mcp: {
-        ...externalMcp,
-        ...managedMcp,
-      },
-      permission: { '*': 'allow' },
+      mcp: mergePluginMcpServers(externalMcp, managedMcp),
+      permission: { '*': runtime.permissionMode === 'ask' ? 'ask' : 'allow' },
     }, null, 2)}\n`
   }
   return { opencodeRuntimeConfig }

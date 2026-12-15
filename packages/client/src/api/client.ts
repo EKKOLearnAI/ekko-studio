@@ -142,11 +142,15 @@ function shouldAttachProfileHeader(path: string, options: RequestInit): boolean 
     const url = new URL(path, 'http://hermes.local')
     if (url.searchParams.has('profile')) return false
     if (url.pathname.startsWith('/api/hermes/profiles')) return false
+    if (url.pathname.startsWith('/api/studio/person')) return false
+    if (url.pathname.startsWith('/api/studio/jev/')) return false
     if (url.pathname.startsWith('/api/theme')) return false
+    if (url.pathname === '/api/navigation') return false
     if (isProfileWideSessionCollection(url.pathname)) return false
   } catch {
     if (path.startsWith('/api/hermes/profiles')) return false
     if (path.startsWith('/api/theme')) return false
+    if (path.split('?')[0] === '/api/navigation') return false
     if (isProfileWideSessionCollection(path.split('?')[0] || path)) return false
   }
   return !bodyHasProfileSelector(options.body)
@@ -155,6 +159,7 @@ function shouldAttachProfileHeader(path: string, options: RequestInit): boolean 
 function isProfileWideSessionCollection(pathname: string): boolean {
   return pathname === '/api/studio/sessions' ||
     pathname === '/api/studio/sessions/batch-delete' ||
+    pathname === '/api/studio/sessions/batch-archive' ||
     pathname === '/api/studio/search/sessions' ||
     pathname === '/api/studio/sessions/search' ||
     pathname === '/api/studio/sessions/conversations'
@@ -257,7 +262,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
         if (router.currentRoute.value.name !== 'login') {
           router.replace({ name: 'login' })
         }
-      } else {
+      } else if (responseErrorCode(text) !== 'AGENT_LOGIN_LEGACY_SESSION') {
         emitAuthNotice('forbidden')
       }
     }

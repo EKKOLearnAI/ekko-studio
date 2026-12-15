@@ -1,8 +1,13 @@
+import type { ArchiveResult, ArchiveTarget } from '../../../../shared/session-archive'
 import { request, getApiKey, getBaseUrlValue } from '../client'
 import type { ProviderApiMode } from './provider-api-mode'
+import type { AgentPermissionMode } from './agents'
 import { fetchAuthenticatedBlob, saveBlob } from './binary-content'
 
 export interface SessionSummary {
+  project_id?: string | null
+  project_name?: string | null
+  history_cleared_at?: number
   id: string
   profile?: string | null
   source: string
@@ -15,6 +20,8 @@ export interface SessionSummary {
   api_mode?: ProviderApiMode
   reasoning_effort?: string
   agent_preset?: string
+  permission_mode?: 'full_access' | 'ask' | string
+  bot_type?: string
   title: string | null
   parent_session_id?: string | null
   fork_point_message_id?: string | null
@@ -104,6 +111,7 @@ export interface SessionContext {
 }
 
 export interface PaginatedSessionMessages {
+  personFlows?: import('../person').PersonFlowSnapshot
   session: SessionSummary
   messages: HermesMessage[]
   taskPlans?: import('@/utils/task-plan').TaskPlanSnapshot[]
@@ -139,6 +147,7 @@ export interface HermesSessionPage {
 }
 
 export interface HermesMessage {
+  person_task_return?: import('../person').PersonTaskReturn
   run_usage?: import('@/utils/run-usage').RunUsageSummary
   id: number
   session_id: string
@@ -345,12 +354,13 @@ export async function writeSessionWorkspaceFile(
   sessionId: string,
   path: string,
   content: string,
+  createOnly = false,
 ): Promise<void> {
   await request<{ ok: boolean }>(
     `/api/studio/sessions/${encodeURIComponent(sessionId)}/workspace-file/write`,
     {
       method: 'PUT',
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({ path, content, createOnly: createOnly || undefined }),
     },
   )
 }
@@ -423,9 +433,10 @@ export async function fetchHermesSessionPage(
   return request<HermesSessionPage>(`/api/studio/sessions/hermes?${params}`)
 }
 
-export async function searchSessions(q: string, source?: string, limit?: number, profile?: string): Promise<SessionSearchResult[]> {
+export async function searchSessions(q: string, source?: string, limit?: number, profile?: string, includeArchived = false): Promise<SessionSearchResult[]> {
   const params = new URLSearchParams()
   params.set('q', q)
+  if (includeArchived) params.set('includeArchived', 'true')
   if (source) params.set('source', source)
   if (limit) params.set('limit', String(limit))
   if (profile) params.set('profile', profile)
@@ -462,12 +473,17 @@ export async function fetchSessionMessagesPage(
   offset: number,
   limit = 150,
   profile?: string | null,
+  timeline?: { before?: string | null },
 ): Promise<PaginatedSessionMessages | null> {
   try {
     const params = new URLSearchParams()
     params.set('offset', String(offset))
     params.set('limit', String(limit))
     if (profile) params.set('profile', profile)
+    if (timeline) {
+      params.set('timeline', 'true')
+      if (timeline.before) params.set('before', timeline.before)
+    }
     const res = await request<PaginatedSessionMessages>(
       `/api/studio/sessions/conversations/${encodeURIComponent(id)}/messages/paginated?${params}`,
     )
@@ -554,6 +570,14 @@ export async function renameSession(id: string, title: string): Promise<boolean>
   }
 }
 
+export async function batchArchiveSessions(sessions: ArchiveTarget[]): Promise<ArchiveResult[]> {
+  const response = await request<{ results: ArchiveResult[] }>('/api/studio/sessions/batch-archive', {
+    method: 'POST',
+    body: JSON.stringify({ sessions }),
+  })
+  return response.results
+}
+
 export async function archiveSession(id: string): Promise<boolean> {
   try {
     await request(`/api/studio/sessions/${id}/archive`, { method: 'POST' })
@@ -591,6 +615,13 @@ export async function setSessionPushEnabled(id: string, pushEnabled: boolean): P
   }
 }
 
+export function setSessionPermissionMode(id: string, mode: AgentPermissionMode, profile: string) {
+  return request<{ permission_mode: AgentPermissionMode }>(`/api/studio/sessions/${encodeURIComponent(id)}/permission-mode`, {
+    method: 'POST',
+    body: JSON.stringify({ permission_mode: mode, profile }),
+  })
+}
+
 export async function setSessionWorkspace(id: string, workspace: string | null): Promise<boolean> {
   try {
     await request(`/api/studio/sessions/${id}/workspace`, {
@@ -610,11 +641,11 @@ export async function setSessionCategory(id: string, categoryId: number | null):
   })
 }
 
-export async function setSessionModel(id: string, model: string, provider: string, apiMode?: ProviderApiMode): Promise<boolean> {
+export async function setSessionModel(id: string, model: string, provider: string, apiMode?: ProviderApiMode, reasoningEffort?: string): Promise<boolean> {
   try {
     await request(`/api/studio/sessions/${id}/model`, {
       method: 'POST',
-      body: JSON.stringify({ model, provider, apiMode }),
+      body: JSON.stringify({ model, provider, apiMode, ...(reasoningEffort !== undefined ? { reasoningEffort } : {}) }),
     })
     return true
   } catch {

@@ -94,6 +94,7 @@ interface HistoricalSkillView {
   toolCallId?: string
   name: string
   filePath: string
+  baseDirectory?: string
   declaredCharacters?: number
   declaredHash?: string
   body: string
@@ -172,6 +173,7 @@ export class AgentRuntime {
   private readonly skillDirectory?: string
   private readonly externalSkillDirectories: EkkoExternalSkillDirectory[]
   private readonly disabledSkillNames: string[]
+  private readonly resolveSkillDiscovery?: AgentRuntimeOptions['resolveSkillDiscovery']
   private readonly systemPrompt?: string
   private readonly runtimeInstructions: string[]
   private readonly temporaryRuntimeInstructions?: () => string[]
@@ -216,6 +218,7 @@ export class AgentRuntime {
     this.skillDirectory = String(options.skillDirectory || '').trim() || undefined
     this.externalSkillDirectories = options.externalSkillDirectories ?? []
     this.disabledSkillNames = options.disabledSkillNames ?? []
+    this.resolveSkillDiscovery = options.resolveSkillDiscovery
     this.systemPrompt = options.systemPrompt
     this.runtimeInstructions = options.runtimeInstructions ?? []
     this.temporaryRuntimeInstructions = options.temporaryRuntimeInstructions
@@ -346,6 +349,7 @@ export class AgentRuntime {
    * outside the runtime.
    */
   async estimateContext(input: AgentRuntimeRunInput): Promise<AgentRuntimeContextEstimate> {
+    input = this.withSkillDiscovery(input)
     await this.refreshTools(this.runToolContext(input))
     const modelClient = this.modelClientFor(input)
     const skillRouting = await this.skillRouting(input)
@@ -357,6 +361,7 @@ export class AgentRuntime {
   }
 
   async run(input: AgentRuntimeRunInput): Promise<AgentRuntimeRunResult> {
+    input = this.withSkillDiscovery(input)
     const runId = randomUUID()
     return this.jev.runScoped(input.signal, () => this.runWithSnapshot(input, runId), diagnostic => {
       const context = { sessionId: this.contextKeyFor(input), ...input.logContext }
@@ -477,6 +482,7 @@ export class AgentRuntime {
     input.signal?.addEventListener('abort', interruptPlan, { once: true })
     try {
       const skillRouting = await this.skillRouting(input, true)
+      if (executionToolContext.transformInput) input = { ...input, messages: await executionToolContext.transformInput(input.messages) }
       messages.push(...this.prepareMessages(
         input,
         memoryContext ? this.memory?.contextPrompt(memoryContext) : undefined,
@@ -541,7 +547,8 @@ export class AgentRuntime {
           }
         }
       }
-      for (let step = 1; step <= maxSteps; step += 1) {
+      let finalReply: { instruction: string; finishReason?: string } | undefined
+      for (let step = 1; step <= maxSteps || !!finalReply; step += 1) {
         throwIfAborted(input.signal)
         if (activeBoundaryRun?.pending) return completeBoundaryInterrupt(step - 1)
         const modelSignal = activeBoundaryRun
@@ -550,15 +557,21 @@ export class AgentRuntime {
         const modelClient = this.modelClientFor(input)
         emit({ type: 'model.started', runId, step })
         const request = this.modelRequest(input, messages, modelClient, contextKey, modelSignal)
+        if (executionToolContext.transformContext) request.messages = await executionToolContext.transformContext(request.messages)
         request.metadata = { ...request.metadata, session_id: contextKey || runId }
         const recoveryDirective = this.currentRecoveryDirective()
-        if (recoveryDirective?.active && request.tools?.length) {
+        if (!finalReply && recoveryDirective?.active && request.tools?.length) {
           const allowed = new Set(recoveryDirective.allowedToolNames)
           const recoveryTools = request.tools.filter(tool => allowed.has(tool.name))
           if (recoveryTools.length) {
             request.tools = recoveryTools
             request.toolChoice = 'required'
           }
+        }
+        if (finalReply) {
+          request.messages = [...request.messages, createSystemMessage(finalReply.instruction)]
+          request.tools = []
+          request.toolChoice = 'none'
         }
         contextEstimate = estimateModelRequestContext(request)
         emit({ type: 'context.estimated', runId, step, estimate: contextEstimate })
@@ -575,7 +588,14 @@ export class AgentRuntime {
         const response = modelResult.response
         const assistantMessage = normalizeToolCallPreamble(modelResponseToAgentMessage(response))
         const toolCalls = assistantMessage.toolCalls ?? []
-        const blockedByRecovery = toolCalls.length === 0 && this.currentRecoveryDirective()?.active === true
+        if (finalReply) {
+          throwIfAborted(input.signal)
+          // A provider ignoring toolChoice must never restart the loop or execute more work.
+          if (toolCalls.length) throw new Error('Model returned tool calls during a tool-free final reply')
+          if (!assistantMessage.content.trim()) throw new Error('Model returned an empty final reply')
+          assistantMessage.finishReason = finalReply.finishReason ?? assistantMessage.finishReason
+        }
+        const blockedByRecovery = !finalReply && toolCalls.length === 0 && this.currentRecoveryDirective()?.active === true
         if (activeBoundaryRun && toolCalls.length > 0) {
           activeBoundaryRun.phase = 'tool_batch'
         }
@@ -661,6 +681,19 @@ export class AgentRuntime {
           pendingBackgroundSubagentIds.clear()
         }
         if (activeBoundaryRun?.pending) return completeBoundaryInterrupt(step)
+        const hostCompletion = input.onToolBatchComplete?.()
+        if (hostCompletion) {
+          throwIfAborted(input.signal)
+          if ('finalReply' in hostCompletion) {
+            finalReply = { instruction: hostCompletion.finalReply, finishReason: hostCompletion.finishReason }
+            continue
+          }
+          if (activeBoundaryRun) activeBoundaryRun.terminal = true
+          output = hostCompletion
+          const context = contextKey ? this.modelContexts.get(contextKey) : undefined
+          emit({ type: 'run.completed', runId, output, steps: step, context, contextEstimate })
+          return { runId, messages, output, steps, events, context, contextEstimate, memoryContext }
+        }
       }
 
       if (activeBoundaryRun) activeBoundaryRun.terminal = true
@@ -861,6 +894,7 @@ export class AgentRuntime {
       runtimeInstructions: this.currentRuntimeInstructions(),
       userSystemMessages,
       memoryContext,
+      toolExecutionGuidelinesEnabled: input.toolExecutionGuidelinesEnabled,
       planningEnabled: this.toolsEnabled && !!this.tools.get('update_plan'),
       sessionTasksEnabled: this.toolsEnabled && !!this.tools.get('list_session_tasks'),
       clarificationEnabled: this.toolsEnabled && !!this.tools.get('clarify'),
@@ -908,6 +942,17 @@ export class AgentRuntime {
     }
   }
 
+  private withSkillDiscovery(input: AgentRuntimeRunInput): AgentRuntimeRunInput {
+    const skillDiscovery = this.resolveSkillDiscovery?.()
+      ?? input.toolContext?.skillDiscovery
+      ?? this.toolContext?.skillDiscovery
+    if (!skillDiscovery) return input
+    return {
+      ...input,
+      toolContext: { ...input.toolContext, skillDiscovery },
+    }
+  }
+
   private async skillRouting(input: AgentRuntimeRunInput, semantic = false): Promise<SkillRoutingResolution> {
     if (
       !this.toolsEnabled ||
@@ -921,15 +966,19 @@ export class AgentRuntime {
         .find(message => message.role === 'user' && message.content.trim())
         ?.content
       : undefined
-    const latestUserMessage = latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
-      .reverse()
-      .find(message => message.role === 'user' && message.content.trim())
-      ?.content
+    const latestUserMessage = input.skillRoutingText === undefined
+      ? latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
+        .reverse()
+        .find(message => message.role === 'user' && message.content.trim())
+        ?.content
+      : input.skillRoutingText
+    const discovery = input.toolContext?.skillDiscovery
+    const settings = discovery?.skillDirectory === this.skillDirectory ? discovery : undefined
     return resolveSkillRouting(
       this.skillDirectory,
       latestUserMessage,
-      this.externalSkillDirectories,
-      this.disabledSkillNames,
+      settings?.externalSkillDirectories ?? this.externalSkillDirectories,
+      settings?.disabledSkillNames ?? this.disabledSkillNames,
       semantic,
     )
   }
@@ -1062,6 +1111,7 @@ export class AgentRuntime {
     const modelClient = this.modelClientFor(input)
     this.skillReview.schedule({
       modelClient,
+      skillDiscovery: input.toolContext?.skillDiscovery,
       model: input.model ?? input.modelDefaults?.model ?? this.modelDefaults?.model,
       messages: messages.map(message => ({ ...message })),
       requestLogger: this.runtimeLogger,
@@ -1667,6 +1717,7 @@ function reconcileMatchedSkillContext(
     ))
     const expectedHash = skillContentHash(skill.content)
     const reusable = [...candidates].reverse().find(view => (
+      view.baseDirectory === skill.directory &&
       view.declaredCharacters === view.body.length &&
       (!view.declaredHash || view.declaredHash === expectedHash) &&
       skillContentHash(view.body) === expectedHash
@@ -1701,6 +1752,7 @@ function parseHistoricalSkillView(content: string): Omit<HistoricalSkillView, 'm
   return {
     name,
     filePath,
+    baseDirectory: header.match(/\bbaseDirectory=(.+)$/)?.[1],
     ...(Number.isSafeInteger(declaredCharacters) ? { declaredCharacters } : {}),
     ...(declaredHash ? { declaredHash } : {}),
     body: content.slice(headerEnd + 1),

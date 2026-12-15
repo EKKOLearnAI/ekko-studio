@@ -1,36 +1,25 @@
 # Product screenshots
 
-Captured on 2026-10-10 from the Ekko Studio **v0.7.33** client at commit
-`05b4e1bd84d7430ec3fa85247282cf68235e76c8`.
+## Desktop and web
 
-| Image | What it shows | Pixel dimensions |
+Captured on December 3, 2026 from the shared Desktop and Web console UI at [Studio commit 41cb06b](https://github.com/EKKOLearnAI/ekko-studio/commit/41cb06b9a9bfba2c24aa986eca7c47c865c5f374). The source package version was 0.8.35. Each README uses its own interface language.
+
+| View | English | 中文 |
 | --- | --- | --- |
-| [new-chat.png](./new-chat.png) | Responsive Agent cards with Ekko selected and the shared chat composer. | 2880 × 1920 |
-| [workspace.png](./workspace.png) | A fictional release-planning conversation, completed task card, and example per-turn usage. | 2880 × 1920 |
-| [workflow.png](./workflow.png) | An idle Ekko → Codex → Claude demonstration workflow with an approval gate on the review node. | 2880 × 1920 |
-| [agent-manager.png](./agent-manager.png) | All 16 Agent cards, local CLI versions, and automatic-update controls. | 2880 × 2436 |
-| [skills.png](./skills.png) | Ekko Skills with a demonstration GitHub skill and category/source controls. | 2880 × 1920 |
+| Create a BOT, choose a character, and draft its first message | [BOT](./bot.png) | [新建 BOT](./bot-zh.png) |
+| Select Ekko and draft a new conversation | [New chat](./new-chat.png) | [新建对话](./new-chat-zh.png) |
+| Connect three agents' steps to prepare release notes | [Workflow](./workflow.png) | [工作流](./workflow-zh.png) |
 
-These are direct Playwright screenshots from the system Chrome channel, at a
-1440-pixel CSS viewport width and 2× device scale. Agent Manager uses a 1218-pixel
-viewport height to include the entire catalog; the others use 960 pixels.
-The workflow list and run-history panels were collapsed through their UI controls,
-then the canvas was fitted to the three nodes. No UI elements were painted into
-the images.
+To reproduce the desktop views, build the client and server from the same revision and run Studio on loopback with fresh Studio, Hermes, and workspace directories. Open the BOT, New Chat, and Workflow pages in a fresh browser context. The captures used Chrome, the light theme, a 1360 × 820 viewport, and a 1.5× scale. Each PNG is 2040 × 1230.
 
-Capture used an isolated Vite client on port 18473, a separate dependency cache,
-and the repository's Playwright API, Socket.IO, and native WebSocket fixtures.
-Conversations, the `studio-demo` model, usage figures, workflows, skills, and
-update-policy values are demonstration data, not live execution results.
-Agent installation/version fields came from a read-only local status snapshot;
-the Ekko badge reflects the captured client version. Local executable paths were
-replaced with demonstration paths before supplying the fixture.
+The two composers contain unsent example messages. The isolated profile had no model provider configured. The workflow is a saved example with Claude drafting an outline, Codex writing the notes, and Claude reviewing them behind an approval gate. All three nodes are idle.
 
-Demo conversations and workflows stayed in the capture browser. Authentication
-state, credentials, private conversations, and local executable paths are not
-included in this directory.
+## Mobile app
 
-All five images were inspected after capture. The capture check reported no
-browser page errors or broken images; it also verified the restored task card,
-usage summary, review approval switch, and visibility of the final Agent card.
-The English and Chinese README galleries use the same repository-relative images.
+The mobile screenshots were captured on December 3, 2026, from Ekko Studio App 1.1.1 (build 180, source revision `1015c9a`). HBuilderX served the running mobile H5 preview at `localhost:5173`. The browser used a 393 × 852 CSS-pixel viewport at 2× density. Both READMEs use the same Chinese dark-theme captures, saved as 786 × 1704 WebP images.
+
+| App screen | Repository image |
+| --- | --- |
+| Choose an Agent for a new conversation | [New chat](./app-new-chat.webp) |
+| Choose a BOT character and draft its first message | [New BOT](./app-bot.webp) |
+| Browse available plugins and installation options | [Plugin catalog](./app-plugins.webp) |

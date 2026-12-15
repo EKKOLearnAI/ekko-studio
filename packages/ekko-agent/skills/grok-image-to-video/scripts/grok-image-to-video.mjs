@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { extname, isAbsolute, join } from 'node:path'
+import { extname, isAbsolute, join, resolve } from 'node:path'
 
 const HELP = `Usage:
   grok-image-to-video.mjs --image-path <absolute path> --prompt <text> [options]
@@ -40,21 +40,30 @@ function parseArgs(argv) {
   return values
 }
 
+function isExistingDirectory(path) {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function resolveStudioHome() {
+  const explicit = process.env.HERMES_WEB_UI_HOME?.trim()
+    || process.env.HERMES_WEBUI_STATE_DIR?.trim()
+  if (explicit) return resolve(explicit)
+  const legacyDir = resolve(homedir(), '.hermes-web-ui')
+  return isExistingDirectory(legacyDir) ? legacyDir : resolve(homedir(), '.ekko-studio')
+}
+
 function firstToken() {
   const environmentToken = String(process.env.AUTH_TOKEN || '').trim()
   if (environmentToken) return environmentToken
-  const candidates = [
-    process.env.HERMES_WEB_UI_HOME && join(process.env.HERMES_WEB_UI_HOME, '.token'),
-    process.env.HERMES_WEBUI_STATE_DIR && join(process.env.HERMES_WEBUI_STATE_DIR, '.token'),
-    join(homedir(), '.hermes-web-ui', '.token'),
-  ].filter(Boolean)
-  for (const candidate of [...new Set(candidates)]) {
-    try {
-      const token = readFileSync(candidate, 'utf8').trim()
-      if (token) return token
-    } catch {}
+  try {
+    return readFileSync(join(resolveStudioHome(), '.token'), 'utf8').trim()
+  } catch {
+    return ''
   }
-  return ''
 }
 
 const options = parseArgs(process.argv.slice(2))
@@ -83,7 +92,7 @@ if (outputPath && extname(outputPath).toLowerCase() !== '.mp4') fail('--output-p
 
 const token = firstToken()
 if (!token) {
-  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token.')
+  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token.')
 }
 const baseUrl = String(
   process.env.HERMES_WEB_UI_URL || `http://127.0.0.1:${process.env.PORT || '8648'}`,

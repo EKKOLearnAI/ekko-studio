@@ -210,11 +210,21 @@ onUnmounted(() => {
 
 .screenshot-trigger { display: inline-flex; }
 
+.screenshot-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  color: var(--text-secondary);
+}
+
 .screenshot-options-button {
-  width: 16px;
-  min-width: 16px;
-  height: 24px;
+  width: 18px;
+  min-width: 18px;
+  height: 28px;
   padding: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
 }
 
 .system-wait {

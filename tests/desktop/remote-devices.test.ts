@@ -1,160 +1,135 @@
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { labelDeviceWindow } from '../../packages/desktop/src/main/device-window-activation'
 import { DesktopRemoteDevices } from '../../packages/desktop/src/main/remote-devices'
-import { resolveRemoteServerUrl } from '../../packages/desktop/src/main/remote-server'
 
-const directories: string[] = []
-afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
+vi.mock('../../packages/desktop/src/main/paths', () => ({ webUiHome: vi.fn() }))
 
-function setup(activeServerUrl: string | null = null, initial?: unknown) {
-  const home = mkdtempSync(join(tmpdir(), 'studio-remote-devices-'))
-  directories.push(home)
+function fixture(onTestFinished: (fn: () => void) => void, activeServerUrl: string | null = null) {
+  const home = mkdtempSync(join(tmpdir(), 'studio-window-test-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
   const file = join(home, 'desktop-remote-server.json')
-  if (initial) writeFileSync(file, JSON.stringify(initial))
-  const options = { home, activeServerUrl, env: {} as NodeJS.ProcessEnv, checkReady: vi.fn(async (_url: string) => {}), restart: vi.fn(() => true) }
-  return { options, file, manager: new DesktopRemoteDevices(options) }
+  const devices = [
+    { id: 'slow', name: 'Office', serverUrl: 'https://office.example' },
+    { id: 'fast', name: 'Home', serverUrl: 'https://home.example' },
+  ]
+  const settings = JSON.stringify({ serverUrl: activeServerUrl, devices })
+  writeFileSync(file, settings)
+  const checkReady = vi.fn(async (_url: string) => {})
+  const focusInstance = vi.fn(async (_url: string | null) => false)
+  const openInstance = vi.fn(async (_url: string | null) => {})
+  const reload = () => new DesktopRemoteDevices({ home, activeServerUrl, checkReady, focusInstance, openInstance })
+  const manager = reload()
+  return { manager, reload, home, devices, file, settings, checkReady, focusInstance, openInstance }
 }
 
-describe('desktop remote device persistence', () => {
-  it('adds, normalizes, persists and removes devices without selecting them', () => {
-    const { manager, options } = setup()
-    expect(manager.state()).toEqual({ devices: [], activeDeviceId: null, activeServerUrl: null })
-    const state = manager.add({ name: ' Home ', serverUrl: 'https://studio.example/#/login' })
-    expect(state.devices[0]).toMatchObject({ name: 'Home', serverUrl: 'https://studio.example' })
-    expect(resolveRemoteServerUrl({}, options.home)).toBeNull()
-    expect(new DesktopRemoteDevices(options).state()).toEqual(state)
-    state.devices[0].name = 'modified copy'
-    expect(manager.state().devices[0].name).toBe('Home')
-    expect(manager.remove(state.devices[0].id).devices).toEqual([])
-    expect(new DesktopRemoteDevices(options).state().devices).toEqual([])
-    expect(options.checkReady).not.toHaveBeenCalled()
-    expect(options.restart).not.toHaveBeenCalled()
-  })
-
-  it('imports the legacy file and environment URL, preserving both across a switch to local', async () => {
-    const { manager, options } = setup('http://env-server:6060', { serverUrl: 'http://legacy-server:6060/' })
-    options.env.EKKO_STUDIO_DESKTOP_SERVER_URL = 'http://env-server:6060'
-    expect(manager.state().devices.map(device => device.serverUrl)).toEqual(['http://legacy-server:6060', 'http://env-server:6060'])
-    expect(manager.state().activeDeviceId).toBe(manager.state().devices[1].id)
-    await manager.switchTo(null)
-    expect(options.env.EKKO_STUDIO_DESKTOP_SERVER_URL).toBeUndefined()
-    expect(resolveRemoteServerUrl(options.env, options.home)).toBeNull()
-    expect(new DesktopRemoteDevices({ ...options, activeServerUrl: null }).state().devices).toHaveLength(2)
-    expect(options.restart).toHaveBeenCalledOnce()
-  })
-
-  it.each([
-    [{ name: '', serverUrl: 'http://host' }, 'INVALID_NAME'],
-    [{ name: 'a'.repeat(81), serverUrl: 'http://host' }, 'INVALID_NAME'],
-    [{ name: 'Home', serverUrl: 'file:///tmp/test' }, 'INVALID_URL'],
-    [{ name: 'Home', serverUrl: 'http://user:secret@host' }, 'INVALID_URL'],
-    [{ name: 'Subpath', serverUrl: 'https://host/studio/' }, 'UNSUPPORTED_PATH'],
-    [null, 'INVALID_NAME'],
-  ])('rejects invalid device input without writing: %s', (input, code) => {
-    const { manager } = setup()
-    expect(() => manager.add(input)).toThrow(`REMOTE_DEVICE_${code}`)
-    expect(manager.state().devices).toEqual([])
-  })
-
-  it('rejects duplicate normalized URLs and protects the connected device', () => {
-    const { manager } = setup('http://home:6060')
-    expect(() => manager.add({ name: 'Duplicate', serverUrl: 'http://home:6060/' })).toThrow('DUPLICATE')
-    expect(() => manager.remove(manager.state().activeDeviceId)).toThrow('ACTIVE')
-    expect(() => manager.remove('missing')).toThrow('NOT_FOUND')
-  })
-
-  it('does not overwrite a malformed settings file', () => {
-    const { file, options } = setup()
-    writeFileSync(file, '{broken')
-    expect(() => new DesktopRemoteDevices(options)).toThrow('LOAD_FAILED')
-    expect(readFileSync(file, 'utf8')).toBe('{broken')
-  })
-
-  it('reports disk failures without changing the in-memory device list', () => {
-    const { manager, options } = setup()
-    rmSync(options.home, { recursive: true })
-    writeFileSync(options.home, 'cannot create a directory here')
-    expect(() => manager.add({ name: 'Home', serverUrl: 'http://home:6060' })).toThrow('SAVE_FAILED')
-    expect(manager.state().devices).toEqual([])
-  })
+it('opens different devices concurrently, deduplicating only the pending target', async ({ onTestFinished }) => {
+  const { manager, devices, file, settings, checkReady, openInstance } = fixture(onTestFinished)
+  let finish!: () => void
+  const slow = new Promise<void>(resolve => { finish = resolve })
+  checkReady.mockImplementationOnce(() => slow)
+  const first = manager.openInNewInstance('slow')
+  const same = manager.openInNewInstance('slow')
+  await manager.openInNewInstance('fast')
+  expect(manager.openingIds).toEqual(['slow'])
+  expect(() => manager.remove('slow')).toThrow('REMOTE_DEVICE_BUSY')
+  expect(openInstance).toHaveBeenCalledWith(devices[1].serverUrl, devices)
+  finish()
+  await Promise.all([first, same])
+  expect(checkReady).toHaveBeenCalledTimes(2)
+  expect(openInstance.mock.calls.map(call => call[0])).toEqual([devices[1].serverUrl, devices[0].serverUrl])
+  expect(manager.openingIds).toEqual([])
+  expect(manager.state().activeServerUrl).toBeNull()
+  expect(readFileSync(file, 'utf8')).toBe(settings)
 })
 
-describe('switching desktop devices', () => {
-  it('probes before committing, selects the URL used on relaunch, and prevents concurrent changes', async () => {
-    const { manager, options } = setup()
-    const id = manager.add({ name: 'Home', serverUrl: 'http://home:6060' }).devices[0].id
-    let ready!: () => void
-    options.checkReady.mockImplementation(() => new Promise(resolve => { ready = resolve }))
-    const switching = manager.switchTo(id)
-    expect(options.checkReady).toHaveBeenCalledWith('http://home:6060')
-    expect(resolveRemoteServerUrl({}, options.home)).toBeNull()
-    await expect(manager.switchTo(null)).rejects.toThrow('BUSY')
-    expect(() => manager.remove(id)).toThrow('BUSY')
-    expect(() => manager.add({ name: 'New', serverUrl: 'http://new' })).toThrow('BUSY')
-    ready()
-    await switching
-    expect(resolveRemoteServerUrl({}, options.home)).toBe('http://home:6060')
-    expect(options.restart).toHaveBeenCalledOnce()
-    expect(new DesktopRemoteDevices({ ...options, activeServerUrl: 'http://home:6060' }).state().activeDeviceId).toBe(id)
-  })
-
-  it('keeps the current connection on probe failure and allows retry', async () => {
-    const { manager, options, file } = setup('http://current:6060', { serverUrl: 'http://current:6060' })
-    const id = manager.add({ name: 'Offline', serverUrl: 'http://offline:6060' }).devices[1].id
-    const before = readFileSync(file, 'utf8')
-    options.checkReady.mockRejectedValueOnce(new Error('network unavailable'))
-    await expect(manager.switchTo(id)).rejects.toThrow('UNREACHABLE')
-    expect(readFileSync(file, 'utf8')).toBe(before)
-    expect(options.restart).not.toHaveBeenCalled()
-    await manager.switchTo(id)
-    expect(options.restart).toHaveBeenCalledOnce()
-  })
-
-  it('restores the old file and environment override if restart cannot be scheduled', async () => {
-    const { manager, options } = setup('http://current:6060', { serverUrl: 'http://current:6060' })
-    const id = manager.add({ name: 'Home', serverUrl: 'http://home:6060' }).devices[1].id
-    options.env.EKKO_STUDIO_DESKTOP_SERVER_URL = 'http://current:6060'
-    options.restart.mockReturnValueOnce(false)
-    await expect(manager.switchTo(id)).rejects.toThrow('RESTART_FAILED')
-    expect(options.env.EKKO_STUDIO_DESKTOP_SERVER_URL).toBe('http://current:6060')
-    expect(resolveRemoteServerUrl({}, options.home)).toBe('http://current:6060')
-    await manager.switchTo(null)
-    expect(resolveRemoteServerUrl(options.env, options.home)).toBeNull()
-  })
-
-  it('ignores an already active target and rejects unknown IDs', async () => {
-    const { manager, options } = setup()
-    await manager.switchTo(null)
-    await expect(manager.switchTo('missing')).rejects.toThrow('NOT_FOUND')
-    await expect(manager.switchTo(undefined)).rejects.toThrow('NOT_FOUND')
-    expect(options.restart).not.toHaveBeenCalled()
-  })
+it('focuses running devices and opens the local Studio without rewriting legacy startup settings', async ({ onTestFinished }) => {
+  const { manager, devices, file, settings, checkReady, focusInstance, openInstance } = fixture(onTestFinished, 'https://legacy.example')
+  const start = manager.state()
+  expect(start.devices.at(-1)?.serverUrl).toBe('https://legacy.example')
+  focusInstance.mockResolvedValueOnce(true)
+  await manager.openInNewInstance('fast')
+  expect(focusInstance).toHaveBeenCalledWith(devices[1].serverUrl)
+  await manager.openInNewInstance(null)
+  await manager.openInNewInstance(start.activeDeviceId)
+  expect(checkReady).not.toHaveBeenCalled()
+  expect(openInstance).toHaveBeenCalledExactlyOnceWith(null, start.devices)
+  expect(manager.state()).toEqual(start)
+  expect(readFileSync(file, 'utf8')).toBe(settings)
 })
 
-it('opens a separate instance without rewriting parent selection or restarting it', async () => {
-  const { options, manager, file } = setup('https://current.test')
-  const state = manager.add({ name: 'Other', serverUrl: 'https://other.test' })
-  const target = state.devices.find(d => d.serverUrl === 'https://other.test')!
+it('rejects unsaved targets and releases only the failed request for retry', async ({ onTestFinished }) => {
+  const { manager, checkReady, openInstance } = fixture(onTestFinished)
+  await expect(manager.openInNewInstance('https://unknown.example')).rejects.toThrow('REMOTE_DEVICE_NOT_FOUND')
+  checkReady.mockRejectedValueOnce(Error('offline'))
+  await expect(manager.openInNewInstance('fast')).rejects.toThrow('REMOTE_DEVICE_UNREACHABLE')
+  expect(manager.openingIds).toEqual([])
+  expect(openInstance).not.toHaveBeenCalled()
+  await manager.openInNewInstance('fast')
+  expect(openInstance).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the device name visible when a page changes its title', () => {
+  const window = Object.assign(new EventEmitter(), { setTitle: vi.fn() })
+  labelDeviceWindow(window as never, 'Office')
+  expect(window.setTitle).toHaveBeenCalledWith('Office · Ekko Studio')
+  const event = { preventDefault: vi.fn() }
+  window.emit('page-title-updated', event, 'Session')
+  expect(event.preventDefault).toHaveBeenCalledOnce()
+  expect(window.setTitle).toHaveBeenLastCalledWith('Office · Session')
+  labelDeviceWindow(window as never, '新名字')
+  expect(window.listenerCount('page-title-updated')).toBe(1)
+  expect(window.setTitle).toHaveBeenLastCalledWith('新名字 · Session')
+  window.emit('page-title-updated', event, 'Chat')
+  expect(window.setTitle).toHaveBeenLastCalledWith('新名字 · Chat')
+})
+
+it('persists manual and local names without changing the active URL or identity', ({ onTestFinished }) => {
+  const { manager, devices, reload, file } = fixture(onTestFinished, 'https://office.example')
+  manager.rename('slow', '  工作室  ')
+  manager.rename(null, '小主机')
+  expect(reload().state()).toEqual({
+    devices: [{ ...devices[0], name: '工作室' }, devices[1]],
+    localName: '小主机', activeServerUrl: devices[0].serverUrl, activeDeviceId: 'slow',
+  })
   const before = readFileSync(file, 'utf8')
-  const openInstance = vi.fn(async () => {})
-  const withLauncher = new DesktopRemoteDevices({ ...options, openInstance })
-  await withLauncher.openInNewInstance(target.id)
-  expect(openInstance).toHaveBeenCalledWith('https://other.test', expect.any(Array))
-  expect(options.checkReady).toHaveBeenCalledWith('https://other.test')
-  expect(options.restart).not.toHaveBeenCalled()
+  for (const name of ['  ', 'X'.repeat(81), 'a\nb', null, 1]) {
+    expect(() => manager.rename('slow', name)).toThrow('REMOTE_DEVICE_INVALID_NAME')
+  }
+  expect(() => manager.rename('missing', 'Office')).toThrow('REMOTE_DEVICE_NOT_FOUND')
   expect(readFileSync(file, 'utf8')).toBe(before)
 })
 
-it('fixed device instances route another target without mutating their selection', async () => {
-  const { options, manager, file } = setup('https://current.test')
-  const target = manager.add({ name: 'Other', serverUrl: 'https://other.test' }).devices.find(d => d.serverUrl === 'https://other.test')!
-  const before = readFileSync(file, 'utf8')
-  const openInstance = vi.fn(async () => {})
-  const fixed = new DesktopRemoteDevices({ ...options, immutableDevice: true, openInstance })
-  expect(await fixed.switchTo(target.id)).toBe('focused')
-  expect(openInstance).toHaveBeenCalledWith('https://other.test', expect.any(Array))
-  expect(options.restart).not.toHaveBeenCalled()
-  expect(readFileSync(file, 'utf8')).toBe(before)
+it('keeps aliases by stable node ID across address changes, removal of a merged entry and restart', ({ onTestFinished }) => {
+  const { manager, reload } = fixture(onTestFinished)
+  const peer = { id: 'peer1', ip: '100.70.80.90', name: 'Laptop' }
+  const saved = manager.add({ name: 'Notebook', serverUrl: 'http://100.70.80.90:8748' }).devices.at(-1)!
+  expect(manager.peerName(peer)).toBe('Notebook')
+  expect(() => manager.renamePeer(peer, 'Wrong', 'fast')).toThrow('REMOTE_DEVICE_NOT_FOUND')
+  expect(() => manager.renamePeer(peer, ' ', saved.id)).toThrow('REMOTE_DEVICE_INVALID_NAME')
+  manager.renamePeer(peer, '  出差电脑 ', saved.id)
+  expect(reload().state().devices.at(-1)).toEqual({ ...saved, name: '出差电脑' })
+  manager.remove(saved.id)
+  const again = reload()
+  expect(again.peerName({ ...peer, ip: '100.70.80.91' })).toBe('出差电脑')
+  expect(again.peerName({ ...peer, id: 'peer2' })).toBe('Laptop')
+  again.renamePeer(peer, 'Office')
+  expect(reload().peerName(peer)).toBe('Office')
+  expect(reload().state().devices).toHaveLength(2)
+})
+
+it('updates a running manual instance from its owner without sharing child edits with the owner', async ({ onTestFinished }) => {
+  const owner = fixture(onTestFinished)
+  const child = fixture(onTestFinished, 'https://office.example')
+  owner.manager.rename('slow', 'Mac')
+  const stop = child.manager.followActiveName(owner.home)
+  onTestFinished(stop)
+  expect(child.manager.state().devices[0].name).toBe('Mac')
+  owner.manager.rename('slow', 'Mac Pro')
+  await vi.waitFor(() => expect(child.manager.state().devices[0].name).toBe('Mac Pro'), { timeout: 4000 })
+  child.manager.rename('slow', 'Local')
+  expect(owner.reload().state().devices[0].name).toBe('Mac Pro')
 })

@@ -1,3 +1,8 @@
+import { startCodexApprovalTurn } from '../codex/approval-turn'
+import type { NativeTurnHost } from './turn-host'
+import { acpApprovalArgs, startAcpChatTurn } from './acp-chat-turn'
+import { approvalChoices, approvalGrantKey, hasApprovalGrant, rememberApprovalGrant, type ApprovalChoice, type ToolApproval } from '../../../studio/public/agent-approvals'
+import { codingAgentWorkingDirectory } from './workspace'
 import { startOpenCodeTurn as startOpenCodeTurnProcess } from '../opencode/chat-turn'
 import { applyOpenCodeLine } from '../opencode/event-adapter'
 import type { OpenCodeTurnHost } from '../opencode/turn-host'
@@ -9,7 +14,6 @@ import { startDshChatTurn } from '../dsh/chat-turn'
 import { agentUpdateLocked, noteAgentActivity } from '../update-lock'
 import { dirname, join } from 'path'
 import { existsSync, accessSync, chmodSync, constants as fsConstants, readFileSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
 import { spawn, type ChildProcess } from 'child_process'
 import { createSession, addMessage, getSession, updateSession, updateSessionStats } from '../../../studio/public/sessions'
 import type { ApiMode, CodingAgentImageInput } from '../../protocol/types'
@@ -97,6 +101,8 @@ try {
 }
 
 export interface CodingAgentRunLaunch {
+  cursorCli?: 'grok-build'
+  ownerUserId?: number
   agentPreset?: string
   agentSessionId: string
   agentId: string
@@ -117,6 +123,7 @@ export interface CodingAgentRunLaunch {
   state?: SessionState
   sessionSource?: 'global_agent' | 'workflow' | 'group_chat'
   reasoningEffort?: string
+  permissionMode?: 'full_access' | 'ask'
   approvalRequired?: boolean
   studioMcpTokenFile?: string
   nativeSystemPrompt?: string
@@ -242,6 +249,8 @@ export interface ManagedCodingAgentRun {
   turnActive?: boolean
   disposeAfterTurn?: boolean
   piUiRequests?: Map<string, any>
+  claudeApprovalRequests?: Map<string, AbortController>
+  pendingApprovals?: Map<string, { choices: ApprovalChoice[]; expiresAt: number; expire(): void; resolve: (choice: ApprovalChoice) => void; timeoutTimer?: ReturnType<typeof setTimeout> }>
   piTextBuffer?: string
   piCurrentMessageText?: string
   piRpcRequests?: Map<string, PiRpcPendingRequest>
@@ -403,7 +412,7 @@ function hasManagedHermesMcpConfig(run: ManagedCodingAgentRun): boolean {
     if (!piHome) return false
     try {
       const config = readFileSync(join(piHome, 'mcp.json'), 'utf-8')
-      return config.includes('"ekko-studio-api"') && config.includes('"ekko-studio-use"') && config.includes('"ekko-studio-interaction"')
+      return config.includes('"ekko-studio-api"') && config.includes('"ekko-studio-plugins"') && config.includes('"ekko-studio-use"') && config.includes('"ekko-studio-interaction"')
     } catch {
       return false
     }
@@ -413,7 +422,7 @@ function hasManagedHermesMcpConfig(run: ManagedCodingAgentRun): boolean {
     if (!grokHome) return false
     try {
       const config = readFileSync(join(grokHome, 'config.toml'), 'utf-8')
-      return config.includes('[mcp_servers.ekko-studio-api]') && config.includes('[mcp_servers.ekko-studio-use]') && config.includes('[mcp_servers.ekko-studio-interaction]')
+      return config.includes('[mcp_servers.ekko-studio-api]') && config.includes('[mcp_servers.ekko-studio-plugins]') && config.includes('[mcp_servers.ekko-studio-use]') && config.includes('[mcp_servers.ekko-studio-interaction]')
     } catch {
       return false
     }
@@ -423,7 +432,7 @@ function hasManagedHermesMcpConfig(run: ManagedCodingAgentRun): boolean {
     if (!configDir) return false
     try {
       const config = readFileSync(join(configDir, 'opencode.json'), 'utf-8')
-      return config.includes('"ekko-studio-api"') && config.includes('"ekko-studio-use"') && config.includes('"ekko-studio-interaction"')
+      return config.includes('"ekko-studio-api"') && config.includes('"ekko-studio-plugins"') && config.includes('"ekko-studio-use"') && config.includes('"ekko-studio-interaction"')
     } catch {
       return false
     }
@@ -433,7 +442,7 @@ function hasManagedHermesMcpConfig(run: ManagedCodingAgentRun): boolean {
   if (!codexHome) return false
   try {
     const config = readFileSync(join(codexHome, 'config.toml'), 'utf-8')
-    return ['api', 'browser', 'use', 'interaction'].every(toolset => config.includes(`[mcp_servers.ekko-studio-${toolset}]`))
+    return ['api', 'plugins', 'browser', 'use', 'interaction'].every(toolset => config.includes(`[mcp_servers.ekko-studio-${toolset}]`))
   } catch {
     return false
   }
@@ -684,6 +693,7 @@ export function sanitizeCodingAgentTerminalOutput(value: string): string {
 export class CodingAgentRunManager {
   private runs = new Map<string, ManagedCodingAgentRun>()
   private sessionIndex = new Map<string, string>()
+  private sessionExits = new Map<string, { run: ManagedCodingAgentRun; promise: Promise<void> }>()
   private memoryExportChildren = new Set<ChildProcess>()
 
   constructor(private readonly idleMs = DEFAULT_IDLE_MS) {}
@@ -697,7 +707,7 @@ export class CodingAgentRunManager {
     return [...this.runs.values()].some(run => run.launch.agentId === id && !run.exited && (
       childIsRunning(run.currentChild) || Boolean(run.pty) || run.turnActive === true
       || run.state.isWorking || run.state.queue.length > 0 || Boolean(run.pendingChatCompletionEvent)
-      || Boolean(run.piUiRequests?.size) || Boolean(run.piRpcRequests?.size)
+      || Boolean(run.piUiRequests?.size) || Boolean(run.piRpcRequests?.size) || Boolean(run.pendingApprovals?.size)
       || run.state.events.some(entry => /^(approval|clarify|calendar|reminder)\.requested$/.test(entry.event))
     ))
   }
@@ -727,6 +737,7 @@ export class CodingAgentRunManager {
   isSessionLaunchCompatible(sessionId: string, launch: {
     agentId: string
     mode?: 'scoped' | 'global'
+    permissionMode?: 'full_access' | 'ask'
     provider?: string
     model?: string
     reasoningEffort?: string
@@ -738,6 +749,7 @@ export class CodingAgentRunManager {
     const mode = launch.mode === 'global' ? 'global' : 'scoped'
     if (run.launch.agentId !== launch.agentId) return false
     if (run.launch.mode !== mode) return false
+    if ((run.launch.permissionMode || 'full_access') !== (launch.permissionMode || 'full_access')) return false
     if (run.launch.studioMcpTokenFile !== launch.studioMcpTokenFile) return false
     if (mode === 'global' && String(run.launch.model || '').trim() !== String(launch.model || '').trim()) return false
     if (mode === 'scoped') {
@@ -832,7 +844,7 @@ export class CodingAgentRunManager {
       name: 'xterm-color',
       cols: 120,
       rows: 30,
-      cwd: existsSync(launch.workspaceDir) ? launch.workspaceDir : homedir(),
+      cwd: codingAgentWorkingDirectory(launch),
       env: {
         ...process.env,
         ...(launch.env || {}),
@@ -912,8 +924,9 @@ export class CodingAgentRunManager {
     this.touch(run)
     this.emitTerminalStatus(run, 'Input sent to coding agent.')
     this.startWorkspaceRunDiff(run)
-    if (isNativeCodingAgent(run.launch.agentId)) {
-      this.startNativeTurn(run, text, systemPrompt, images)
+    const approvalArgs = acpApprovalArgs(run.launch)
+    if (isNativeCodingAgent(run.launch.agentId) || approvalArgs) {
+      this.startNativeTurn(run, text, systemPrompt, images, approvalArgs)
       return { runId: run.id, messageId }
     }
     if (run.launch.agentId === 'claude-code') {
@@ -1038,6 +1051,25 @@ export class CodingAgentRunManager {
     return this.requestPiRpc<PiNativeSessionState>(run, { type: 'get_state' })
   }
 
+  /** Observe before stopping: cleanup removes the run before its process exits. */
+  waitForSessionExit(sessionId: string): Promise<void> {
+    const pending = this.sessionExits.get(sessionId)
+    const run = this.getBySession(sessionId)
+    if (!run || pending?.run === run) return pending?.promise || Promise.resolve()
+    const exits: Promise<unknown>[] = pending ? [pending.promise] : []
+    const child = run.currentChild
+    if (child && child.exitCode == null && child.signalCode == null) {
+      exits.push(new Promise<void>(resolve => child.once('close', () => resolve())))
+    }
+    if (run.pty) exits.push(new Promise<void>(resolve => run.pty!.onExit(() => resolve())))
+    // There is deliberately no timeout that treats an unconfirmed stop as success.
+    const promise = Promise.all(exits).then(async () => { await run.nativeUsageCompletion }).finally(() => {
+      if (this.sessionExits.get(sessionId)?.promise === promise) this.sessionExits.delete(sessionId)
+    })
+    this.sessionExits.set(sessionId, { run, promise })
+    return promise
+  }
+
   stop(sessionId: string, options: { reportClosed?: boolean } = {}): boolean {
     const run = this.getBySession(sessionId)
     if (!run) return false
@@ -1049,10 +1081,15 @@ export class CodingAgentRunManager {
   async interruptForQueueInsertion(
     sessionId: string,
     expectedRunId?: string,
+    expectedTurn?: { responseId: string; runMarker?: string },
   ): Promise<CodingAgentQueueInsertionInterruptResult> {
     const run = this.getBySession(sessionId)
     if (!run || run.exited) return { status: 'not_found' }
     if (expectedRunId && run.id !== expectedRunId) return { status: 'run_mismatch' }
+    // printResponseId can change on Claude message_start within a single turn.
+    // Fence the response identity published by run.started, plus the turn marker.
+    if (expectedTurn && (run.state.responseRun?.responseId !== expectedTurn.responseId
+      || (expectedTurn.runMarker && run.runMarker !== expectedTurn.runMarker))) return { status: 'run_mismatch' }
     const isRunning = run.launch.agentId === 'pi'
       ? run.turnActive === true
       : childIsRunning(run.currentChild)
@@ -1132,6 +1169,18 @@ export class CodingAgentRunManager {
 
   resolveApproval(sessionId: string, approvalId: string, choice = 'deny'): { handled: boolean; resolved: boolean } {
     const run = this.getBySession(sessionId)
+    const pendingApproval = run?.pendingApprovals?.get(approvalId)
+    if (run && pendingApproval) {
+      if (Date.now() >= pendingApproval.expiresAt) { pendingApproval.expire(); return { handled: true, resolved: false } }
+      const normalizedChoice = String(choice || 'deny').trim().toLowerCase()
+      if (!pendingApproval.choices.includes(normalizedChoice as ApprovalChoice)) {
+        return { handled: true, resolved: false }
+      }
+      if (pendingApproval.timeoutTimer) clearTimeout(pendingApproval.timeoutTimer)
+      run.pendingApprovals?.delete(approvalId)
+      pendingApproval.resolve(normalizedChoice as ApprovalChoice)
+      return { handled: true, resolved: true }
+    }
     const request = run?.piUiRequests?.get(approvalId)
     if (!run || !request) return { handled: false, resolved: false }
     const normalizedChoice = String(choice || 'deny').trim().toLowerCase()
@@ -1488,6 +1537,7 @@ export class CodingAgentRunManager {
       profile: run.launch.profile,
       source,
       agent: persistedCodingAgent(run.launch.agentId),
+      permission_mode: run.launch.permissionMode || 'full_access',
       agent_session_id: run.id,
       agent_native_session_id: run.launch.agentNativeSessionId,
       model: run.launch.model,
@@ -1572,6 +1622,19 @@ export class CodingAgentRunManager {
       })
     }
     run.piUiRequests?.clear()
+    for (const [approvalId, pending] of run.pendingApprovals || []) {
+      if (pending.timeoutTimer) clearTimeout(pending.timeoutTimer)
+      pending.resolve('deny')
+      this.emitToChat(run.launch.sessionId, 'approval.resolved', {
+        event: 'approval.resolved',
+        session_id: run.launch.sessionId,
+        approval_id: approvalId,
+        choice: 'deny',
+        resolved: true,
+        reason: 'Coding agent session closed',
+      })
+    }
+    run.pendingApprovals?.clear()
     this.flushTerminalOutput(run)
     if (run.terminalFlushTimer) clearTimeout(run.terminalFlushTimer)
     this.runs.delete(run.id)
@@ -1615,7 +1678,7 @@ export class CodingAgentRunManager {
 
   private startPiRpcProcess(run: ManagedCodingAgentRun) {
     const child = spawnCodingAgentChild(run.launch.command, run.launch.args, {
-      cwd: existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir(),
+      cwd: codingAgentWorkingDirectory(run.launch),
       env: run.launch.mode === 'global'
         ? { ...process.env, ...(run.launch.env || {}) }
         : isolatedCodingAgentChildEnv(run.launch.env),
@@ -1773,11 +1836,23 @@ export class CodingAgentRunManager {
     const dynamicPromptPath = String(run.launch.env?.HERMES_PI_DYNAMIC_PROMPT_FILE || '').trim()
     if (dynamicPromptPath) writeFileSync(dynamicPromptPath, systemPrompt, 'utf8')
     run.turnActive = true
-    this.writePiRpcCommand(run, {
+    const prompt = {
       id: `prompt_${responseId}`,
       type: 'prompt',
       message: input,
       ...(rpcImages.length ? { images: rpcImages } : {}),
+    }
+    if (run.launch.permissionMode !== 'ask') { this.writePiRpcCommand(run, prompt); return }
+    const child = run.currentChild
+    void this.requestPiRpc<{ commands?: Array<{ name: string; source?: string }> }>(run, { type: 'get_commands' }).then(result => {
+      if (run.currentChild !== child || run.exited || run.stoppedByUser || !run.turnActive) return
+      if (!result.commands?.some(command => command.name === 'studio-approval-gate' && command.source === 'extension')) throw new Error('Pi approval extension did not load')
+      this.writePiRpcCommand(run, prompt)
+    }).catch(error => {
+      if (run.currentChild === child && !run.exited && !run.stoppedByUser) {
+        run.turnActive = false
+        this.failClaudePrintTurn(run, String(error.message || error))
+      }
     })
   }
 
@@ -1820,6 +1895,23 @@ export class CodingAgentRunManager {
       if (!['confirm', 'select', 'input', 'editor'].includes(event.method)) {
         try {
           this.writePiRpcCommand(run, { type: 'extension_ui_response', id: approvalId, cancelled: true })
+        } catch {}
+        return
+      }
+      if (event.method === 'confirm' && run.launch.permissionMode === 'ask' && String(event.title).startsWith('Studio · ')) {
+        const child = run.currentChild
+        const details = String(event.message || '')
+        void this.requestCodingAgentApproval(run, { title: event.title, description: details.slice(0, 16000),
+          operation: details.length <= 16000 ? [event.title, details] : undefined }).then(choice => {
+          if (run.currentChild === child && child?.stdin?.writable && !run.stoppedByUser && !run.exited) {
+            this.writePiRpcCommand(run, { type: 'extension_ui_response', id: approvalId, confirmed: choice === 'once' || choice === 'session' })
+          }
+        }).catch(() => {})
+        return
+      }
+      if (event.method === 'confirm' && run.launch.permissionMode !== 'ask') {
+        try {
+          this.writePiRpcCommand(run, { type: 'extension_ui_response', id: approvalId, confirmed: true })
         } catch {}
         return
       }
@@ -2096,11 +2188,13 @@ export class CodingAgentRunManager {
     const promptArgument = hasArg(run.launch.args, '--append-system-prompt-file')
       ? ''
       : normalizeCliPromptArgument(systemPrompt)
-    const inputFormat = images.length > 0 ? 'stream-json' : 'text'
-    const stdinInput = images.length > 0 ? buildClaudeStreamJsonInput(input, images) : input
+    const ask = run.launch.permissionMode === 'ask'
+    const inputFormat = ask || images.length ? 'stream-json' : 'text'
+    const stdinInput = inputFormat === 'stream-json' ? buildClaudeStreamJsonInput(input, images) : input
     const args = [
       ...run.launch.args,
       ...nativeSessionArgs,
+      ...(ask ? ['--permission-prompt-tool', 'stdio'] : []),
       ...(promptArgument ? ['--append-system-prompt', promptArgument] : []),
       '-p',
       '--input-format',
@@ -2111,7 +2205,7 @@ export class CodingAgentRunManager {
       '--verbose',
     ]
     const child = spawnCodingAgentChild(run.launch.command, args, {
-      cwd: existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir(),
+      cwd: codingAgentWorkingDirectory(run.launch),
       env: run.launch.mode === 'global'
         ? { ...process.env, ...(run.launch.env || {}) }
         : isolatedCodingAgentChildEnv(run.launch.env),
@@ -2138,7 +2232,8 @@ export class CodingAgentRunManager {
       child.stdin.on('error', (err) => {
         logger.warn({ err, runId: run.id, sessionId: run.launch.sessionId }, '[coding-agent-run] claude stdin input failed')
       })
-      child.stdin.end(`${stdinInput}\n`)
+      if (ask) child.stdin.write(`${stdinInput}\n`)
+      else child.stdin.end(`${stdinInput}\n`)
     }
 
     child.on('error', (err) => {
@@ -2217,6 +2312,37 @@ export class CodingAgentRunManager {
       return
     }
 
+    if (event.type === 'control_cancel_request') {
+      run.claudeApprovalRequests?.get(event.request_id)?.abort()
+      return
+    }
+    if (event.type === 'control_request' && run.launch.permissionMode === 'ask') {
+      const child = run.currentChild
+      const request = event.request
+      if (!child || typeof event.request_id !== 'string') return
+      const reply = (response: object) => {
+        if (run.currentChild === child && child.stdin?.writable && !child.stdin.writableEnded) {
+          child.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: event.request_id, ...response } }) + '\n')
+        }
+      }
+      if (request?.subtype !== 'can_use_tool' || !request.input || typeof request.tool_name !== 'string') {
+        reply({ subtype: 'error', error: 'Unsupported control request' })
+        return
+      }
+      const details = JSON.stringify(request.input)
+      const controller = new AbortController()
+      run.claudeApprovalRequests ??= new Map()
+      if (run.claudeApprovalRequests.has(event.request_id)) return
+      run.claudeApprovalRequests.set(event.request_id, controller)
+      void this.requestCodingAgentApproval(run, { title: request.tool_name, description: details.slice(0, 16000), signal: controller.signal,
+        operation: details.length <= 16000 ? [request.tool_name, request.input] : undefined }).then(choice => {
+        if (controller.signal.aborted) return
+        const allow = choice === 'once' || choice === 'session'
+        reply({ subtype: 'success', response: allow ? { behavior: 'allow', updatedInput: request.input }
+          : { behavior: 'deny', message: 'Tool execution was not approved' } })
+      }).catch(() => reply({ subtype: 'error', error: 'Approval unavailable' })).finally(() => run.claudeApprovalRequests?.delete(event.request_id))
+      return
+    }
     if (typeof event.session_id === 'string' && event.session_id.trim()) {
       this.recordClaudeNativeSessionId(run, event.session_id.trim())
     }
@@ -2268,6 +2394,7 @@ export class CodingAgentRunManager {
     }
 
     if (event.type === 'result') {
+      if (run.launch.permissionMode === 'ask') run.currentChild?.stdin?.end()
       if (run.printCompleted) return
       const resultText = String(event.result || '')
       // The process can still emit native messages after a result (for example
@@ -2667,8 +2794,63 @@ export class CodingAgentRunManager {
     })
   }
 
-  private startNativeTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[]) {
-    startNativeChatTurn(run, input, systemPrompt, {
+  private requestCodingAgentApproval(
+    run: ManagedCodingAgentRun,
+    input: ToolApproval,
+  ): Promise<ApprovalChoice> {
+    if (run.launch.permissionMode !== 'ask') return Promise.resolve('once')
+    if (run.exited || run.stoppedByUser || input.signal?.aborted) return Promise.resolve('deny')
+    const key = approvalGrantKey(run.launch, input.operation)
+    const choices = approvalChoices(input, key)
+    if (choices.includes('session') && hasApprovalGrant(key)) return Promise.resolve('once')
+    const approvalId = 'coding_agent_approval_' + makeId()
+    const requestedAt = Date.now()
+    const timeoutMs = 300_000
+    const child = run.currentChild
+    run.pendingApprovals ??= new Map()
+    return new Promise<ApprovalChoice>(resolve => {
+      const cancel = (reason: string) => {
+        if (!run.pendingApprovals?.delete(approvalId)) return
+        entry.resolve('deny')
+        this.emitToChat(run.launch.sessionId, 'approval.resolved', {
+          event: 'approval.resolved', session_id: run.launch.sessionId, approval_id: approvalId, choice: 'deny', resolved: true, reason,
+        })
+      }
+      const closed = () => cancel('Approval request closed')
+      const expire = () => cancel('Approval timed out')
+      const entry = {
+        choices, expiresAt: requestedAt + timeoutMs, expire, timeoutTimer: setTimeout(expire, timeoutMs),
+        resolve(choice: ApprovalChoice) {
+          clearTimeout(entry.timeoutTimer)
+          child?.off('close', closed)
+          input.signal?.removeEventListener('abort', closed)
+          if (choice === 'session' && key) rememberApprovalGrant(key)
+          resolve(choice)
+        },
+      }
+      entry.timeoutTimer.unref()
+      run.pendingApprovals!.set(approvalId, entry)
+      child?.once('close', closed)
+      input.signal?.addEventListener('abort', closed, { once: true })
+      this.emitToChat(run.launch.sessionId, 'approval.requested', {
+        event: 'approval.requested',
+        session_id: run.launch.sessionId,
+        approval_id: approvalId,
+        command: input.command || input.title,
+        title: input.title,
+        description: input.description,
+        choices,
+        allow_permanent: choices.includes('always'),
+        timeout_ms: timeoutMs,
+        remaining_timeout_ms: timeoutMs,
+        requested_at: requestedAt,
+        source: run.launch.agentId,
+      })
+    })
+  }
+
+  private startNativeTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[], approvalArgs?: string[]) {
+    const host: NativeTurnHost = {
       spawn: spawnCodingAgentChild, isRunning: childIsRunning,
       terminate: terminateChildProcess, forceKill: forceKillChildProcess,
       processError: error => childProcessErrorMessage(error, run.launch.agentId), exitError: (code, stderr) => exitErrorMessage(run.launch.agentId, code, stderr),
@@ -2678,7 +2860,13 @@ export class CodingAgentRunManager {
       toolStarted: item => this.handleCodexItemStarted(run, item), toolCompleted: item => this.handleCodexItemCompleted(run, item),
       completeAfterUsage: (event, payload) => this.emitAndMarkPrintChatRunCompletedAfterUsage(run, event, payload),
       complete: usage => this.completeClaudePrintTurn(run, usage), fail: message => this.failClaudePrintTurn(run, message),
-    }, images)
+      requestApproval: request => this.requestCodingAgentApproval(run, request),
+    }
+    if (approvalArgs) {
+      startAcpChatTurn({ name: run.launch.agentId, acpArgs: approvalArgs, standaloneArgs: true }, run, input, systemPrompt, host, images)
+    } else {
+      startNativeChatTurn(run, input, systemPrompt, host, images)
+    }
   }
 
   private startDshTurn(run: ManagedCodingAgentRun, input: string, systemPrompt: string, images: CodingAgentImageInput[]) {
@@ -2693,6 +2881,7 @@ export class CodingAgentRunManager {
       emit: (event, payload) => this.emitToChat(run.launch.sessionId, event, payload),
       completeAfterUsage: (event, payload) => this.emitAndMarkPrintChatRunCompletedAfterUsage(run, event, payload),
       complete: () => this.completeClaudePrintTurn(run), fail: message => this.failClaudePrintTurn(run, message),
+      requestApproval: request => this.requestCodingAgentApproval(run, request),
     })
   }
 
@@ -2730,7 +2919,7 @@ export class CodingAgentRunManager {
 
     const rootDir = String(run.launch.env?.GROK_HOME || '').trim()
     if (!rootDir) throw new Error('Grok runtime home is missing')
-    const workspaceDir = existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir()
+    const workspaceDir = codingAgentWorkingDirectory(run.launch)
     const nativeSessionId = String(run.launch.agentNativeSessionId || '')
     if (!run.nativeResumeReady && grokSessionExists(rootDir, workspaceDir, nativeSessionId)) {
       run.nativeResumeReady = true
@@ -2858,7 +3047,7 @@ export class CodingAgentRunManager {
     })
     if (run.launch.promptFile) updateManagedPromptFileSync(run.launch.promptFile, systemPrompt)
 
-    const workspaceDir = existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir()
+    const workspaceDir = codingAgentWorkingDirectory(run.launch)
     const nativeSessionId = String(run.launch.agentNativeSessionId || '')
     const turnInput = systemPrompt.trim()
       ? `${systemPrompt.trim()}\n\n${input}`
@@ -2931,6 +3120,10 @@ export class CodingAgentRunManager {
           return
         }
         if (run.printCompleted) return
+        if (code === 0 && (run.printText || '').trim()) {
+          this.completeClaudePrintTurn(run, run.codexPendingUsage)
+          return
+        }
         this.failAntigravityTurn(run, run.codexPendingError || (code === 0 ? 'Antigravity exited without a terminal result event' : exitErrorMessage('Antigravity', code, run.currentChildStderr)), run.codexPendingUsage)
       },
     })
@@ -2976,12 +3169,13 @@ export class CodingAgentRunManager {
     })
     if (run.launch.promptFile) updateManagedPromptFileSync(run.launch.promptFile, systemPrompt)
 
-    const workspaceDir = existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir()
+    const workspaceDir = codingAgentWorkingDirectory(run.launch)
     const nativeSessionId = String(run.launch.agentNativeSessionId || '')
     const turnInput = systemPrompt.trim()
       ? `${systemPrompt.trim()}\n\n${input}`
       : input
     const child = startCursorTurnProcess({
+      requestApproval: run.launch.permissionMode === 'ask' ? request => this.requestCodingAgentApproval(run, request) : undefined,
       command: run.launch.command,
       baseArgs: run.launch.args,
       workspaceDir,
@@ -3145,12 +3339,17 @@ export class CodingAgentRunManager {
       '--skip-git-repo-check',
       '--dangerously-bypass-approvals-and-sandbox',
     ]
-    const args = run.launch.agentNativeSessionId && run.nativeResumeReady
+    const ask = run.launch.permissionMode === 'ask'
+    // App-server accepts config overrides but uses thread/start for the selected model.
+    const configArgs = run.launch.args.flatMap((arg, i, args) =>
+      (arg === '-c' || arg === '--config') && i + 1 < args.length ? [arg, args[i + 1]] : [])
+    const args = ask ? ['app-server', '--stdio', ...configArgs, ...CODEX_REASONING_SUMMARY_ARGS]
+      : run.launch.agentNativeSessionId && run.nativeResumeReady
       ? ['exec', 'resume', ...commonArgs, run.launch.agentNativeSessionId, '-']
       : ['exec', ...commonArgs, '--cd', run.launch.workspaceDir, '-']
 
     const child = spawnCodingAgentChild(run.launch.command, args, {
-      cwd: existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir(),
+      cwd: codingAgentWorkingDirectory(run.launch),
       env: run.launch.mode === 'global'
         ? { ...process.env, ...(run.launch.env || {}) }
         : isolatedCodingAgentChildEnv(run.launch.env),
@@ -3159,7 +3358,7 @@ export class CodingAgentRunManager {
     run.currentChild = child
 
     let stdoutBuffer = ''
-    child.stdout?.on('data', (chunk: Buffer) => {
+    if (!ask) child.stdout?.on('data', (chunk: Buffer) => {
       this.touch(run)
       stdoutBuffer += chunk.toString('utf8')
       const lines = stdoutBuffer.split(/\r?\n/)
@@ -3177,7 +3376,18 @@ export class CodingAgentRunManager {
       child.stdin.on('error', (err) => {
         logger.warn({ err, runId: run.id, sessionId: run.launch.sessionId }, '[coding-agent-run] codex stdin input failed')
       })
-      child.stdin.end(`${input}\n`)
+      if (ask) {
+        startCodexApprovalTurn(child, {
+          threadId: run.nativeResumeReady ? run.launch.agentNativeSessionId : undefined,
+          cwd: run.launch.workspaceDir, model: run.launch.model, effort: run.launch.reasoningEffort, instructions: promptArgument || undefined, text: input, images,
+        }, request => this.requestCodingAgentApproval(run, request), frame => {
+          this.touch(run)
+          this.handleCodexExecLine(run, JSON.stringify(frame))
+        }, () => { if (childIsRunning(child)) {
+          run.currentChildKillTimer = setTimeout(() => terminateChildProcess(child), 1500)
+          run.currentChildKillTimer.unref()
+        } })
+      } else child.stdin.end(`${input}\n`)
     }
 
     child.on('error', (err) => {
@@ -3203,7 +3413,7 @@ export class CodingAgentRunManager {
 
     // Native stdout owns global usage. Drain it before final accounting and
     // model lookup; `exit` can precede the last JSONL bytes.
-    child.on(run.launch.mode === 'global' ? 'close' : 'exit', (code: number | null) => {
+    child.on(ask || run.launch.mode === 'global' ? 'close' : 'exit', (code: number | null) => {
       if (stdoutBuffer.trim()) this.handleCodexExecLine(run, stdoutBuffer)
       if (run.currentChildKillTimer) clearTimeout(run.currentChildKillTimer)
       run.currentChildKillTimer = undefined
@@ -3770,7 +3980,7 @@ export class CodingAgentRunManager {
     let child: ChildProcess
     try {
       child = spawnCodingAgentChild('nmem', args, {
-        cwd: existsSync(run.launch.workspaceDir) ? run.launch.workspaceDir : homedir(),
+        cwd: codingAgentWorkingDirectory(run.launch),
         env,
       })
     } catch (err) {
