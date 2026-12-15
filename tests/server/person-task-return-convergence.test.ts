@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { acceptanceFixture, type AcceptanceFixture } from './fixtures/person-acceptance'
 
 let f: AcceptanceFixture
@@ -86,5 +87,81 @@ it('turns a stop-before-start into one terminal callback instead of a silent can
     executionId: execution.id,
     status: 'interrupted',
     error: 'Task stopped before execution',
+    stopRequested: true,
   }))
+})
+
+function turn(returnExecutionId?: string) {
+  return { sessionId: 'person-main-1', runId: randomUUID(), messages: [], returnExecutionId }
+}
+
+async function control(task_id: string, action: 'stop' | 'continue', origin = turn(), tools = f.personTaskTools(1, origin.sessionId)) {
+  const query: any = await tools.find(t => t.name === 'bot_tasks_query')!.execute({ task_id }, origin)
+  return tools.find(t => t.name === 'bot_task_control')!.execute({ task_ref: query.task.task_ref, action,
+    ...(action === 'continue' ? { message: 'Resume the same review' } : {}) }, origin)
+}
+
+it('keeps a stopped review report-only across restart, then accepts a new user turn', async () => {
+  const { task, execution } = await f.create({ title: 'Review #4046' })
+  const tools = f.personTaskTools(1, task.session_id), stopTurn = turn()
+  f.db.prepare("UPDATE person_executions SET state='running' WHERE id=?").run(execution.id)
+  expect(await control(task.id, 'stop', stopTurn, tools)).toMatchObject({ ok: true })
+  await f.tasks.acknowledgePersonStop(f.store.getPersonExecution(1, execution.id))
+  expect(await control(task.id, 'continue', stopTurn, tools)).toMatchObject({ ok: false })
+  await f.reopen()
+  const delivery = await import('../../packages/server/src/modules/studio/services/person/delivery')
+  await delivery.deliverPersonResults()
+  const callback = vi.mocked(f.runtime.deliver).mock.lastCall![0]
+  expect(callback).toMatchObject({ executionId: execution.id, stopRequested: true, status: 'interrupted' })
+  const origin = turn(execution.id)
+  expect(await control(task.id, 'continue', origin)).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } })
+  const replacement = await f.personTaskTools(1, task.session_id).find(t => t.name === 'bot_task_create')!
+    .execute({ title: 'Replacement', goal: 'Retry the same review' }, origin)
+  expect(replacement).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } })
+  expect(f.store.listPersonTasks(1)).toHaveLength(1)
+  expect(f.store.taskPersonExecutions(1, task.id)).toHaveLength(1)
+  const { addMessage } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  const reply = delivery.persistPersonDeliveryReply({ userId: 1, executionId: execution.id, claimId: callback.claimId },
+    task.session_id, () => ({ messageId: addMessage({ session_id: task.session_id, role: 'assistant', content: '已停止' }) }), [])
+  expect(reply.receipt?.state).toBe('interrupted')
+  await delivery.deliverPersonResults()
+  expect(f.runtime.deliver).toHaveBeenCalledTimes(1)
+  expect(await control(task.id, 'continue')).toMatchObject({ ok: true, execution: { state: 'queued' } })
+  expect(f.store.taskPersonExecutions(1, task.id)[0]).toMatchObject({ session_id: execution.session_id, stop_requested: 0 })
+})
+
+it('blocks a different callback from restarting a stopped task, without disabling runtime recovery', async () => {
+  const { task: stopped } = await f.create()
+  expect(await control(stopped.id, 'stop')).toMatchObject({ ok: true })
+  // Even an identical error string from a runtime is not a Stop control.
+  const { task, execution } = await terminalDelivery('interrupted')
+  const callback = turn(execution.id)
+  expect(await control(stopped.id, 'continue', callback)).toMatchObject({ ok: false })
+  expect(await control(task.id, 'continue', callback)).toMatchObject({ ok: true })
+  expect(f.store.taskPersonExecutions(1, stopped.id)).toHaveLength(1)
+})
+
+it.each([false, true])('reports only the newest of three undelivered stops, upgrading old data=%s', async upgrade => {
+  const { task } = await f.create()
+  const ids: string[] = []
+  for (let i = 0; i < 3; i++) {
+    if (i) expect(await control(task.id, 'continue')).toMatchObject({ ok: true })
+    ids.push(f.get(task.id).execution_id!)
+    expect(await control(task.id, 'stop')).toMatchObject({ ok: true })
+  }
+  if (upgrade) {
+    // Old callbacks were parked while waiting for the next execution.
+    f.db.exec('ALTER TABLE person_executions DROP COLUMN stop_requested')
+    for (let i = 0; i < 2; i++) f.db.prepare("UPDATE person_deliveries SET state='pending',wait_for_json=? WHERE execution_id=?")
+      .run(JSON.stringify([ids[i + 1]]), ids[i])
+  }
+  await f.reopen()
+  const { deliverPersonResults } = await import('../../packages/server/src/modules/studio/services/person/delivery')
+  await deliverPersonResults()
+  expect(vi.mocked(f.runtime.deliver).mock.calls.map(([r]) => r.executionId)).toEqual([ids[2]])
+  await f.reportDelivery(ids[2])
+  await deliverPersonResults()
+  expect(f.runtime.deliver).toHaveBeenCalledTimes(1)
+  expect(f.get(task.id)).toMatchObject({ status: 'open', running: 0, pending_count: 0 })
+  expect(f.store.taskPersonExecutions(1, task.id)).toHaveLength(3)
 })

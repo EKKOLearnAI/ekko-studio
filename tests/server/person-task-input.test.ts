@@ -151,6 +151,26 @@ it('leaves explicit Bot stop control able to cancel pending manual followups', a
   expect(f.runtime.stop).toHaveBeenCalledWith(execution.session_id)
 })
 
+it('drains pending input when a manual stop reaches a worker already stopping after lease expiry', async () => {
+  const { task, execution } = await f.create()
+  active(execution.id)
+  const queued = await send(task.id, request(task.id, '补充来源'))
+  f.db.prepare('UPDATE person_executions SET lease_until=0 WHERE id=?').run(execution.id)
+  await f.runner.tickPersonWork()
+  const recovering = f.store.getPersonExecution(1, execution.id)
+  expect(recovering).toMatchObject({ state: 'stopping', stop_requested: 0 })
+  await f.tasks.applyPersonTask(1, { action: 'stop', task_id: task.id, execution_id: execution.id,
+    expected_revision: f.get(task.id).revision, idempotency_key: randomUUID() })
+  await f.tasks.acknowledgePersonStop(recovering)
+  await f.runner.tickPersonWork()
+  expect(f.execute).not.toHaveBeenCalled()
+  expect(f.store.getPersonExecution(1, queued.execution.id).state).toBe('interrupted')
+  expect(f.runtime.deliver).toHaveBeenCalledTimes(1)
+  expect(f.runtime.deliver).toHaveBeenCalledWith(expect.objectContaining({ executionId: execution.id, stopRequested: true }))
+  const resumed = await send(task.id, request(task.id, '现在恢复审核'))
+  expect(resumed.execution).toMatchObject({ session_id: execution.session_id, state: 'queued', stop_requested: 0 })
+})
+
 it('keeps a genuinely separate obsolete conversation read-only', async () => {
   const { task, execution } = await f.create()
   f.db.prepare("UPDATE person_executions SET state='finished' WHERE id=?").run(execution.id)

@@ -150,6 +150,45 @@ it('sends a waiting reply while keeping the collaboration stage active without a
   expect(f.runtime.model).not.toHaveBeenCalled()
 })
 
+it('presents dispatch-time input as history before recent decisions and offers no tools on explicit stop', async () => {
+  const { addMessage } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  const { deliverPersonResults } = await import('../../packages/server/src/modules/studio/services/person/delivery')
+  const { personResultPrompt } = await import('../../packages/server/src/modules/studio/services/person/result-prompt')
+  const session_id = 'person-main-1', link = 'https://example.test/pull/4046'
+  addMessage({ session_id, role: 'user', content: link })
+  const completed = await f.create(), stopped = await f.create()
+  addMessage({ session_id, role: 'user', content: '取消审核，不合并' })
+  await f.tasks.applyPersonTask(1, { action: 'stop', task_id: stopped.task.id, execution_id: stopped.execution.id,
+    expected_revision: stopped.task.revision, idempotency_key: randomUUID() })
+  await f.run(completed.task.id)
+  await deliverPersonResults()
+  const calls = vi.mocked(f.runtime.deliver).mock.calls
+  expect(calls).toHaveLength(2)
+  for (const [result] of calls) {
+    const prompt = personResultPrompt(result)
+    const agent = await chat.createPersonChatAgent(1, session_id, { executionId: result.executionId, claimId: result.claimId })
+    const model = scripted((_step, request) => {
+      const texts = request.messages.map(m => m.content)
+      expect(texts).not.toContain(link)
+      const recent = texts.findIndex(text => text.includes('取消审核，不合并'))
+      expect(recent).toBeGreaterThanOrEqual(0)
+      const dispatch = texts.findIndex(text => text.includes('task_origin_history') && text.includes(link))
+      if (result.executionId === stopped.execution.id) {
+        expect(dispatch).toBe(-1)
+        expect(request.tools ?? []).toEqual([])
+      } else {
+        expect(dispatch).toBeGreaterThanOrEqual(0)
+        expect(dispatch).toBeLessThan(recent)
+        expect(request.tools?.some(tool => tool.name === 'bot_task_control')).toBe(true)
+      }
+      return { content: '已知悉', finishReason: 'stop' }
+    })
+    await agent.run({ messages: [...prompt.messages, { role: 'user', content: prompt.input }], modelClient: model.client,
+      signal: new AbortController().signal, toolContext: { sessionId: session_id } })
+    expect(model.requests()).toBe(1)
+  }
+})
+
 it.each(['finished','failed','interrupted'] as const)('yields to a queued %s callback, then consumes it once in a fresh model turn', async terminal => {
   const {task,execution} = await f.create()
   const {ChatRunSocket} = await import('../../packages/server/src/modules/studio/sockets/chat-run')
