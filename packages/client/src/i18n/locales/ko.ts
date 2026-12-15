@@ -481,9 +481,13 @@ export default {
   // 로그인
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: '로컬 우선 AI 워크스페이스',
     description: '계속하려면 사용자 이름과 비밀번호를 입력하세요.',
     placeholder: '액세스 토큰',
     submit: '로그인',
+    signingIn: '로그인 중...',
+    showPassword: '비밀번호 표시',
+    hidePassword: '비밀번호 숨기기',
     tokenRequired: '액세스 토큰을 입력해 주세요',
     invalidToken: '유효하지 않은 토큰입니다',
     connectionFailed: '서버에 연결할 수 없습니다',

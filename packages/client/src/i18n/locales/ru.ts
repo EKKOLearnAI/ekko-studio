@@ -469,9 +469,13 @@ export default {
 
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'Локальное ИИ-пространство',
     description: 'Введите имя пользователя и пароль для продолжения.',
     placeholder: 'Токен доступа',
     submit: 'Войти',
+    signingIn: 'Вход...',
+    showPassword: 'Показать пароль',
+    hidePassword: 'Скрыть пароль',
     tokenRequired: 'Введите токен доступа',
     invalidToken: 'Недействительный токен',
     connectionFailed: 'Не удалось подключиться к серверу',

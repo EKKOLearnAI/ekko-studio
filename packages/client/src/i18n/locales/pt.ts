@@ -481,9 +481,13 @@ export default {
   // Login
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'Espaço de trabalho IA local',
     description: 'Insira seu nome de usuário e senha para continuar.',
     placeholder: 'Token de acesso',
     submit: 'Entrar',
+    signingIn: 'Entrando...',
+    showPassword: 'Mostrar senha',
+    hidePassword: 'Ocultar senha',
     tokenRequired: 'Por favor, insira seu token de acesso',
     invalidToken: 'Token inválido',
     connectionFailed: 'Não foi possível conectar ao servidor',

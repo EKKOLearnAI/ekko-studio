@@ -469,9 +469,13 @@ export default {
   // Login
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'مساحة عمل ذكاء اصطناعي محلية',
     description: 'أدخل اسم المستخدم وكلمة المرور للمتابعة.',
     placeholder: 'رمز الوصول',
     submit: 'تسجيل الدخول',
+    signingIn: 'جارٍ تسجيل الدخول...',
+    showPassword: 'إظهار كلمة المرور',
+    hidePassword: 'إخفاء كلمة المرور',
     tokenRequired: 'الرجاء إدخال رمز الوصول',
     invalidToken: 'رمز غير صالح',
     connectionFailed: 'تعذّر الاتصال بالسيرفر',
