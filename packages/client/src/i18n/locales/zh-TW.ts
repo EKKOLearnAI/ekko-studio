@@ -469,9 +469,13 @@ export default {
   // 登入
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: '本機優先 AI 工作台',
     description: '輸入使用者名稱和密碼以繼續。',
     placeholder: '存取權杖',
     submit: '登入',
+    signingIn: '正在登入...',
+    showPassword: '顯示密碼',
+    hidePassword: '隱藏密碼',
     tokenRequired: '請輸入存取權杖',
     invalidToken: '權杖無效',
     connectionFailed: '無法連線至伺服器',

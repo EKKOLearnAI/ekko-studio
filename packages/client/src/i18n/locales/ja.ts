@@ -481,9 +481,13 @@ export default {
   // ログイン
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'ローカルファースト AI ワークスペース',
     description: 'ユーザー名とパスワードを入力して続行してください。',
     placeholder: 'アクセストークン',
     submit: 'ログイン',
+    signingIn: 'ログイン中...',
+    showPassword: 'パスワードを表示',
+    hidePassword: 'パスワードを隠す',
     tokenRequired: 'アクセストークンを入力してください',
     invalidToken: '無効なトークンです',
     connectionFailed: 'サーバーに接続できません',

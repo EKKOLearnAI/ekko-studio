@@ -469,9 +469,13 @@ export default {
   // 登录
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: '本地优先 AI 工作台',
     description: '输入用户名和密码以继续。',
     placeholder: '访问令牌',
     submit: '登录',
+    signingIn: '正在登录...',
+    showPassword: '显示密码',
+    hidePassword: '隐藏密码',
     tokenRequired: '请输入访问令牌',
     invalidToken: '令牌无效',
     connectionFailed: '无法连接到服务器',

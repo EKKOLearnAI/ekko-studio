@@ -481,9 +481,13 @@ export default {
   // Login
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'Lokaler KI-Arbeitsbereich',
     description: 'Geben Sie Benutzername und Passwort ein, um fortzufahren.',
     placeholder: 'Zugangs-Token',
     submit: 'Anmelden',
+    signingIn: 'Anmeldung lauft...',
+    showPassword: 'Passwort anzeigen',
+    hidePassword: 'Passwort ausblenden',
     tokenRequired: 'Bitte geben Sie Ihren Zugangs-Token ein',
     invalidToken: 'Ungultiger Token',
     connectionFailed: 'Verbindung zum Server nicht moglich',

@@ -1017,9 +1017,6 @@
       "unowned-background | .mobile-backdrop | background: rgba(0, 0, 0, 0.4)": 1,
       "literal-color | .hamburger-btn | box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1)": 1
     },
-    "packages/client/src/views/LoginView.vue": {
-      "unowned-background | .login-view | background: $bg-primary": 1
-    },
     "packages/client/src/views/ekko/MemoryView.vue": {
       "literal-color | .relationship-legend__item--revision | color: #f59e42": 1,
       "literal-color | .relationship-legend__item--source | color: #4f8cff": 1,

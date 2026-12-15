@@ -581,9 +581,13 @@ export default {
 
   login: {
     title: 'Ekko Studio',
+    workspaceTagline: 'Yerel Öncelikli Yapay Zeka Çalışma Alanı',
     description: 'Devam etmek için kullanıcı adınızı ve parolanızı girin.',
     placeholder: 'Erişim belirteci',
     submit: 'Giriş yap',
+    signingIn: 'Giriş yapılıyor...',
+    showPassword: 'Parolayı göster',
+    hidePassword: 'Parolayı gizle',
     tokenRequired: 'Lütfen erişim belirtecinizi girin',
     invalidToken: 'Geçersiz belirteç',
     connectionFailed: 'Sunucuya bağlanılamıyor',
