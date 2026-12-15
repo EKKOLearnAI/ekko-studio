@@ -42,13 +42,13 @@ async function runtime(version: string) {
   return { ctx, implementation, AcpSession, live, sessions: dependencies.sessions }
 }
 
-for (const version of ['0.2.1-rc.5', '0.2.2-rc.1']) {
+for (const version of ['0.2.1-rc.5', '0.2.2-rc.1', '0.3.0-rc.2']) {
   it(`${version}: persists explicit presets, restores saved presets after default changes, and enforces permissions`, async () => {
     const { ctx, implementation, sessions } = await runtime(version)
     const created = await implementation.newSession({ cwd: '/workspace', mcpServers: [], _meta: { agentPreset: 'chosen' } })
     expect(ctx.agentPresets.mount).toHaveBeenLastCalledWith(expect.anything(), 'chosen')
     const options = ctx.agents.create.mock.calls[0][0]
-    expect(options.meta.agentPreset).toBe('chosen')
+    expect(options.meta).toMatchObject({ cwd: '/workspace', agentPreset: 'chosen' })
     sessions.clear() // A restarted ACP bridge has no live session records.
     ctx.agentPresets.defaultId = 'changed'
     await implementation.resumeSession({ sessionId: created.sessionId, cwd: '/workspace' })
@@ -74,8 +74,21 @@ for (const version of ['0.2.1-rc.5', '0.2.2-rc.1']) {
   })
   it(`${version}: rejects missing or duplicated critical integration seams`, async () => {
     const source = await fixture(version)
-    const point = 'meta: { cwd: options.cwd },'
-    expect(() => adaptDshAcpSource(source.replace(point, 'meta: {},'), version)).toThrow(/preset persistence/)
-    expect(() => adaptDshAcpSource(source + point, version)).toThrow(/preset persistence/)
+    const point = version === '0.3.0-rc.2' ? 'meta: { cwd },' : 'meta: { cwd: options.cwd },'
+    expect(() => adaptDshAcpSource(source.replace(point, 'meta: {},'), version)).toThrow(/preset persistence.*found 0/)
+    for (const extra of ['meta: { cwd: options.cwd },', 'meta: { cwd },']) {
+      expect(() => adaptDshAcpSource(source + extra, version)).toThrow(/preset persistence.*found 2/)
+    }
   })
 }
+
+it('keeps the workspace path resolved by ACP when saving and resuming a preset', async () => {
+  const { ctx, implementation, sessions } = await runtime('0.3.0-rc.2')
+  const fs = { resolve: async (cwd: string) => `/resolved${cwd}`, processPath: (path: string) => path }
+  ctx.get = (name: string) => name === 'fs' ? fs : undefined
+  const { sessionId } = await implementation.newSession({ cwd: '/workspace', mcpServers: [], _meta: { agentPreset: 'chosen' } })
+  expect(ctx.agents.create.mock.calls[0][0].meta).toEqual({ cwd: '/resolved/workspace', agentPreset: 'chosen' })
+  sessions.clear()
+  await implementation.resumeSession({ sessionId, cwd: '/resolved/workspace' })
+  expect(ctx.agentPresets.mount).toHaveBeenLastCalledWith(expect.anything(), 'chosen')
+})

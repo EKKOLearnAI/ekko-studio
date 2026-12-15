@@ -17,11 +17,11 @@ Candidates are resolved to an exact release and installed into separate prefixes
 Studio adapts ACP, resolves imports against that candidate, checks the configured
 Web profile, and starts a clean ACP runtime without copying profile credentials for an initialize
 handshake before atomically switching the active selection. Failed probes keep
-the active installation and pin unchanged. Adapter revision 5 is tested with
-ACP `0.2.1-rc.5` and `0.2.2-rc.1`; missing or ambiguous required seams still reject
-activation. This is capability checking, not a promise about future releases or
-all third-party Web plugins. The candidate's clean startup excludes user plugins;
-custom composition is checked without running it. No model inference occurs.
+the active installation and pin unchanged. Adapter revision 8 is tested with
+ACP `0.2.1-rc.5`, `0.2.2-rc.1` and `0.3.0-rc.2`. Studio saves the selected preset
+alongside the workspace path ACP resolved for the session. Missing or ambiguous
+integration points still block activation. The probe starts without user plugins
+and checks custom composition without running it. It makes no model calls.
 
 The install endpoint also accepts an optional JSON body, for DSH only:
 `{"version":"0.2.2-rc.1"}`, `{"version":"latest"}`, or `{"rollback":true}`.
@@ -112,10 +112,13 @@ Native format reference: [DeepSeek Harness source, dsh-v0.1.5-rc.1](https://gith
 
 Validate the Web-backed production path with `DSH_WEB_REAL=1 DSH_WEB_COMMAND=/absolute/path/to/dsh npx vitest run tests/server/dsh-web-real.test.ts`. It uses temporary native Web bundles/presets and a local model fixture, including real tool calls and writes outside the workspace; no model credentials or external model requests are needed.
 
-Run that command together with `tests/server/dsh-settings-real.test.ts` against
-both the legacy `0.1.5-rc.2` and registry-based `0.1.7-rc.2` installations. The
-browser check saves native plugin settings, changes the default preset, restarts
-the management host and verifies persistence in the native source home.
+To test plugin configuration startup, run
+`DSH_WEB_COMMAND=/absolute/path/to/dsh npx vitest run tests/server/dsh-management.test.ts`.
+The test starts DSH with an empty temporary home, checks the authenticated Web
+frontend and reads presets while keeping the first frame active. DSH
+`0.2.2-rc.1` provides the login URL through the connection service. In
+`0.3.0-rc.2`, Studio requests it through the native `webserver/entry-url`
+event. Both paths require a browser token for the owned loopback listener.
 
 DSH skill format handling lives in `services/dsh/skills.ts` and is registered at bootstrap through Studio’s generic skill-file provider interface. Shared skill write protection belongs to Studio’s common file-access policy.
 
