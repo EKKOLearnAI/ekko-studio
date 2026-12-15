@@ -8,7 +8,7 @@ import { DshPluginError } from './errors'
 
 // New releases can use the adapter when the required integration seams remain
 // compatible. Record the source hash for diagnostics, never as an allowlist.
-export const DSH_ACP_ADAPTER_REVISION = 7
+export const DSH_ACP_ADAPTER_REVISION = 8
 
 export async function writeDshAcpAdapter(installation: string, destination: string, acpAppDirectory: string) {
   // ACP belongs to the selected bundle and may be nested beneath it. Resolve
@@ -45,7 +45,12 @@ export function adaptDshAcpSource(source: string, version: string): string {
   }
   option('\t\t\t\t\t', 'params._meta?.agentPreset')
   option('\t\t\t\t\t\t', 'agentPreset')
-  replace('preset persistence', 'meta: { cwd: options.cwd },', 'meta: { cwd: options.cwd, agentPreset: options.agentPreset },')
+  // ACP 0.3 resolves cwd through its filesystem service before creating the
+  // session. Keep that resolved path for the workspace check on resume.
+  replaceVariants('preset persistence', [
+    ['meta: { cwd: options.cwd },', 'meta: { cwd: options.cwd, agentPreset: options.agentPreset },'],
+    ['meta: { cwd },', 'meta: { cwd, agentPreset: options.agentPreset },'],
+  ])
   const mount = 'await mountAcpMcpServers(agentCtx, options.mcpServers, options.cwd);'
   replace('preset mounting', mount, mount + '\nawait ctx.agentPresets.mount(agentCtx, options.agentPreset);', agentFactory ? 1 : 2)
   const resumable = agentFactory

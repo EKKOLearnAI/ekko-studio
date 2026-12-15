@@ -49,12 +49,27 @@ window.__ModuleLoader__.load({id:'studio-dsh-ui',factory(require){
 }});
 ` }
 export const DSH_UI_SLOT_CLIENT = dshUiSlotClient()
+export const DSH_UI_ENTRY_UNAVAILABLE = 'STUDIO_DSH_UI_ENTRY_UNAVAILABLE'
 
 /** Native backend publishes its own authenticated URL only to the owning pipe. */
 export const DSH_UI_SLOT_HOST = String.raw`
 export const inject=['connection','webServer'];
 export function apply(ctx){
-  Promise.resolve(ctx.get('loader').await()).then(()=>console.log('STUDIO_DSH_UI_READY:'+ctx.connection.authenticatedUrl('http://127.0.0.1:'+ctx.webServer.port)));
+  Promise.resolve(ctx.get('loader').await()).then(() => {
+    const origin = 'http://127.0.0.1:' + ctx.webServer.port;
+    const entries = [];
+    if (typeof ctx.connection.authenticatedUrl === 'function') {
+      entries.push({ open: true, url: ctx.connection.authenticatedUrl(origin) });
+    } else {
+      // DSH 0.3 delegates browser entry URLs to the Web authentication providers.
+      ctx.emit(ctx.webServer, 'webserver/entry-url', origin, entries);
+    }
+    const prefix = origin + '/?token=';
+    const entry = entries.find(({ open, url }) => open && typeof url === 'string'
+      && url.startsWith(prefix) && /^[^\s&#]+$/.test(url.slice(prefix.length)));
+    if (!entry) throw new Error('No local DSH browser entry');
+    console.log('STUDIO_DSH_UI_READY:' + entry.url);
+  }).catch(() => console.log('${DSH_UI_ENTRY_UNAVAILABLE}'));
 }
 `
 
