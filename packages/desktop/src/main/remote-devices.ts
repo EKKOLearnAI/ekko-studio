@@ -20,6 +20,7 @@ export interface DesktopRemoteDevicesState {
 interface Settings {
   localName?: string
   peerNames?: Record<string, string>
+  networkUserId?: number
   serverUrl: string | null
   devices: DesktopRemoteDevice[]
 }
@@ -83,6 +84,7 @@ export class DesktopRemoteDevices {
         devices.push({ id: device.id, name: device.name, serverUrl })
       }
       const settings: Settings = { devices, serverUrl: normalizeRemoteServerUrl(data.serverUrl) }
+      if (Number.isSafeInteger(data.networkUserId) && data.networkUserId > 0) settings.networkUserId = data.networkUserId
       if (data.localName !== undefined) settings.localName = deviceName(data.localName)
       if (data.peerNames !== undefined) {
         if (!data.peerNames || typeof data.peerNames !== 'object' || Array.isArray(data.peerNames)) return fail('LOAD_FAILED')
@@ -126,6 +128,14 @@ export class DesktopRemoteDevices {
     } finally {
       try { rmSync(temporary, { force: true }) } catch { /* preserve the original persistence error */ }
     }
+  }
+
+  // Only the local main process can change the reconnect preference. A saved
+  // tsnet identity alone also exists after a deliberate disconnect.
+  get networkUserId() { return this.settings.networkUserId }
+
+  set networkUserId(networkUserId: number | undefined) {
+    if (networkUserId !== this.settings.networkUserId) this.persist({ ...this.settings, networkUserId })
   }
 
   state(): DesktopRemoteDevicesState {

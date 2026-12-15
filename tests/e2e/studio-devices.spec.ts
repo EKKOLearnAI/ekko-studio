@@ -62,6 +62,61 @@ async function setup(page: Page, password = false, role = 'super_admin') {
   await page.goto('/__studio_devices__#/hermes/connections?tab=remote&keep=1')
 }
 
+test('the main app requests a background resume on sign-in and on relaunch without opening the devices panel', async ({ page }) => {
+  const token = 'test.' + Buffer.from(JSON.stringify({ role: 'super_admin', sub: '1' })).toString('base64url') + '.fixture'
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      hermesDesktop: {
+        isDesktop: true, windowKind: 'main',
+        studioNetwork: { resume: async () => { sessionStorage.resumes = Number(sessionStorage.resumes || 0) + 1 } },
+      },
+    })
+  })
+  await page.routeWebSocket('**/socket.io/**', () => {})
+  await page.route(url => url.pathname.startsWith('/api/') || url.pathname === '/health', route => {
+    const data: Record<string, unknown> = {
+      '/health': { status: 'ok' },
+      '/api/auth/status': { hasPasswordLogin: true, hasUsers: true },
+      '/api/auth/login': { token, userId: 1, theme: {} },
+      '/api/auth/me': { user: { id: 1, username: 'Tester', role: 'super_admin' } },
+      '/api/navigation': { items: ['studioPlugins', 'connections'] },
+      '/api/studio/plugins': { revision: 1, plugins: [] },
+      '/api/studio/plugins/events': { generation: 'test', cursor: 0, events: [] },
+      '/api/hermes/profiles': { profiles: [{ name: 'default', active: true }] },
+      '/api/hermes/available-models': {
+        groups: [{ provider: 'fixture', models: ['model'], has_api_key: true }], allProviders: [], default: 'model', default_provider: 'fixture',
+      },
+    }
+    return route.fulfill({ json: data[new URL(route.request().url()).pathname] ?? {} })
+  })
+  const resumes = () => page.evaluate(() => Number(sessionStorage.resumes || 0))
+  await page.goto('/#/home')
+  await expect(page.locator('.login-form')).toBeVisible()
+  expect(await resumes()).toBe(0)
+  await page.locator('.login-form input[type=text]').fill('Tester')
+  await page.locator('.login-form input[type=password]').fill('fixture')
+  await page.locator('.login-form button').click()
+  await expect(page).toHaveURL(/#\/studio\/plugins/)
+  await expect.poll(resumes).toBe(1)
+  await page.reload()
+  await expect.poll(resumes).toBe(2)
+})
+
+test('a failed background connection can be cancelled without starting it again', async ({ page }) => {
+  await setup(page)
+  const network = page.getByTestId('studio-network')
+  await expect(network.getByText('开启组网')).toBeVisible()
+  await page.evaluate(() => {
+    const api = (window as any).hermesDesktop.studioNetwork
+    api.state = () => ({ phase: 'failed', reconnect: true, peers: [] })
+  })
+  await page.getByRole('button', { name: /刷新/ }).click()
+  await expect(network).toContainText('启动都会自动重连')
+  await network.getByRole('button', { name: '取消自动重连' }).click()
+  await expect(network.getByText('开启组网')).toBeVisible()
+  await expect(network.getByText('取消自动重连')).toHaveCount(0)
+})
+
 test('one Studio tab retains saved devices alongside discovered peers and opens either without switching', async ({ page }, testInfo) => {
   await setup(page)
   const panel = page.getByTestId('remote-devices-panel')

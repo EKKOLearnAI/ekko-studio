@@ -484,7 +484,7 @@ async function handleResetDefaultLogin() {
   showMainWindow()
 
   try {
-    studioNetwork.stop()
+    studioNetwork.disconnect()
     await clearWebLoginSession()
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(splashHtml(t('loginReset.resetting')))

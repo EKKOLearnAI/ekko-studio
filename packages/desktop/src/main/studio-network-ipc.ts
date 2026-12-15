@@ -59,6 +59,11 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     windows.clear()
   })
 
+  function disconnect() {
+    network.stop()
+    devices().networkUserId = undefined
+  }
+
   function localOrigin(event: IpcMainInvokeEvent) {
     const { contents, localURL } = context()
     if (!contents || !localURL || event.sender !== contents || event.senderFrame !== contents.mainFrame
@@ -71,21 +76,33 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     const origin = localOrigin(event)
     const current = generation
     if (typeof token !== 'string' || !token || token.length > 8192) throw new Error('NETWORK_FORBIDDEN')
-    const response = await fetch(origin + (op === 'start' ? '/api/auth/private-network' : '/api/auth/me'), {
+    if (op === 'resume' && (network.running || !devices().networkUserId)) return
+    const starting = op === 'start' || op === 'resume'
+    const response = await fetch(origin + (starting ? '/api/auth/private-network' : '/api/auth/me'), {
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
       headers: { Authorization: 'Bearer ' + token },
     })
     if (!response.ok) throw new Error('NETWORK_FORBIDDEN')
-    const auth = await response.json() as { user?: {role?: string}; ready?: boolean }
-    if (current !== generation || origin !== localOrigin(event) || auth.user?.role !== 'super_admin') {
+    const auth = await response.json() as { user?: { id?: number; role?: string }; ready?: boolean }
+    // If the helper died during authorization, a pending disconnect must
+    // still erase the preference, but must never stop a replacement node.
+    const stale = current !== generation && (op !== 'stop' || network.running)
+    if (stale || origin !== localOrigin(event) || auth.user?.role !== 'super_admin') {
       throw new Error('NETWORK_FORBIDDEN')
     }
-    if (op === 'stop') network.stop()
-    if (op === 'start') {
+    if (op === 'stop') disconnect()
+    if (starting) {
+      const userId = auth.user.id
+      if (op === 'resume' && userId !== devices().networkUserId) return
       if (!auth.ready) throw new Error('NETWORK_PASSWORD')
       const proxies = await controlProxies(url => event.sender.session.resolveProxy(url))
       if (current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_FORBIDDEN')
-      network.start(Number(new URL(origin).port), proxies)
+      const remember = op === 'start' && userId ? () => {
+        try { devices().networkUserId = userId }
+        catch { console.warn('[desktop] could not save the private network reconnect preference') }
+      } : undefined
+      network.start(Number(new URL(origin).port), proxies, { resume: op === 'resume', onOnline: remember })
+      if (op === 'resume') return
     }
     if (op !== 'open') {
       const state = await network.state(op === 'login' ? url => shell.openExternal(url) : undefined)
@@ -94,7 +111,8 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
         if (!device || generation !== current || origin !== localOrigin(event)) throw new Error('REMOTE_DEVICE_NOT_FOUND')
         devices().renamePeer(device, name, savedId)
       }
-      return { ...state, peers: state.peers.map(item => ({ ...item, name: devices().peerAlias(item) })) }
+      const reconnect = !!auth.user.id && auth.user.id === devices().networkUserId
+      return { ...state, reconnect, peers: state.peers.map(item => ({ ...item, name: devices().peerAlias(item) })) }
     }
 
     if (typeof peer !== 'string' || !peer || peer.length > 128) throw new Error('NETWORK_UNAVAILABLE')
@@ -171,6 +189,7 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
       open: async (peer: string) => { await menuRequest('open', peer) },
     },
     stop: () => network.stop(),
+    disconnect,
     refreshNames() {
       for (const { window, peer } of windows.values()) {
         if (!window.isDestroyed()) labelDeviceWindow(window, devices().peerName(peer))

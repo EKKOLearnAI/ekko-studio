@@ -17,10 +17,20 @@ function desktopWindowKind(): DesktopWindowKind {
 // Set by the main process when the desktop points at a remote Web UI
 // deployment instead of the bundled local server.
 const REMOTE_SERVER_MODE = process.argv.includes('--hermes-remote-mode')
+let networkResume: Promise<void> | undefined
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
   ...(!REMOTE_SERVER_MODE && desktopWindowKind() === 'main' ? { studioNetwork: {
-    state: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'state', localStorage.getItem(API_KEY_LS)),
+    resume: () => {
+      networkResume = ipcRenderer.invoke('hermes-desktop:studio-network', 'resume', localStorage.getItem(API_KEY_LS))
+      return networkResume
+    },
+    state: async () => {
+      // A restored devices tab must not read "off" and stop polling while
+      // the main process is still checking permission or resolving proxies.
+      await networkResume?.catch(() => {})
+      return ipcRenderer.invoke('hermes-desktop:studio-network', 'state', localStorage.getItem(API_KEY_LS))
+    },
     start: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'start', localStorage.getItem(API_KEY_LS)),
     login: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'login', localStorage.getItem(API_KEY_LS)),
     stop: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'stop', localStorage.getItem(API_KEY_LS)),
