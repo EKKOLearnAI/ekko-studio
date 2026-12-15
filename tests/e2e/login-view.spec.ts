@@ -24,6 +24,9 @@ async function openLogin(page: Page, options: { loginHandler?: (body: { username
       }
       return route.fulfill({ status: response.status ?? 200, json: response.json })
     }
+    if (pathname === '/api/auth/locked-ips') {
+      return route.fulfill({ json: { locks: [] } })
+    }
     if (pathname === '/api/auth/me') {
       return route.fulfill({ json: { user: { id: 1, username: 'admin', role: 'super_admin' } } })
     }
@@ -41,7 +44,7 @@ async function openLogin(page: Page, options: { loginHandler?: (body: { username
     }
     return route.fulfill({ json: {} })
   })
-  await page.goto('/#/login')
+  await page.goto('/#/?redirect=%2Fhermes%2Fsettings')
   await expect(page.getByRole('heading', { name: 'Ekko Studio' })).toBeVisible()
 }
 
@@ -97,5 +100,5 @@ test('shows copyable reset commands on lockout and logs in successfully', async 
   await expect(copyBtn).toHaveAttribute('aria-label', 'Copied')
 
   await page.getByRole('button', { name: 'Login' }).click()
-  await expect(page).not.toHaveURL(/#\/login/)
+  await expect(page).toHaveURL(/#\/hermes\/settings/)
 })

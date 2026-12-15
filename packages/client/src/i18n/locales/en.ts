@@ -4072,6 +4072,14 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_45_1: "Select and archive multiple sessions at once. Restore successful items from history; failed or restricted items remain selected for retry, and running tasks continue. (#4042)",
+    new_0_8_45_2: "The reasoning effort slider uses the levels offered by the model and adds animated feedback. Keyboard controls and reduced-motion settings are supported. (#4044)",
+    new_0_8_45_3: "Updated Vite to 8.3.7 to address a development server security vulnerability. Production builds are not affected by that vulnerability. (#4047)",
+    new_0_8_45_4: "Fixed stale Antigravity account or quota information after login, account switching or logout on Linux. (#4045)",
+    new_0_8_45_5: "Fixed stopped Bot tasks potentially restarting through callbacks, and combined duplicate pending stop notifications. Users can still explicitly resume a task. (#4048)",
+    new_0_8_45_6: "Fixed DSH 0.3.0-rc.2 upgrade preflight failures and 503 errors on the plugin configuration page. (#4049)",
+    new_0_8_45_7: "After the first successful desktop network connection, Studio can restore Tailscale in the background after a restart or upgrade when the same administrator signs in. Manual disconnection cancels automatic reconnection. After upgrading from an older version, connect manually once first. (#4050)",
+    new_0_8_45_8: "The login page has improved theme layouts and form interactions, with a password visibility toggle, theme and language switches before login, and one-click copying of the lockout recovery command. (#4051)",
     new_0_8_44_1: "Each Hermes node in a workflow can select an authorized Profile and use its models and skills; otherwise it inherits the workflow Profile. Run history retains the selection. (#4038)",
     new_0_8_44_2: "The desktop device list checks whether Studio is reachable on Tailscale devices, updating the status and open action when the service is unavailable. (#4030)",
     new_0_8_44_3: "When Hermes is unavailable, performance and Profile status no longer falsely report Bridge connection errors, and invalid Profile or Gateway restarts are disabled. (#4033, #4037)",

@@ -95,7 +95,7 @@ test('the main app requests a background resume on sign-in and on relaunch witho
   expect(await resumes()).toBe(0)
   await page.locator('.login-form input[type=text]').fill('Tester')
   await page.locator('.login-form input[type=password]').fill('fixture')
-  await page.locator('.login-form button').click()
+  await page.locator('.login-form button[type=submit]').click()
   await expect(page).toHaveURL(/#\/studio\/plugins/)
   await expect.poll(resumes).toBe(1)
   await page.reload()
