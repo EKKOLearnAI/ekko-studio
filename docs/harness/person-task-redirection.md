@@ -38,9 +38,22 @@ reported as a scope conflict rather than silently rewriting those criteria.
 Linked verification callbacks carry the associated development execution's
 manual request as context while retaining their own execution identity.
 
-Bot-originated executions retain their existing callback receipt, instructions,
-acceptance/repair progression and flow routing. Unmarked historical receipts
-are not retrospectively inferred to be manual or rewritten on replay.
+Ordinary result callbacks present the saved dispatch as historical data before
+recent conversation evidence. The final input is the host receipt. Follow-up
+tasks do not inherit the receipt as a new user message.
+
+## Explicit cancellation
+
+The Bot stop control and the task-detail Stop button record the stop on the
+execution before aborting the worker. After acknowledgement, the Bot can report
+the stop once with no tools, memory writes or wait dependencies. The latest
+stop replaces earlier undelivered stop notices for that task. The execution
+history, committed receipts and other tasks remain intact.
+
+The stopping turn and background callbacks cannot restart the stopped task.
+A new user turn or task-detail message can resume it after acknowledgement.
+An existing schedule retains its future triggers. Runtime interruptions and
+direction corrections keep their own recovery paths.
 
 ## Stop before sending in the same conversation
 
@@ -103,7 +116,8 @@ on the native runtime's termination guarantee; performed actions cannot be undon
 by host cancellation.
 
 Run person-task-redirection and person-task-input service tests, both acceptance
-regression suites, person-manual-result integration tests, person-result-prompt
-tests and person-task-redirection Playwright tests. Check actual
+regression suites, person-manual-result, person-task-return-convergence,
+person-task-wait, person-result-prompt and person-task-redirection Playwright
+tests. Check actual
 session identity, uninterrupted history/composer, latest authoritative input,
 stop/unwind barriers, stale callbacks, retries and same-direction queue behavior.

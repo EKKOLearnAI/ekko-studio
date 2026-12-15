@@ -3,6 +3,29 @@ import { initPersonAcceptanceTables } from './person-acceptance-schema'
 import { initPersonContextTables } from './person-context-schema'
 import { initPersonStageTables } from './person-stage-schema'
 
+/** Old versions only persisted these host errors. Recover undelivered stops
+ * once. New executions record explicit intent independently of error text. */
+function migrateStopRequests(db: DatabaseSync) {
+  db.exec('SAVEPOINT person_stop_requests')
+  try {
+    db.exec(`ALTER TABLE person_executions ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
+      UPDATE person_executions SET stop_requested=1 WHERE state='interrupted'
+        AND error IN ('Task stopped before execution','Task stopped before completion')
+        AND id IN (SELECT execution_id FROM person_deliveries WHERE state IN ('waiting','pending','queued'));
+      WITH notices AS (
+        SELECT id, ROW_NUMBER() OVER (PARTITION BY owner_user_id,task_id ORDER BY rowid DESC) AS position
+        FROM person_executions WHERE stop_requested=1
+      )
+      UPDATE person_deliveries SET wait_for_json='[]',
+        state=CASE WHEN execution_id IN (SELECT id FROM notices WHERE position>1) THEN 'cancelled' ELSE state END
+        WHERE execution_id IN (SELECT id FROM notices);`)
+    db.exec('RELEASE person_stop_requests')
+  } catch (error) {
+    db.exec('ROLLBACK TO person_stop_requests; RELEASE person_stop_requests')
+    throw error
+  }
+}
+
 /** Models and goals belong to a conversation; memory and execution presets belong to the account. */
 export function initPersonTables(db: DatabaseSync): void {
   // Person has not shipped. Discard the former worker-only schedules instead of
@@ -118,6 +141,7 @@ export function initPersonTables(db: DatabaseSync): void {
     ON person_task_returns(owner_user_id, execution_id, callback_return_id)
     WHERE callback_return_id IS NOT NULL`)
   const executionColumns = db.prepare('PRAGMA table_info(person_executions)').all()
+  if (!executionColumns.some(column => column.name === 'stop_requested')) migrateStopRequests(db)
   for (const [name, definition] of Object.entries({
     queue_priority: 'INTEGER NOT NULL DEFAULT 0',
     insertion_queue_id: "TEXT NOT NULL DEFAULT ''",

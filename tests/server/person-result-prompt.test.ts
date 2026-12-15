@@ -19,7 +19,7 @@ it('tells the Bot which manual instruction produced the result while preserving 
   expect(prompt.receipt).toContain(returned.output)
   expect(prompt.input).toContain('current instruction for its identified execution')
   expect(prompt.input).toContain('not proof that a changed target is an error')
-  expect(prompt.input).not.toContain('Report its result or failure using the original request below')
+  expect(prompt.input).not.toContain('complete any still-authorized handoff')
   expect(prompt.messages.slice(0, -1)).toEqual(returned.origin.messages)
   expect(prompt.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('这次查贵阳天气') })
   expect(returned.origin.messages).toHaveLength(1)
@@ -30,10 +30,19 @@ it('preserves the ordinary Bot receipt, instructions and original history', () =
   const prompt = personResultPrompt(returned)
   expect(JSON.parse(prompt.receipt)).toEqual({ task_id: returned.taskId, execution_id: returned.executionId, title: returned.title,
     status: returned.status, output: returned.output, error: '' })
-  expect(prompt.input).toContain('Report its result or failure using the original request below')
+  expect(prompt.input).toContain('The original request is historical context')
   expect(prompt.input).toContain('bot_flow_create')
   expect(prompt.messages).toBe(returned.origin.messages)
   expect(prompt.processing).toBeUndefined()
+})
+
+it('only reports a confirmed stop, even for a manual adjustment with a saved route', () => {
+  const prompt = personResultPrompt(result({ status: 'interrupted', stopRequested: true, manualFollowup,
+    flow: { index: 0, total: 2, stopped: false, completed: false, next_session_id: 'reviewer' } }))
+  expect(prompt.messages).toEqual([])
+  expect(prompt.processing).toBeUndefined()
+  expect(JSON.parse(prompt.receipt)).toMatchObject({ status: 'interrupted', stop_requested: true })
+  expect(prompt.input).not.toMatch(/查询厦门天气|这次查贵阳天气|bot_task_control|bot_flow_create/)
 })
 
 it.each([false, true])('keeps explicit acceptance instructions; automatic=%s', automatic => {

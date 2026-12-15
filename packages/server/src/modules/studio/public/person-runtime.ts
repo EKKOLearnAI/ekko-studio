@@ -41,6 +41,7 @@ export interface PersonResultDelivery {
   taskId: string
   title: string
   status: string
+  stopRequested?: boolean
   output: string
   error: string
   /** User adjustment bound to one execution, including on its linked review callback. */

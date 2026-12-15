@@ -28,15 +28,26 @@ function requestStop(userId: number, taskId: string, executionId: string) {
   const task = getPersonTask(userId, taskId)
   if (run.task_id !== taskId || task.execution_id !== run.id) throw personError('Execution changed; query the task again', 409)
   if (!['pending','queued','starting','running','waiting_person','waiting_user','waiting_approval','stopping'].includes(run.state)) throw personError('Execution is no longer running', 409)
-  if (run.state !== 'stopping') {
+  // Record intent before aborting. Runtime recovery also uses "stopping", but
+  // only an explicit stop fences subsequent work from background callbacks.
+  const db = personDb()
+  db.prepare("UPDATE person_executions SET stop_requested=1 WHERE task_id=? AND (id=? OR state='pending')").run(taskId, run.id)
+  if (run.state !== 'stopping' || !run.stop_requested) {
     const now = Date.now()
-    const db = personDb()
     const stopBeforeStart = ['pending','queued'].includes(run.state)
     db.prepare("UPDATE person_task_redirects SET state='cancelling',updated_at=? WHERE task_id=? AND state='waiting'").run(now,taskId)
-    db.prepare('UPDATE person_executions SET state=?,generation=generation+1,updated_at=? WHERE id=?')
-      .run(['pending','queued'].includes(run.state) ? 'interrupted' : 'stopping', now, run.id)
-    db.prepare("UPDATE person_deliveries SET state='cancelled',updated_at=? WHERE execution_id IN (SELECT id FROM person_executions WHERE task_id=? AND state='pending') AND execution_id!=?")
-      .run(now, taskId, run.id)
+    // An explicit stop can arrive while lease recovery is already stopping the
+    // worker. Keep its in-flight acknowledgement valid and still drain the queue.
+    if (run.state !== 'stopping') {
+      db.prepare('UPDATE person_executions SET state=?,generation=generation+1,updated_at=? WHERE id=?')
+        .run(stopBeforeStart ? 'interrupted' : 'stopping', now, run.id)
+    }
+    // Discard queued input and supersede undelivered stop notices together.
+    // Already reported stops, successful results and unrelated failures survive.
+    db.prepare(`UPDATE person_deliveries SET state='cancelled',updated_at=?
+      WHERE state IN ('waiting','pending','queued') AND execution_id!=? AND execution_id IN (
+        SELECT id FROM person_executions WHERE task_id=? AND (state='pending' OR (state='interrupted' AND stop_requested=1))
+      )`).run(now, run.id, taskId)
     db.prepare("UPDATE person_executions SET state='interrupted',generation=generation+1,updated_at=? WHERE task_id=? AND state='pending'").run(now, taskId)
     if (stopBeforeStart) {
       db.prepare("UPDATE person_executions SET error=? WHERE id=? AND state='interrupted' AND error=''")
@@ -139,7 +150,7 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
   if(action==='record_acceptance' && boundTask) throw personError('Only the user-facing Bot can record acceptance',403)
   const decision=action==='record_acceptance' ? await prepareBotAcceptanceDecision(userId,getPersonTask(userId,String(input.task_id)),input,origin) : undefined
   const result = personOperation(userId, `task:${key}`, operationInput, () => {
-    assertPersonDeliveryOrigin(userId,origin)
+    assertPersonDeliveryOrigin(userId, origin, typeof input.task_id === 'string' ? input.task_id : undefined)
     if (origin) requireProjectPeer(userId, origin.sessionId, targetSession)
     if (acceptance?.reviewer_session_id) requireProjectPeer(userId, targetSession, acceptance.reviewer_session_id)
     if (action === 'adopt' && requirePersonSession(userId, targetSession).project_id) throw personError('This goal has no project', 403)
@@ -194,7 +205,13 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
     }
     if (action === 'advance') return advancePersonFlow(task, input.message, origin)
     if (action === 'stop') {
-      if (task.execution_state==='finished' && cancelBotAcceptance(task,'Acceptance stopped by user')) return {task:getPersonTask(userId,task.id)}
+      if (task.execution_state==='finished' && cancelBotAcceptance(task,'Acceptance stopped by user')) {
+        // The development worker finished, but its current verifier may still return.
+        personDb().prepare(`UPDATE person_executions SET stop_requested=1 WHERE id=? OR id IN (
+          SELECT verification_execution_id FROM person_acceptance_attempts WHERE execution_id=? ORDER BY ordinal DESC LIMIT 1
+        )`).run(task.execution_id!,task.execution_id!)
+        return {task:getPersonTask(userId,task.id)}
+      }
       return requestStop(userId, task.id, personText(input.execution_id, 'execution_id', 100))
     }
     const closingReturnedStageChild = action === 'close' && personTaskStage(userId,task.id)

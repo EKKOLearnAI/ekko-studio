@@ -93,7 +93,7 @@ export function persistPersonDeliveryReply<T extends { messageId: number | undef
       throw personError('Result callback is no longer current',409)
     }
     const db = personDb(), run = getPersonExecution(userId,executionId)
-    if (waitFor !== undefined) {
+    if (waitFor !== undefined && !run.stop_requested) {
       const reply = writeReply()
       if (!reply.messageId) throw Error('Could not persist the task waiting reply')
       deferAutomaticReview(run)
@@ -149,8 +149,17 @@ export function personDeliveryCurrent(userId: number, executionId: string, expec
   return !flow?.stopped && !flow?.completed && ownsPersonSession(userId, getSession(task.session_id)) && ['finished','failed','interrupted'].includes(run.state) && task.status !== 'closed' && task.requirements_revision === run.requirements_revision
 }
 /** Recheck under the mutation transaction, after any model/resource validation awaits. */
-export function assertPersonDeliveryOrigin(userId: number, origin?: PersonTaskOrigin) {
-  if (origin?.returnExecutionId && !personDeliveryCurrent(userId,origin.returnExecutionId,origin.acceptanceReturnId || '')) throw personError('Result callback is no longer current',409)
+export function assertPersonDeliveryOrigin(userId: number, origin?: PersonTaskOrigin, targetTaskId?: string) {
+  if (!origin?.returnExecutionId) return
+  if (!personDeliveryCurrent(userId,origin.returnExecutionId,origin.acceptanceReturnId || '')) throw personError('Result callback is no longer current',409)
+  const source = getPersonExecution(userId, origin.returnExecutionId)
+  // A callback from a different task may also have queried the stopped task.
+  // Re-read both fences inside the mutation transaction, after all awaits.
+  const stopped = (id: string) => personDb().prepare(`SELECT stop_requested FROM person_executions
+    WHERE owner_user_id=? AND task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`).get(userId, id)?.stop_requested
+  if (source.stop_requested || stopped(source.task_id) || (targetTaskId && stopped(targetTaskId))) {
+    throw personError('A stopped task requires a new user request. Only report the result.', 403)
+  }
 }
 export async function deliverPersonResults() {
   const db = personDb()
@@ -202,6 +211,7 @@ export async function deliverPersonResults() {
       const manualFollowup = ownFollowup || (development ? JSON.parse(String(development.origin_json)).manualFollowup as PersonResultDelivery['manualFollowup'] : undefined)
       await personRuntime().deliver({ user, origin, executionId: run.id, claimId, taskId: task.id, title: task.title,
         status: run.state, output: run.output.slice(0,12000), error: run.error.slice(0,2000),
+        ...(run.stop_requested ? { stopRequested: true } : {}),
         acceptance, ...(manualFollowup ? { manualFollowup } : {}),
         ...(context.flow ? { returnExpectation: context.return_expectation, flow: context.flow } : {}) })
     } catch (error) { retryPersonDelivery({userId,executionId:run.id,claimId,acceptanceReturnId:origin.acceptanceReturnId},String(error)) }

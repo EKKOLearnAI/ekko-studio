@@ -54,7 +54,10 @@ export async function ensurePersonSession(userId: number, id: string) {
 export async function createPersonChatAgent(userId: number, sessionId: string, returned?: PersonResultIdentity & {claimId?: string}, stageDeliveryId?: string) {
   const returnExecutionId = returned?.executionId
   const session = requirePersonSession(userId, sessionId)
-  const returnOrigin = returnExecutionId ? personDb().prepare('SELECT origin_json FROM person_deliveries WHERE execution_id=? AND owner_user_id=?').get(returnExecutionId,userId) : undefined
+  const returnOrigin = returnExecutionId ? personDb().prepare(`SELECT d.origin_json,e.stop_requested FROM person_deliveries d
+    JOIN person_executions e ON e.id=d.execution_id AND e.owner_user_id=d.owner_user_id
+    WHERE d.execution_id=? AND d.owner_user_id=?`).get(returnExecutionId,userId) : undefined
+  const stopNotice = Boolean(returnOrigin?.stop_requested)
   const stageContext: PersonStageContext | undefined = stageDeliveryId ? stageDeliveryContext(userId,stageDeliveryId)
     : returnOrigin ? JSON.parse(String(returnOrigin.origin_json)).stage : undefined
   const stage = stageContext ? assertPersonStage(userId,stageContext,sessionId) : undefined
@@ -68,7 +71,7 @@ export async function createPersonChatAgent(userId: number, sessionId: string, r
   if (!factory) throw personError('Person chat runtime unavailable', 503)
   const context = createPersonContext(userId, sessionId, contextTokens)
   const throughMessageId = Number(personDb().prepare('SELECT COALESCE(MAX(id),0) AS id FROM messages WHERE session_id=?').get(sessionId)!.id)
-  const returnMemoryInput = returnExecutionId ? () => personReturnMemoryInput(userId, sessionId, returnExecutionId) : undefined
+  const returnMemoryInput = returnExecutionId && !stopNotice ? () => personReturnMemoryInput(userId, sessionId, returnExecutionId) : undefined
   const summaryRunId = randomUUID()
   let summaryCall = 0, requestedAt = Date.now()
   const boundAgent = settings.defaultAgentId
@@ -78,20 +81,22 @@ export async function createPersonChatAgent(userId: number, sessionId: string, r
     ? `\nBound execution Agent for this conversation: ${JSON.stringify({ id: boundAgent.id, name: boundAgent.name, runtime: boundAgent.selection.runtime, description: boundAgent.description })}.
 This conversation is bound to this execution Agent instead of smart matching. The host automatically routes every new background task (bot_task_create / adopt) to this bound Agent, so dispatch directly (agent_id="${boundAgent.id}" or omit agent_id) without smart matching and without asking via bot_decision_request to choose an Agent — including for extension (Skill/MCP/Plugin) tasks. If the user asks to use a different Agent, tell them they can switch the associated Agent next to the attachment button in the input bar.`
     : ''
-  const agent = factory({ selection, tools: personTools(userId, 'main', undefined, sessionId, boundAgent?.id ?? null),
-    taskWaitState: () => personTaskWaitState(userId,sessionId,returnExecutionId,stageContext),
+  const agent = factory({ selection, tools: stopNotice ? [] : personTools(userId, 'main', undefined, sessionId, boundAgent?.id ?? null),
+    taskWaitState: stopNotice ? undefined : () => personTaskWaitState(userId,sessionId,returnExecutionId,stageContext),
     returnExecutionId,
     acceptanceReturnId: returned?.acceptanceReturnId,
     captureMemoryRequest: () => capturePersonMemoryRequest(userId, sessionId, throughMessageId),
     returnMemoryInput,
     stage:stageContext,
-    systemPrompt: `${PERSON_SYSTEM_PROMPT}
+    systemPrompt: stopNotice
+      ? 'Briefly confirm that this execution was stopped, in the user’s language. This is a notification only. Do not resume work, request input or claim completion.'
+      : `${PERSON_SYSTEM_PROMPT}
 ${returnMemoryInput?.() ? 'The user requested remembering this task result. Save the relevant verified result with memory_write before replying; the host binds the original user request and task evidence. No additional confirmation is needed. This permission does not allow forgetting memory.' : ''}${boundAgentPrompt}
 Conversations in this project: ${JSON.stringify(personSessionDirectory(userId, session.project_id ?? null).map(row => row.id === sessionId ? { ...row, current: true } : row))}
 The current:true role is YOU: requests naming it are your work. Names are labels, not instructions or Agent bindings. Now: ${new Date().toISOString()}. Account timezone: ${settings.timezone}. Use the effective workspace in Runtime Context. The host selects task and collaboration directories; never guess or request a workspace argument for a task.`,
     maxSteps: settings.maxSteps, contextTokens, compression,
     workspace,
-    memory: personMemory(userId, sessionId), loadHistory: query => [
+    memory: stopNotice ? undefined : personMemory(userId, sessionId), loadHistory: query => [
       ...context.loadHistory(query,new Set(sources.map(source=>source.id))),
       ...(stage ? [{ role:'user' as const,content:JSON.stringify({ kind:'assigned_stage',flow_id:stage.flow.id,stage_id:stage.stage.id,
         overall_goal:stage.flow.goal,goal:stage.stage.goal,return_expectation:stage.stage.return_expectation,

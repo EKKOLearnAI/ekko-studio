@@ -90,6 +90,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
   const namespace = randomUUID()
   const references = new Map<string, Reference>()
   const requests = new Map<string, Promise<unknown>>()
+  const stoppedThisTurn = new Set<string>()
   const ttl = 10 * 60_000
   const expose = (task: Snapshot, assignable = false) => {
     const snapshot: Snapshot = { id: task.id, session_id: task.session_id, session_title: task.session_title, title: task.title, summary: task.summary.slice(0, 500), status: task.status,
@@ -106,7 +107,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
     const context = _requirements ? personFlowSummary({ requirements_json: _requirements }) : undefined
     const stage = assignable ? undefined : personTaskStage(userId,task.id)
     const flow = stage ? getPersonFlow(userId,stage.flowId) : undefined
-    let allowedActions = actions(snapshot,assignable,currentSessionId,!!stage)
+    let allowedActions = stoppedThisTurn.has(task.id) ? [] : actions(snapshot,assignable,currentSessionId,!!stage)
     if (stage) {
       try { assertPersonStageTask(userId,task.id) }
       catch { allowedActions = allowedActions.filter(action => action === 'stop') }
@@ -145,6 +146,9 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
       }
       if (personRequirements(returned).flow && input.task_id !== returned.id) throw personError('A flow callback must operate its existing task', 403)
     }
+    if (stoppedThisTurn.has(String(input.task_id))) {
+      return failure('TASK_STOPPED', 'Stop was already accepted in this turn.', 'Wait for a new user request.')
+    }
     if (requests.size >= 128) return failure('TURN_LIMIT', 'Too many task operations in this turn', 'Continue in a new user turn.')
     const pending = (async () => {
       const result = normalized.action === 'redirect'
@@ -152,6 +156,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
         : normalized.action === 'continue'
         ? await continuePersonTask(userId, String(normalized.task_id), { input: [{ type: 'text', text: normalized.message }], expected_revision: normalized.expected_revision, expected_execution_id: normalized.expected_execution_id, idempotency_key: `${namespace}:${key}` }, origin)
         : await applyPersonTask(userId, { ...normalized, idempotency_key: `${namespace}:${key}` }, undefined, origin)
+      if (normalized.action === 'stop') stoppedThisTurn.add(result.task.id)
       return { ok: true, task: expose(result.task), ...(result.execution ? { execution: { id: result.execution.id, state: result.execution.state },
         ...(['create','adopt','start','continue','redirect','verify'].includes(String(normalized.action)) ? { instruction:'Input accepted. End this turn and wait for its automatic result callback. If redirect_state=waiting, previous work is still stopping; do not claim termination is confirmed, cancel this request or dispatch it again. Explain only the requested result in natural language; keep scheduling categories internal.' } : {}) } : {}),
         ...(normalized.action==='record_acceptance' && personRequirements(result.task).acceptance?.progression==='automatic' ? {instruction:'Decision recorded. The host automatically continues the original developer for failed product checks and reuses the linked verification task after repair. End this turn with the recorded findings; do not dispatch repair or re-verification yourself.'}
