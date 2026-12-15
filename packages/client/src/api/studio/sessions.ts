@@ -775,6 +775,26 @@ export async function fetchSessionUsageSingle(id: string): Promise<{ input_token
   }
 }
 
+export interface SessionReplayEventRecord {
+  t: number
+  event: string
+  data: Record<string, unknown>
+}
+
+export interface SessionReplayRecord {
+  session_id: string
+  run_marker: string
+  user_role: string | null
+  user_content: string | null
+  started_at: number
+  completed_at: number | null
+  events: SessionReplayEventRecord[]
+}
+
+export function fetchSessionReplay(sessionId: string): Promise<SessionReplayRecord> {
+  return request<SessionReplayRecord>(`/api/studio/sessions/${encodeURIComponent(sessionId)}/replay`)
+}
+
 export async function fetchContextLength(profile?: string, provider?: string, model?: string): Promise<number> {
   const params = new URLSearchParams()
   if (profile) params.set('profile', profile)

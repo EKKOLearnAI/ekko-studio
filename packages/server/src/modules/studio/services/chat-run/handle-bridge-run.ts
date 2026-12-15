@@ -41,6 +41,7 @@ import {
   recordBridgeMoaDisplayTool,
 } from './bridge-message'
 import { summarizeToolArguments } from './response-utils'
+import { beginSessionReplay, recordSessionReplayEmit } from '../../repositories/session-replay-store'
 import type {
   BackgroundContinuationContext,
   ChatRunSource,
@@ -664,11 +665,16 @@ async function handleBridgeRunImpl(
       },
     })
   }
+  beginSessionReplay(session_id, runMarker, {
+    role: displayRole,
+    content: inputStr,
+  })
   const emit = (event: string, payload: any) => {
     const tagged = { ...payload, session_id }
     observePetEvent(profile, event, tagged)
     data.onEvent?.(event, tagged)
     const outbound = buildOutboundRunEvent(event, tagged)
+    recordSessionReplayEmit(session_id, runMarker, event, outbound)
     nsp.to(`session:${session_id}`).emit(event, outbound)
     if (!data.onEvent && !nsp.adapter.rooms.get(`session:${session_id}`)?.size && socket.connected) {
       socket.emit(event, outbound)
@@ -1062,6 +1068,7 @@ export async function resumeBridgeRun(
     observePetEvent(profile, event, tagged)
     args.onEvent?.(event, tagged)
     const outbound = buildOutboundRunEvent(event, tagged)
+    recordSessionReplayEmit(sessionId, runMarker, event, outbound)
     nsp.to(`session:${sessionId}`).emit(event, outbound)
     if (!nsp.adapter.rooms.get(`session:${sessionId}`)?.size && socket.connected) {
       socket.emit(event, outbound)
