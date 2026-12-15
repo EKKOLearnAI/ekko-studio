@@ -289,6 +289,10 @@ watch(
       appStore.stopHealthPolling();
       return;
     }
+    const network = desktopBridge()?.studioNetwork;
+    if (network?.resume && isStoredSuperAdmin()) {
+      void network.resume().catch(() => undefined);
+    }
     appStore.loadModels();
     appStore.startHealthPolling();
   },

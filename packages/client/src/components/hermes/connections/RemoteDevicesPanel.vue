@@ -199,17 +199,18 @@ onUnmounted(() => {
         <p v-if="net.phase === 'online'" class="remote-hint"><template v-if="net.network">{{ net.network }} · </template>{{ t('studioNetwork.onlineHint') }}</p>
         <p v-else-if="net.phase === 'timeout'" class="remote-hint">{{ t('studioNetwork.timeoutHint') }}</p>
         <p v-else-if="net.phase !== 'failed'" class="remote-hint">{{ t('studioNetwork.hint') }}</p>
+        <p v-if="net.reconnect || (network.resume && !running)" class="remote-hint">{{ t('studioNetwork.reconnectHint') }}</p>
       </div>
       <div class="remote-actions">
         <NButton v-if="!running" :disabled="disabled || netBusy" :loading="netAction === 'start'" @click="updateNetwork('start')">
           {{ t(net.phase === 'timeout' || net.phase === 'failed' ? 'common.retry' : 'studioNetwork.start') }}
         </NButton>
-        <template v-else>
-          <NButton v-if="net.phase === 'login'" type="primary" :disabled="netBusy" @click="updateNetwork('login')">
-            {{ t('studioNetwork.loginAction') }}
-          </NButton>
-          <NButton :disabled="netBusy" @click="stopNetwork">{{ t('studioNetwork.stop') }}</NButton>
-        </template>
+        <NButton v-if="net.phase === 'login'" type="primary" :disabled="netBusy" @click="updateNetwork('login')">
+          {{ t('studioNetwork.loginAction') }}
+        </NButton>
+        <NButton v-if="running || net.reconnect" :disabled="netBusy" @click="stopNetwork">
+          {{ t(running ? 'studioNetwork.stop' : 'studioNetwork.cancelReconnect') }}
+        </NButton>
       </div>
     </section>
 

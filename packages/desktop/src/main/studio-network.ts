@@ -16,6 +16,7 @@ interface NetworkDevice {
 }
 export interface StudioNetworkState {
   phase: 'off' | 'starting' | 'login' | 'approval' | 'online' | 'failed' | 'timeout'
+  reconnect?: boolean
   network?: string
   self?: NetworkDevice
   peers: NetworkDevice[]
@@ -74,21 +75,26 @@ export class StudioNetwork {
   private pending = new Map<number, Pending>()
   private inactive: 'off' | 'failed' | 'timeout' = 'off'
   private startingSince?: number
-  private connected = false
+  private awaitingFirstConnection = false
+  private onOnline?: () => void
+  private onlineCheck?: NodeJS.Timeout
 
   constructor(private binary: string, private home: string, private onStop: () => void) {}
 
   get running() { return !!this.child }
 
-  start(port: number, proxies?: ControlProxies) {
+  start(port: number, proxies?: ControlProxies, options: { resume?: boolean; onOnline?: () => void } = {}) {
     if (this.child) return
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('NETWORK_PORT')
     this.startingSince = Date.now()
-    this.connected = false
+    // A previously joined node may start before the OS is back online.
+    // Let tsnet reconnect just as it does after an in-session network loss.
+    this.awaitingFirstConnection = !options.resume
     const proc = spawn(this.binary, [join(this.home, 'tsnet'), String(port)], {
       windowsHide: true, env: networkEnvironment(proxies), stdio: 'pipe',
     })
     this.child = proc
+    this.onOnline = options.onOnline
     const failed = () => { if (this.child === proc) this.stop('failed') }
     proc.once('error', failed)
     proc.once('exit', failed)
@@ -122,6 +128,7 @@ export class StudioNetwork {
   async state(launchLogin?: (url: string) => Promise<void>, onlyPeer?: string): Promise<StudioNetworkState> {
     if (!this.child) return { phase: this.inactive, peers: [] }
     const proc = this.child
+    clearTimeout(this.onlineCheck)
     const { authURL, ...state } = await this.send<StudioNetworkState & { authURL?: string }>('status', onlyPeer).catch(error => {
       if (this.child === proc) this.stop('failed')
       throw error
@@ -129,7 +136,7 @@ export class StudioNetwork {
     if (this.child !== proc) throw new Error('NETWORK_OFF')
     const url = state.phase === 'login' ? loginURL(authURL) : undefined
     if (state.phase === 'login' && !url) state.phase = 'starting'
-    if (state.phase === 'starting' && !this.connected) {
+    if (state.phase === 'starting' && this.awaitingFirstConnection) {
       this.startingSince ??= Date.now()
       if (Date.now() - this.startingSince >= 30_000) {
         this.stop('timeout')
@@ -140,8 +147,18 @@ export class StudioNetwork {
       // tear down an established session because tsnet is reconnecting.
       this.startingSince = undefined
     }
-    if (state.phase === 'online') this.connected = true
+    clearTimeout(this.onlineCheck)
+    if (state.phase === 'online') {
+      this.awaitingFirstConnection = false
+      this.onOnline?.()
+      this.onOnline = undefined
+    }
     if (state.phase === 'failed') this.stop('failed')
+    // Login or approval may finish after the devices panel stops polling.
+    // Only check in the background until the first successful connection.
+    if (this.onOnline) {
+      this.onlineCheck = setTimeout(() => { void this.state().catch(() => {}) }, 5000)
+    }
     if (url && launchLogin) await launchLogin(url)
     return state
   }
@@ -159,6 +176,8 @@ export class StudioNetwork {
   }
 
   stop(reason: 'off' | 'failed' | 'timeout' = 'off') {
+    clearTimeout(this.onlineCheck)
+    this.onOnline = undefined
     this.inactive = reason
     const proc = this.child
     this.child = undefined

@@ -24,12 +24,12 @@ vi.mock('../../packages/server/src/modules/studio/services/theme/user-theme', ()
 vi.mock('../../packages/server/src/modules/studio/services/auth/login-limiter', () => ({ extractIp: () => 'test', checkPassword: () => ({ allowed: true }) }))
 
 it('blocks sharing while any active account uses the factory password, without disclosing credentials', async () => {
-  const ctx = { state: { user: { role: 'super_admin' }, interactiveLogin: true }, set: vi.fn() } as unknown as Context
+  const ctx = { state: { user: { id: 1, role: 'super_admin' }, interactiveLogin: true }, set: vi.fn() } as unknown as Context
   await privateNetworkAccess(ctx)
-  expect(ctx.body).toEqual({ user: { role: 'super_admin' }, ready: false })
+  expect(ctx.body).toEqual({ user: { id: 1, role: 'super_admin' }, ready: false })
   users[1].status = 'disabled'
   await privateNetworkAccess(ctx)
-  expect(ctx.body).toEqual({ user: { role: 'super_admin' }, ready: true })
+  expect(ctx.body).toEqual({ user: { id: 1, role: 'super_admin' }, ready: true })
 })
 
 it('does not accept a session share or delegated credential in place of a desktop login', async () => {

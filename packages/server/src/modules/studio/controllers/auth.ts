@@ -89,7 +89,7 @@ export async function privateNetworkAccess(ctx: Context) {
     return user && !verifyPassword(DEFAULT_PASSWORD, user.password_hash)
   })
   ctx.set('Cache-Control', 'no-store')
-  ctx.body = { user: { role: ctx.state.user?.role }, ready }
+  ctx.body = { user: { id: ctx.state.user?.id, role: ctx.state.user?.role }, ready }
 }
 
 const MAX_AVATAR_BYTES = 500 * 1024

@@ -1,5 +1,7 @@
 export const studioNetworkMessages = {
   "zh": {
+    "reconnectHint": "组网成功后，Studio 每次启动都会自动重连，直到你手动断开。",
+    "cancelReconnect": "取消自动重连",
     "title": "Studio",
     "devices": "Studio 设备",
     "add": "手动添加",
@@ -27,6 +29,8 @@ export const studioNetworkMessages = {
     "renameHint": "名称仅保存在这台电脑上，不会更改对方的设备名称。"
   },
   "zh-TW": {
+    "reconnectHint": "組網成功後，Studio 每次啟動都會自動重新連線，直到你手動中斷。",
+    "cancelReconnect": "取消自動重新連線",
     "title": "Studio",
     "devices": "Studio 裝置",
     "add": "手動新增",
@@ -54,6 +58,8 @@ export const studioNetworkMessages = {
     "renameHint": "名稱僅儲存在這台電腦上，不會變更對方的裝置名稱。"
   },
   "en": {
+    "reconnectHint": "After you connect, Studio reconnects at startup until you disconnect manually.",
+    "cancelReconnect": "Cancel automatic reconnection",
     "title": "Studio",
     "devices": "Studio devices",
     "add": "Add manually",
@@ -81,6 +87,8 @@ export const studioNetworkMessages = {
     "renameHint": "This name is saved only on this computer."
   },
   "ja": {
+    "reconnectHint": "接続に成功すると、手動で切断するまで Studio の起動時に自動で再接続します。",
+    "cancelReconnect": "自動再接続を解除",
     "title": "Studio",
     "devices": "Studio デバイス",
     "add": "手動で追加",
@@ -108,6 +116,8 @@ export const studioNetworkMessages = {
     "renameHint": "この名前はこのコンピューターにのみ保存されます。"
   },
   "ko": {
+    "reconnectHint": "연결에 성공하면 직접 연결을 해제할 때까지 Studio를 시작할 때마다 자동으로 다시 연결됩니다.",
+    "cancelReconnect": "자동 재연결 취소",
     "title": "Studio",
     "devices": "Studio 기기",
     "add": "직접 추가",
@@ -135,6 +145,8 @@ export const studioNetworkMessages = {
     "renameHint": "이 이름은 이 컴퓨터에만 저장됩니다."
   },
   "de": {
+    "reconnectHint": "Nach erfolgreicher Verbindung verbindet sich Studio bei jedem Start erneut, bis du die Verbindung manuell trennst.",
+    "cancelReconnect": "Automatische Wiederverbindung deaktivieren",
     "title": "Studio",
     "devices": "Studio-Geräte",
     "add": "Manuell hinzufügen",
@@ -162,6 +174,8 @@ export const studioNetworkMessages = {
     "renameHint": "Der Name wird nur auf diesem Computer gespeichert."
   },
   "es": {
+    "reconnectHint": "Tras la primera conexión, Studio volverá a conectarse al iniciarse hasta que te desconectes manualmente.",
+    "cancelReconnect": "Cancelar la reconexión automática",
     "title": "Studio",
     "devices": "Dispositivos Studio",
     "add": "Añadir manualmente",
@@ -189,6 +203,8 @@ export const studioNetworkMessages = {
     "renameHint": "El nombre solo se guarda en este equipo."
   },
   "fr": {
+    "reconnectHint": "Une fois la connexion établie, Studio se reconnecte à chaque démarrage jusqu’à ce que vous vous déconnectiez manuellement.",
+    "cancelReconnect": "Annuler la reconnexion automatique",
     "title": "Studio",
     "devices": "Appareils Studio",
     "add": "Ajouter manuellement",
@@ -216,6 +232,8 @@ export const studioNetworkMessages = {
     "renameHint": "Ce nom est enregistré uniquement sur cet ordinateur."
   },
   "pt": {
+    "reconnectHint": "Após a conexão, o Studio se reconecta ao iniciar até você se desconectar manualmente.",
+    "cancelReconnect": "Cancelar reconexão automática",
     "title": "Studio",
     "devices": "Dispositivos Studio",
     "add": "Adicionar manualmente",
@@ -243,6 +261,8 @@ export const studioNetworkMessages = {
     "renameHint": "O nome é salvo apenas neste computador."
   },
   "ru": {
+    "reconnectHint": "После успешного подключения Studio будет подключаться при каждом запуске, пока вы не отключитесь вручную.",
+    "cancelReconnect": "Отменить автоподключение",
     "title": "Studio",
     "devices": "Устройства Studio",
     "add": "Добавить вручную",
@@ -270,6 +290,8 @@ export const studioNetworkMessages = {
     "renameHint": "Имя сохраняется только на этом компьютере."
   },
   "ar": {
+    "reconnectHint": "بعد نجاح الاتصال، يعيد Studio الاتصال تلقائيًا عند كل تشغيل حتى تقطع الاتصال يدويًا.",
+    "cancelReconnect": "إلغاء إعادة الاتصال التلقائي",
     "title": "Studio",
     "devices": "أجهزة Studio",
     "add": "إضافة يدوية",
@@ -297,6 +319,8 @@ export const studioNetworkMessages = {
     "renameHint": "يُحفظ هذا الاسم على هذا الكمبيوتر فقط."
   },
   "tr": {
+    "reconnectHint": "Bağlantı kurulduktan sonra siz bağlantıyı kesene kadar Studio her açılışta otomatik olarak yeniden bağlanır.",
+    "cancelReconnect": "Otomatik yeniden bağlanmayı iptal et",
     "title": "Studio",
     "devices": "Studio cihazları",
     "add": "Elle ekle",
