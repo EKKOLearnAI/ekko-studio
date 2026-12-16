@@ -12,13 +12,28 @@
 | TrustedPageContext / mountPage | page、sessionId、signal、own、subscribe。入口首参是原聊天的消息根 | 当前聊天或历史详情的页面脚本实例 |
 | AgentManagementContext | identity.agentId、可选 mode、signal、log、lifecycle、progress | 单次管理调用，最长 120 秒 |
 | AgentSessionContext | identity.agentId/sessionId、mode、可选 permissionMode、paths、resumeState、signal、log、lifecycle | 原生 Agent 会话实例 |
-| AgentRunContext | 普通 RunContext 加 paths/permissionMode/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
+| AgentRunContext | 普通 RunContext 加 paths/permissionMode/deadlineAt/log/lifecycle/output/mcpServers/interactions/attachments/mode/model 和可选 queueInsertion；state.agentSession 必定存在 | 当前单轮运行，最长一小时，父任务可提前取消 |
 
 身份来自宿主，不可信任浏览器传入的 userId/Profile。config 为插件全局配置，前端不可见 secret。
 paths.dataDir 保存稳定插件私有文件；Agent paths.runtimeDir/workspaceDir 分别为原生会话运行目录和实际工作区。
 权限不因 global/scoped 模式扩大；global 使用插件原生配置，scoped 使用宿主注入的短期模型代理，不暴露上游 key。
 同一 Agent 会话实例串行运行，按 Agent、账号、Profile、会话和模式隔离。
 用户在单聊切换审批模式后，当前轮继续使用启动时的权限。下一轮启动时，宿主按新权限重建原生实例，沿用同一 Studio 会话，并为支持恢复的插件传入已有 checkpoint。
+### 单聊安全插入
+
+在确认引擎支持批次结束回调后，每轮注册一次。下面的 `engine` 方法由插件适配原生引擎。
+
+```ts
+const shouldStop = ctx.queueInsertion?.registerToolBoundary()
+engine.onToolBatchEnd(async batch => {
+  await publishAllToolResults(batch, ctx.output)
+  if (shouldStop?.()) return engine.finishBeforeNextModelRequest()
+})
+```
+
+注册和回调都只对本次 `run` 有效。插件负责在本轮结束时移除引擎监听。没有原生批次结束信号的插件跳过注册。
+不要在单个工具的完成事件、定时器或空闲推测中调用检查函数。旧宿主和非单聊入口允许字段缺省。
+
 Global 模式下默认允许用户在单聊会话期间切换模型与推理强度（`features.modelSwitching` 缺省为 `true`），宿主保留同一 Studio 会话并在下一轮通过 `AgentRunContext.model` 传入最新选择；若底层引擎不支持会话内切模型，可在 `AgentDefinition.features` 中显式声明 `modelSwitching: false`，宿主将锁定已有 Global 会话的模型与推理强度切换。
 
 RPC、事件及动作回调中创建的定时器或 HTTP 服务会继承该调用的异步上下文，闭包里的 ctx.host/state/signal
@@ -247,3 +262,9 @@ events 是有界游标轮询，每批最多 64 条；保留 64 条，过期游�
 取消后不接收迟到结果，已发送到 Chromium 的命令可能已执行，禁止据此自动重放。
 
 在单聊的运行前审批中，`interactions.approve` 可传可选的 `scopeKey`（最长 256 个字符）。使用工具名称和完整操作参数的摘要作为键，相同账号、Profile、Agent、工作区和会话中的同一操作才可复用「本会话允许」。缺少键时宿主可使用结构化 `input` 匹配；只有展示文字的请求逐次询问。插件仍只处理本次返回的 `outcome`。
+
+### 单聊原生消息追加
+
+引擎支持同轮追加时，在原生请求发出后调用 `ctx.queueInsertion?.registerSteering?.(send)`。传入的 `send(text, settle)` 只接收当前单聊的纯文本，在原生引擎确认已写入后调用 `settle('injected')`，明确未消费时调用 `settle('rejected')`，结果不明时调用 `settle('unknown')`。在原生请求的 `finally` 调用返回的注销函数。不要同时注册批次停止回调。旧宿主可省略整个对象。
+
+ACP v1 连接可使用 `registerAcpSteering?.(initializeResult, sessionId, request)`。宿主检查 `_meta.steering.supported === true`，通过当前连接的 `request(method, params)` 发送 `_session/steering` 并要求空闲时返回 `promptRequired`。不发送第二次 prompt，不取消活跃请求。

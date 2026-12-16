@@ -2863,6 +2863,7 @@ export class AgentRuntime {
   hasBackgroundTasks(sessionId?: string): boolean
   async abortBackgroundTasks(sessionId?: string): Promise<number>
   requestBoundaryInterrupt(input: AgentRuntimeBoundaryInterruptRequest): AgentRuntimeBoundaryInterruptResult
+  cancelBoundaryInterrupt(sessionId: string, expectedRunId: string): boolean
   async estimateContext(input: AgentRuntimeRunInput): Promise<AgentRuntimeContextEstimate>
   async run(input: AgentRuntimeRunInput): Promise<AgentRuntimeRunResult>
 }

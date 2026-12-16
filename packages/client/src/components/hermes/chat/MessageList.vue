@@ -13,7 +13,7 @@ const sessionScrollPositions = new Map<string, MessageViewportScrollSnapshot>();
 import { useTemplateRef } from 'vue'
 import { usePageScriptRoot } from '@/plugins/page-host'
 import { vPageNode } from '@/plugins/page-nodes'
-import { NSpin, NButton, NInput, NCheckbox, NModal, NDropdown } from 'naive-ui'
+import { NSpin, NButton, NInput, NCheckbox, NModal, NDropdown, useMessage } from 'naive-ui'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -32,6 +32,7 @@ import { useToolTraceVisibility } from "@/composables/useToolTraceVisibility";
 import { openSubagentStream, subagentIdFromToolCall } from "@/utils/hermes/subagent-stream";
 import { messageScrollPositionKey, rememberMessageScrollPosition } from "./message-scroll-position";
 import { chatSessionAgentAvatar, personAvatarAnimation, personAvatarStyle } from "@/utils/chat-agent-avatar";
+import { isCatalogCodingAgent, isPluginAgentId } from "@/utils/agent-catalog";
 import { parseThinking } from "@/utils/thinking-parser";
 import { groupCompletedToolsByRun } from "./tool-run-grouping";
 import { useMessageSelection } from './useMessageSelection';
@@ -63,6 +64,10 @@ usePageScriptRoot('chat', useTemplateRef<HTMLElement>('pageRoot'))
 const chatStore = useChatStore();
 const profilesStore = useProfilesStore();
 const { t } = useI18n();
+const queueNotice = useMessage();
+watch(() => chatStore.safeInsertRejection, failure => {
+  if (failure?.sessionId === chatStore.activeSessionId) queueNotice.warning(t(failure.unconfirmed ? "chat.safeInsertUnconfirmed" : "chat.safeInsertUnavailable"));
+});
 const { toolTraceVisible } = useToolTraceVisibility();
 const listRef = ref<InstanceType<typeof VirtualMessageList> | null>(null);
 const pendingInitialScrollKey = ref<string | null>(null);
@@ -420,6 +425,8 @@ const queuedMessages = computed(() => {
 const queuedFloatItems = computed(() => queuedMessages.value.map(message => ({
   id: message.id,
   text: queuedPreview(message),
+  canInsertSafely: Boolean(message.safeInsertRunId),
+  removeDisabled: message.steeringPending,
 })));
 const activeQueueInsertion = computed(() => {
   const sid = chatStore.activeSessionId;
@@ -433,7 +440,8 @@ const canInsertQueuedMessages = computed(() => {
   if (agent === "ekko-agent") {
     return session.source === "builtin_agent" || session.source === "coding_agent" || session.source === "global_agent";
   }
-  if (agent === "codex" || agent === "pi" || agent === "grok" || agent === "antigravity" || agent === "cursor" || (agent === "opencode" || agent === "dsh") || agent === "claude" || agent === "claude-code") return true;
+  if (isPluginAgentId(agent)) return session.source !== "workflow" && session.source !== "group_chat";
+  if (isCatalogCodingAgent(agent)) return true;
   return !session.source || session.source === "cli" || session.source === "global_agent";
 });
 const visibleApproval = computed(() => chatStore.activePendingApproval);
@@ -527,15 +535,15 @@ function removeQueuedMessage(messageId: string) {
   chatStore.removeQueuedMessage(sid, messageId);
 }
 
-function insertQueuedMessage(messageId: string) {
+function insertQueuedMessage(messageId: string, mode: 'safe' | 'immediate' = 'immediate') {
   const sid = chatStore.activeSessionId;
   if (!sid || activeQueueInsertion.value) return;
-  chatStore.insertQueuedMessage(sid, messageId);
+  chatStore.insertQueuedMessage(sid, messageId, mode);
 }
 
 function queueInsertionTitle(messageId: string): string {
   const insertion = activeQueueInsertion.value;
-  if (!insertion) return t("chat.insertQueuedMessage");
+  if (!insertion) return t("chat.interruptAndInsert");
   if (insertion.queueId !== messageId) return t("chat.queueInsertionPending");
   if (insertion.phase === "waiting_for_tool_batch") return t("chat.queueInsertionWaitingTools");
   return t("chat.queueInsertionStopping");
@@ -1276,6 +1284,8 @@ defineExpose({
           :can-insert="canInsertQueuedMessages"
           :active-insert-id="activeQueueInsertion?.queueId"
           :insert-title="item => queueInsertionTitle(item.id)"
+          :safe-active="activeQueueInsertion?.guarantee === 'strict'"
+          @insert-safe="id => insertQueuedMessage(id, 'safe')"
           @insert="insertQueuedMessage"
           @remove="removeQueuedMessage"
         />

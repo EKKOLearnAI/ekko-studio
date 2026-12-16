@@ -122,6 +122,8 @@ export interface Message {
   // 不含 <think> 包裹标签；内容自身可以为多段纯文本。
   reasoning?: string
   queued?: boolean
+  safeInsertRunId?: string
+  steeringPending?: boolean
   systemType?: 'command' | 'error' | 'fork-divider' | 'tool-run'
   commandAction?: string
   commandData?: Record<string, unknown>
@@ -1479,6 +1481,7 @@ function createChatState(scopedSessionId?: string) {
   /** Inputs submitted locally that have not yet been acknowledged by the server. */
   const pendingUserMessageIds = new Map<string, Set<string>>()
   /** sessionId → server-owned safe-boundary insertion state */
+  const safeInsertRejection = ref<{ sessionId: string; generation?: string; unconfirmed?: boolean }>()
   const queueInsertionStates = ref<Map<string, QueueInsertionState>>(new Map())
   /** sessionId → queue ids that server reported as dequeued before the peer message arrived */
   const dequeuedQueueIds = ref<Map<string, Set<string>>>(new Map())
@@ -3295,11 +3298,14 @@ function createChatState(scopedSessionId?: string) {
     })
   }
 
-  function insertQueuedMessage(sessionId: string, messageId: string) {
-    if (!(queuedUserMessages.value.get(sessionId) || []).some(message => message.id === messageId)) return
+  function insertQueuedMessage(sessionId: string, messageId: string, mode: 'safe' | 'immediate' = 'immediate') {
+    const message = queuedUserMessages.value.get(sessionId)?.find(item => item.id === messageId)
+    if (!message || queueInsertionStates.value.has(sessionId) || (mode === 'safe' && !message.safeInsertRunId)) return
     getChatRunSocket(runtimeTransport())?.emit('insert_queued_run', {
-      session_id: sessionId,
-      queue_id: messageId,
+      session_id: sessionId, mode,
+      ...(mode === 'safe'
+        ? { safe_queue_id: messageId, expected_run_id: message.safeInsertRunId }
+        : { queue_id: messageId }),
     })
   }
 
@@ -3338,6 +3344,10 @@ function createChatState(scopedSessionId?: string) {
   function handleQueueInsertionUpdated(evt: RunEvent) {
     const sid = evt.session_id
     if (!sid) return
+    if (evt.phase === 'cancelled' && evt.guarantee === 'strict'
+      && evt.reason !== 'queued_message_removed' && evt.reason !== 'queue_empty' && evt.reason !== 'hard_stop') {
+      safeInsertRejection.value = { sessionId: sid, generation: evt.generation, unconfirmed: evt.reason === 'delivery_unconfirmed' }
+    }
     replaceQueueInsertionState(sid, evt)
   }
 
@@ -3358,6 +3368,8 @@ function createChatState(scopedSessionId?: string) {
         content,
         timestamp,
         queued: true,
+        steeringPending: peer.steering_pending === true,
+        safeInsertRunId: typeof peer.safe_insert_run_id === 'string' ? peer.safe_insert_run_id : undefined,
         systemType: role === 'command' ? 'command' as const : undefined,
       }]
     })
@@ -4319,6 +4331,7 @@ function createChatState(scopedSessionId?: string) {
               break
 
             case 'run.queued': {
+              if (evt.steered) closeStreamingAssistant()
               handleRunQueuedEvent(sid, evt)
               break
             }
@@ -4975,6 +4988,7 @@ function createChatState(scopedSessionId?: string) {
       if (eventRunMarker) activeRunMarker = eventRunMarker
       switch (evt.event) {
         case 'run.queued': {
+          if (evt.steered) closeStreamingAssistant()
           handleRunQueuedEvent(sid, evt)
           break
         }
@@ -5958,6 +5972,7 @@ function createChatState(scopedSessionId?: string) {
     queuedUserMessages,
     cancelledAttachmentDrafts,
     queueInsertionStates,
+    safeInsertRejection,
     activeMessageReference,
     pendingApprovals,
     applyPendingInboxEvent,

@@ -15,5 +15,6 @@ export interface NativeTurnHost extends AcpEventHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(usage?: any): void
   fail(message: string): void
+  offerSteering?: import('../../../studio/contracts/agents/acp-steering').OfferSteering
   requestApproval?: RequestToolApproval
 }

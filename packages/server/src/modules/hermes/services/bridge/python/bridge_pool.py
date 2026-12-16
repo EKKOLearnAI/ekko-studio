@@ -165,6 +165,7 @@ class RunRecord:
     error: str | None = None
     deltas: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
+    boundary_supported: bool = False
     worker_thread: threading.Thread | None = field(default=None, repr=False)
     permission_mode: str | None = None
 
@@ -1891,7 +1892,7 @@ class AgentPool:
             if session.config.pop("mcp_restore_history", False) and conversation_history is None:
                 conversation_history = copy.deepcopy(session.history)
             run_id = uuid.uuid4().hex
-            record = RunRecord(run_id=run_id, session_id=session_id, permission_mode=permission_mode)
+            record = RunRecord(run_id=run_id, session_id=session_id, permission_mode=permission_mode, boundary_supported=session.boundary_supported)
             with self._lock:
                 self._runs[run_id] = record
                 session.title_generation = run_id
@@ -2524,6 +2525,19 @@ class AgentPool:
             session.boundary_pending_run_id = None
             self._clear_completed_boundary_interrupt(session.agent)
             return {"status": "cancelled", "session_id": session_id, "run_id": run_id}
+
+    def interrupt_foreground(self, session_id: str, expected_run_id: str) -> dict[str, Any]:
+        """Insert immediately without stopping background delegations or a later turn."""
+        with self._lock:
+            session = self._sessions.get(session_id)
+        if session is None:
+            return {"status": "not_running"}
+        with session.lock:
+            if not session.running or not expected_run_id or session.current_run_id != expected_run_id:
+                return {"status": "run_mismatch"}
+            session.agent.interrupt(None)
+        self._cancel_pending_approvals_for_generation(session_id, expected_run_id)
+        return {"status": "interrupted", "run_id": expected_run_id}
 
     def request_boundary_interrupt(
         self,

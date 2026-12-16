@@ -72,6 +72,7 @@ export interface AgentBridgeResponse {
 }
 
 export interface AgentBridgeChatStarted extends AgentBridgeResponse {
+  boundary_supported?: boolean
   run_id: string
   session_id: string
   status: AgentBridgeStatus
@@ -684,6 +685,13 @@ export class AgentBridgeClient {
       session_id: sessionId,
       message,
       ...(profile ? { profile } : {}),
+    })
+  }
+
+  interruptForeground(sessionId: string, expectedRunId: string, profile?: string): Promise<AgentBridgeResponse> {
+    return this.request({
+      action: 'interrupt_foreground',
+      session_id: sessionId, expected_run_id: expectedRunId, ...(profile ? { profile } : {}),
     })
   }
 

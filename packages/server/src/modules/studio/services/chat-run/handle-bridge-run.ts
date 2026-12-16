@@ -828,6 +828,7 @@ async function handleBridgeRunImpl(
     )
     if (sessionMap.get(session_id) !== state || state.activeRunMarker !== runMarker) return
     state.runId = started.run_id
+    state.bridgeBoundaryRunId = started.boundary_supported === true ? started.run_id : undefined
     if (data.background_delegation_id && data.background_claim_id) {
       await bridge.completeBackgroundNotification(
         session_id,

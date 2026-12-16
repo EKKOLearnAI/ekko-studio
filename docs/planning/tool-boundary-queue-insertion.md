@@ -1,34 +1,59 @@
 # Tool-Boundary Queue Insertion
 
-Date: 2026-08-06
-Status: Implemented; Hermes/Ekko use tool boundaries, Claude/Codex/Pi use immediate interruption
+Updated 2026-12-16
 
-## Decision Summary
+## Current behavior
 
-When a user sends a normal message while an agent turn is already running,
-Studio keeps the message in the existing FIFO queue. The user can click the
-small upward arrow on a queued message to promote it to the head and stop the
-current turn at the nearest safe boundary:
+In single chat, the arrow interrupts the foreground turn immediately. A shield
+appears beside it only when the active runtime offers a safe boundary. The
+shield can submit text inside the active turn or start a new user turn after
+a native batch hook releases the previous one.
 
-- If no tool batch is executing, interrupt the current turn immediately.
-- If a tool batch is executing, let every tool call already issued by the
-  current assistant response finish, then stop before the next model request.
-- Start the queued message as a normal new `role: user` turn.
+- Ekko and compatible Hermes workers can interrupt a model request and let an
+  already dispatched batch of tools finish.
+- Pi uses the Studio extension's native `turn_end` callback. Claude Code uses
+  `PostToolBatch` after a successful `SessionStart` handshake on a tested CLI
+  version. A request during generation waits for a batch or natural completion.
+- Codex uses app-server v2 for both permission modes on verified CLI versions
+  (0.177.4 or newer). Studio waits for outstanding tool items to finish
+  before dispatch. A `turn/steer` response and the matching completed
+  `userMessage` must identify the same turn. Other versions keep the
+  existing approval or exec transport.
+- ACP v1 adapters and plugins negotiate `_meta.steering.supported` per connection.
+  Built-in ACP sessions wait for terminal updates for all active tools
+  before sending, so Copilot can finish a foreground command.
+  Only an `injected` outcome on `_session/steering` confirms delivery. A
+  `promptRequired` reply leaves the input in place. Studio's private DSH
+  adapter acknowledges a native steer when the agent claims that message.
+- Plugins can opt into same-turn delivery via `registerSteering` or use
+  `registerAcpSteering` for a negotiated ACP prompt. OMP 19.7+ uses its
+  native input hook to enqueue a non-interrupting user aside for the next step.
+  MiniMax Code also supports a negotiated `mcode/session/steer` method.
+  Studio records early plugin confirmations after pending tool results. These paths accept
+  plain text only. Commands, attachments and incompatible launch settings
+  retain the existing queue and interrupt options.
+- Plugins can opt in per run through `ctx.queueInsertion?.registerToolBoundary()`.
+  The plugin finishes the batch and returns a normal result before Studio
+  starts the selected message. Other adapters retain the interrupt action.
 
-The feature must not send `/steer`, `/queue`, or any other Hermes command. It
-must not append the queued text to a tool result, a system reminder, or the
-currently active turn.
+The `run.queued` and resume snapshots carry `safe_insert_run_id` for eligible
+messages. A safe `insert_queued_run` uses `mode: "safe"`, `safe_queue_id`, and
+`expected_run_id`. Omitting the legacy `queue_id` prevents older hosts from
+interrupting on a safe request. Refusal leaves the queue intact. Legacy
+requests without a mode retain each runtime's original behavior.
 
-Hermes Agent and Ekko Agent provide strict runtime-owned boundaries. The current
-one-shot Claude Code, Codex, and Pi integrations take the smaller immediate
-interruption path: persist the partial response, terminate the current process,
-wait for its streams to close, and start the selected queued message through the
-existing native-session resume path. This coding-agent path may interrupt an
-active tool and is explicitly reported as `interruption_mode: "immediate"`; it
-is not a tool-boundary guarantee. Hook- or protocol-based safe boundaries remain
-future work.
+During native delivery the queue snapshot sets `steering_pending` on the
+selected item. The item cannot be removed after dispatch. A successful
+`run.queued` event carries `dequeued_queue_id` and `steered: true`. Clients
+close the current assistant segment and continue streaming under the same
+turn. A lost receipt removes the pending item and reports
+`delivery_unconfirmed` without resending. Explicit rejection keeps FIFO
+order. No safe request falls back to an immediate interruption.
 
-## Context
+The following design notes describe the original rollout and alternatives
+considered before per-turn capability negotiation.
+
+## Historical design for stopping before a new turn
 
 Studio already has a message queue. While a session is busy, a new user message
 is added to `SessionState.queue`, the client receives `run.queued`, and the

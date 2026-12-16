@@ -125,6 +125,19 @@ export type AgentRunContext = Omit<RunContext, 'identity' | 'state'> & {
   readonly log: AgentLog
   readonly lifecycle: PluginLifecycle
   readonly output: { emit(event: AgentEvent): Promise<void> }
+  /**
+   * Single-chat only. Register once the engine's native post-batch hook is ready.
+   * Call the returned function only after flushing all tool results and before
+   * starting the next model call. On true, finish this run normally with its
+   * partial output and checkpoint. Studio starts the queued message separately.
+   */
+  readonly queueInsertion?: {
+    registerToolBoundary(): () => boolean
+    /** Register while the native prompt is live. Release in finally. Never retry an unknown outcome. */
+    registerSteering?(send: (text: string, settle: (outcome: 'injected' | 'rejected' | 'unknown') => void) => void): () => void
+    /** The host checks initialize._meta.steering.supported and sends text only, scoped to this session. */
+    registerAcpSteering?(initialized: unknown, sessionId: string, request: (method: string, params: Record<string, unknown>) => Promise<unknown>): (() => void) | undefined
+  }
   /** Run-scoped Studio transports; the plugin writes its engine's native MCP configuration. */
   readonly mcpServers: Readonly<Record<string, Record<string, Json>>>
   readonly interactions: {

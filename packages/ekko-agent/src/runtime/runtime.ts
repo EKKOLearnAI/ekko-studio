@@ -341,6 +341,15 @@ export class AgentRuntime {
     }
   }
 
+  /** Withdraw a pending stop while the same foreground tool batch is still running. */
+  cancelBoundaryInterrupt(sessionId: string, expectedRunId: string): boolean {
+    const run = this.activeBoundaryRuns.get(expectedRunId)
+    if (!run || run.sessionId !== sessionId || run.terminal || run.phase !== 'tool_batch'
+      || !run.pending || run.modelController.signal.aborted) return false
+    run.pending = false
+    return true
+  }
+
   /**
    * Estimate the provider-visible context without starting a model run.
    *

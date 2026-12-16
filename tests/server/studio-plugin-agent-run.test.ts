@@ -12,7 +12,11 @@ vi.mock('../../packages/server/src/modules/studio/public/config', () => ({ confi
 vi.mock('../../packages/server/src/modules/studio/public/logging', () => ({ logger: { info() {}, warn() {}, debug() {} } }))
 vi.mock('../../packages/server/src/modules/studio/public/runs/prompt', () => ({ getSystemPrompt: () => 'Studio instructions' }))
 vi.mock('../../packages/server/src/modules/studio/public/usage', () => ({ recordSessionUsage: (...args: any[]) => fixture.usage(...args) }))
-vi.mock('../../packages/server/src/modules/studio/services/agents/registry', () => ({ pluginAgent: (id: string) => fixture.agents.get(id), scopedAgentModel: (input: any) => fixture.lease(input) }))
+vi.mock('../../packages/server/src/modules/studio/services/agents/registry', async () => ({
+  isPluginAgentId: (await import('../../packages/server/src/modules/studio/services/plugins/agent-runtime')).isPluginAgentId,
+  pluginAgent: (id: string) => fixture.agents.get(id), scopedAgentModel: (input: any) => fixture.lease(input),
+}))
+vi.mock('../../packages/server/src/modules/studio/services/webhooks', () => ({ observeChatRunWebhookEvent() {} }))
 vi.mock('../../packages/server/src/modules/studio/services/plugins/host', () => ({ authorizePluginIdentity(identity: any) { if (identity.userId !== 2 || identity.profile !== 'work') throw new Error('Profile access denied') } }))
 vi.mock('../../packages/server/src/modules/studio/services/files/session-uploads', () => ({ recordSessionUploadAttachments: async () => {}, isSessionUploadAttachment: async () => false }))
 vi.mock('../../packages/server/src/modules/studio/repositories/session-store', () => ({
@@ -36,7 +40,6 @@ vi.mock('../../packages/server/src/modules/studio/services/chat-run/usage', () =
 }))
 vi.mock('../../packages/server/src/modules/studio/services/chat-run/terminal-usage', () => ({ finalizeAbortedRunUsage: () => undefined }))
 vi.mock('../../packages/server/src/modules/studio/services/plugins/event-source', () => ({ publishPluginObservation() {} }))
-vi.mock('../../packages/server/src/modules/studio/services/chat-run/response-stream', () => ({ flushResponseRunToDb() {} }))
 vi.mock('../../packages/server/src/modules/studio/services/chat-run/bridge-message', () => ({ flushBridgePendingToDb() {} }))
 vi.mock('../../packages/server/src/modules/studio/services/person/delivery', () => ({ cancelPersonDelivery() {} }))
 
@@ -149,6 +152,48 @@ it('stops plugin workflow runs without calling Hermes and saves partial output w
   await expect(captured.output.emit({ type: 'text.delta', text: 'late' })).rejects.toThrow()
 })
 
+it.each(['setup', 'streaming'])('inserts a queued plugin message once during %s and keeps the remaining order', async phase => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const engine = vi.fn<AgentSession['run']>().mockImplementation(async (input, run) => {
+    if (input.input[0].type === 'text' && input.input[0].text === 'original') {
+      await run.output.emit({ type: 'text.delta', text: 'Partial' })
+      await run.output.emit({ type: 'tool.started', callId: 'pending', name: 'read', input: {} })
+      return new Promise<never>(() => {})
+    }
+    return { content: [{ type: 'text', text: 'Done' }], finishReason: 'stop' }
+  })
+  const f = await setup(engine)
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+    sessionMap: f.states, nsp: f.nsp, ekkoExecutions: new Map(),
+    beginTaskPlanRun() {}, finishTaskPlanRun() {}, emitPendingInteraction() {},
+  })
+  const agentId = 'plugin:example/assistant'
+  const first = server.handleRun(f.socket, {
+    session_id: 'session', coding_agent_id: agentId, source: 'coding_agent',
+    mode: 'global', workspace: f.workspace, input: 'original',
+  }, 'work')
+  if (phase === 'streaming') await vi.waitFor(() => expect(f.events.some(e => e.event === 'tool.started')).toBe(true))
+  const state = f.states.get('session')
+  state.queue = ['A', 'B', 'C'].map(input => ({ input, queue_id: input, codingAgentId: agentId, mode: 'global', source: 'coding_agent' }))
+  const insertion = server.requestQueuedRunInsertion('session', 'B')
+  await server.requestQueuedRunInsertion('session', 'C')
+  await insertion
+  await first
+  await vi.waitFor(() => expect(state.isWorking).toBe(false))
+  expect(fixture.rows.filter(row => row.role === 'user').map(row => row.content)).toEqual(['original', 'B', 'A', 'C'])
+  expect(f.events.filter(e => e.dequeued_queue_id).map(e => e.dequeued_queue_id)).toEqual(['B', 'A', 'C'])
+  expect(f.events.filter(e => e.event === 'run.failed')).toMatchObject([{
+    interrupted: true, stop_reason: 'queue_insertion', interruption_mode: 'immediate', queue_remaining: 3,
+  }])
+  expect(f.events.filter(e => e.phase === 'starting_queued_message')).toMatchObject([{ runtime: agentId, queue_id: 'B' }])
+  expect(state.queueInsertion).toBeUndefined()
+  if (phase === 'streaming') {
+    expect(engine.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(fixture.rows.filter(row => row.finish_reason === 'interrupted')).toMatchObject([{ content: 'Partial' }])
+    expect(fixture.rows.filter(row => row.role === 'tool')).toMatchObject([{ tool_call_id: 'pending', finish_reason: 'error' }])
+  } else expect(engine).toHaveBeenCalledTimes(3)
+})
+
 it('rejects attachments outside the workspace and restores the session to idle', async () => {
   const engine = vi.fn(async () => ({ content: [], finishReason: 'stop' as const })), f = await setup(engine)
   const outside = join(fixture.home, 'outside.txt'); await writeFile(outside, 'private')
@@ -236,4 +281,199 @@ it.each([
   expect(rows.map(row => row.content)).toEqual(expected === null ? [] : [expected])
   const created = f.events.filter(event => event.event === 'message.created')
   expect(created.map(event => event.content)).toEqual(expected === null ? [] : [expected])
+})
+
+it('lets an opted-in plugin finish the full tool batch before exactly one new user turn', async () => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  let release!: () => void
+  const tools = new Promise<void>(resolve => { release = resolve })
+  let shouldStop!: () => boolean
+  const engine = vi.fn<AgentSession['run']>().mockImplementation(async (input, ctx) => {
+    if (input.input[0].type === 'text' && input.input[0].text === 'original') {
+      shouldStop = ctx.queueInsertion!.registerToolBoundary()
+      for (const callId of ['a', 'b']) await ctx.output.emit({ type: 'tool.started', callId, name: 'read', input: {} })
+      await tools
+      await ctx.output.emit({ type: 'tool.completed', callId: 'a', result: 'first' })
+      expect(shouldStop()).toBe(false)
+      await ctx.output.emit({ type: 'tool.completed', callId: 'b', result: 'second' })
+      expect(shouldStop()).toBe(true)
+      expect(ctx.signal.aborted).toBe(false)
+      return { content: [{ type: 'text', text: 'Partial' }], finishReason: 'stop' }
+    }
+    return { content: [{ type: 'text', text: 'Done' }], finishReason: 'stop' }
+  })
+  const f = await setup(engine)
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+    sessionMap: f.states, nsp: f.nsp, ekkoExecutions: new Map(),
+    beginTaskPlanRun() {}, finishTaskPlanRun() {}, emitPendingInteraction() {},
+  })
+  const agentId = 'plugin:example/assistant'
+  const first = server.handleRun(f.socket, {
+    session_id: 'session', coding_agent_id: agentId, source: 'coding_agent',
+    mode: 'global', workspace: f.workspace, input: 'original',
+  }, 'work')
+  const state = f.states.get('session')
+  state.queue = ['A', 'B'].map(input => ({ input, queue_id: input, codingAgentId: agentId, mode: 'global', source: 'coding_agent' }))
+  expect(server.serializeQueuedMessages(state)[0].safe_insert_run_id).toBeUndefined()
+  await vi.waitFor(() => expect(f.events.filter(e => e.event === 'tool.started')).toHaveLength(2))
+  expect(f.events.find(e => e.event === 'run.queued').queued_messages[0].safe_insert_run_id).toBe(state.runId)
+  await server.requestQueuedRunInsertion('session', 'B', 'safe', 'previous-turn')
+  expect(state.queue[0].queue_id).toBe('A')
+  expect(state.queueInsertion).toBeUndefined()
+  await server.requestQueuedRunInsertion('session', 'B', 'safe', state.runId)
+  await server.requestQueuedRunInsertion('session', 'A', 'immediate')
+  expect(state.queueInsertion).toMatchObject({ guarantee: 'strict', phase: 'waiting_for_tool_batch', queueId: 'B' })
+  expect(engine).toHaveBeenCalledTimes(1)
+  expect(engine.mock.calls[0][1].signal.aborted).toBe(false)
+  release()
+  await first
+  await vi.waitFor(() => expect(state.isWorking).toBe(false))
+  expect(fixture.rows.filter(row => row.role === 'user').map(row => row.content)).toEqual(['original', 'B', 'A'])
+  expect(fixture.rows.filter(row => row.role === 'tool').map(row => row.tool_call_id)).toEqual(['a', 'b'])
+  expect(f.events.filter(e => e.event === 'run.failed')).toEqual([])
+  expect(f.events.filter(e => e.interrupted)).toMatchObject([{ event: 'run.completed', output: 'Partial', boundary_guarantee: 'strict' }])
+  expect(state.safeQueueInsertion).toBeUndefined()
+  expect(shouldStop()).toBe(false)
+  expect(f.events.find(e => e.dequeued_queue_id === 'B').queued_messages[0].safe_insert_run_id).toBeUndefined()
+})
+
+it.each(['ekko', 'hermes', 'pi', 'plugin:example/assistant'])('rejects absent or refused %s boundaries without aborting or promoting', async runtime => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const f = await setup(vi.fn())
+  const interrupt = vi.fn()
+  const request = vi.fn(() => ({ status: 'unsupported' }))
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+    sessionMap: f.states, nsp: f.nsp, hermesQueueInsertionOperations: new Map(),
+    bridge: { requestBoundaryInterrupt: request, interruptForeground: interrupt },
+  })
+  const state: any = {
+    webhookAgent: runtime, source: runtime === 'hermes' ? 'cli' : 'coding_agent', isWorking: true,
+    runId: 'r1', abortController: { abort: interrupt, signal: { aborted: false } },
+    pluginAgent: runtime.startsWith('plugin:') ? { id: runtime, interruptForQueueInsertion: interrupt } : undefined,
+    queue: ['A', 'B'].map(queue_id => ({ queue_id, input: queue_id })),
+  }
+  f.states.set('session', state)
+  await server.requestQueuedRunInsertion('session', 'B', 'safe', 'r1')
+  expect(request).not.toHaveBeenCalled()
+  if (runtime === 'hermes') state.bridgeBoundaryRunId = 'r1'
+  else if (runtime === 'ekko') state.ekkoBoundaryInterrupt = request
+  else state.safeQueueInsertion = { runId: 'r1', turnId: 'turn', request }
+  await server.requestQueuedRunInsertion('session', 'B', 'safe', server.safeInsertRunId(state))
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(interrupt).not.toHaveBeenCalled()
+  expect(state.queueInsertion).toBeUndefined()
+  expect(state.queue.map((q: any) => q.queue_id)).toEqual(['A', 'B'])
+  expect(f.events.filter(e => e.phase === 'cancelled')).toHaveLength(2)
+})
+
+it('records early native receipts only after all plugin tools return', async () => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const ready = Promise.withResolvers<void>()
+  const proceed = Promise.withResolvers<void>()
+  const f = await setup(async (_, ctx) => {
+    const release = ctx.queueInsertion!.registerSteering!((_, settle) => {
+      settle('injected')
+      settle('rejected')
+    })
+    for (const callId of ['a', 'b']) await ctx.output.emit({ type: 'tool.started', callId, name: 'read', input: {} })
+    ready.resolve()
+    await proceed.promise
+    await ctx.output.emit({ type: 'tool.completed', callId: 'a', result: 'first' })
+    await ctx.output.emit({ type: 'tool.failed', callId: 'b', error: 'second' })
+    release()
+    return { content: [{ type: 'text', text: 'final' }], finishReason: 'stop' }
+  })
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), { sessionMap: f.states, nsp: f.nsp })
+  const running = f.run()
+  await ready.promise
+  const state = f.states.get('session')
+  state.queue = [{ queue_id: 'q', input: 'extra' }]
+  await server.requestQueuedRunInsertion('session', 'q', 'safe', state.queueSteering.turnId)
+  expect(state.queue).toHaveLength(1)
+  expect(f.events.some(e => e.steered)).toBe(false)
+  proceed.resolve()
+  await running
+  expect(fixture.rows.slice(-4).map(m => [m.role, m.content])).toEqual([
+    ['tool', 'first'], ['tool', 'second'], ['user', 'extra'], ['assistant', 'final'],
+  ])
+  expect(f.events.filter(e => e.steered)).toHaveLength(1)
+  expect(state.queue).toHaveLength(0)
+})
+
+it('keeps a negotiated ACP steer inside the current plugin run and splits the transcript exactly once', async () => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const completed = Promise.withResolvers<void>()
+  const ready = Promise.withResolvers<void>()
+  const receipt = Promise.withResolvers<unknown>()
+  const request = vi.fn(() => receipt.promise)
+  const engine = vi.fn<AgentSession['run']>().mockImplementation(async (_, ctx) => {
+    const register = ctx.queueInsertion!.registerAcpSteering!
+    expect(register({ protocolVersion: 1 }, 'native', request)).toBeUndefined()
+    const release = register({ protocolVersion: 1, _meta: { steering: { supported: true } } }, 'native', request)
+    await ctx.output.emit({ type: 'text.delta', text: 'Before' })
+    ready.resolve()
+    await completed.promise
+    expect(ctx.signal.aborted).toBe(false)
+    await ctx.output.emit({ type: 'text.delta', text: 'After' })
+    release!()
+    return { content: [{ type: 'text', text: 'BeforeAfter' }], finishReason: 'stop' }
+  })
+  const f = await setup(engine)
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), { sessionMap: f.states, nsp: f.nsp })
+  const running = f.run()
+  await ready.promise
+  const state = f.states.get('session')
+  const turn = state.queueSteering.turnId
+  const authorize = vi.fn(async () => {})
+  state.queue = [{ queue_id: 'extra', input: [{ type: 'text', text: 'Extra' }], displayInput: 'Extra', authorize }]
+  await server.requestQueuedRunInsertion('session', 'extra', 'safe', turn)
+  await server.requestQueuedRunInsertion('session', 'extra', 'immediate')
+  expect(request.mock.calls).toEqual([['_session/steering', {
+    sessionId: 'native', prompt: [{ type: 'text', text: 'Extra' }], _meta: { steering: { idleBehavior: 'promptRequired' } },
+  }]])
+  expect(authorize).toHaveBeenCalledOnce()
+  expect(server.serializeQueuedMessages(state)[0].steering_pending).toBe(true)
+  receipt.resolve({ outcome: 'injected' })
+  await vi.waitFor(() => expect(state.queue).toEqual([]))
+  expect(state.queueInsertion).toBeUndefined()
+  expect(state.isWorking).toBe(true)
+  completed.resolve()
+  await running
+  expect(fixture.rows.map(message => [message.role, message.content])).toEqual([
+    ['user', 'hello'], ['assistant', 'Before'], ['user', 'Extra'], ['assistant', 'After'],
+  ])
+  expect(new Set(fixture.rows.map(message => message.run_marker)).size).toBe(1)
+  expect(f.events.filter(e => e.steered)).toHaveLength(1)
+  expect(f.events.filter(e => e.event === 'run.completed')).toHaveLength(1)
+  expect(f.events.filter(e => e.interrupted)).toHaveLength(0)
+  expect(engine).toHaveBeenCalledOnce()
+  expect(state.queueSteering).toBeUndefined()
+})
+
+it('persists completed native tool batches, inserted users and final assistant in order without replay', async () => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const { applyResponseStreamEvent, flushResponseRunToDb } = await import('../../packages/server/src/modules/studio/services/chat-run/response-stream')
+  const f = await setup(vi.fn())
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), { sessionMap: f.states, nsp: f.nsp })
+  const state: any = { source: 'coding_agent', isWorking: true, runId: 'run', webhookAgent: 'codex', messages: [],
+    queueSteering: { runId: 'run', turnId: 'turn', agent: 'codex', send: (_: string, done: Function) => done('injected') },
+    queue: ['A', 'B'].map(input => ({ input, queue_id: input })) }
+  f.states.set('session', state)
+  const frame = (event: string, data: any) => applyResponseStreamEvent(state, 'session', 'marker', event, data)
+  frame('response.created', { id: 'turn' })
+  for (const id of ['x', 'y']) {
+    frame('response.output_item.done', { item: { type: 'function_call', call_id: id, name: 'tool', arguments: '{}' } })
+    frame('response.output_item.done', { item: { type: 'function_call_output', call_id: id, output: id } })
+  }
+  await server.requestQueuedRunInsertion('session', 'B', 'safe', 'turn')
+  expect(state.queue.map((item: any) => item.queue_id)).toEqual(['A'])
+  frame('response.output_text.delta', { delta: 'middle' })
+  await server.requestQueuedRunInsertion('session', 'A', 'safe', 'turn')
+  frame('response.output_text.delta', { delta: 'final' })
+  flushResponseRunToDb(state, 'session')
+  expect(fixture.rows.map(row => [row.role, row.content])).toEqual([
+    ['assistant', ''], ['tool', 'x'], ['assistant', ''], ['tool', 'y'], ['user', 'B'],
+    ['assistant', 'middle'], ['user', 'A'], ['assistant', 'final'],
+  ])
+  expect(fixture.rows.every(row => row.run_marker === 'marker')).toBe(true)
 })

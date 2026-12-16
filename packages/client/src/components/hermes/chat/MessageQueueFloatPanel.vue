@@ -7,6 +7,7 @@ export interface MessageQueueFloatItem {
   secondary?: string
   position?: number
   removeDisabled?: boolean
+  canInsertSafely?: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -16,6 +17,7 @@ const props = withDefaults(defineProps<{
   canRemove?: boolean
   removeDisabled?: boolean
   activeInsertId?: string | null
+  safeActive?: boolean
   insertTitle?: (item: MessageQueueFloatItem) => string
   removeTitle?: string | ((item: MessageQueueFloatItem) => string)
 }>(), {
@@ -30,6 +32,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   insert: [id: string]
+  'insert-safe': [id: string]
   remove: [id: string]
 }>()
 const { t } = useI18n()
@@ -67,10 +70,25 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
         <span v-if="item.secondary" class="queue-agent">{{ item.secondary }}</span>
         <span class="queue-text">{{ item.text }}</span>
         <button
+          v-if="canInsert && item.canInsertSafely"
+          type="button"
+          class="queue-insert queue-safe"
+          :class="{ 'queue-insert--active': safeActive && activeInsertId === item.id }"
+          :disabled="!!activeInsertId"
+          :title="activeInsertId ? resolvedInsertTitle(item) : t('chat.safeInsertQueuedMessage')"
+          :aria-label="activeInsertId ? resolvedInsertTitle(item) : t('chat.safeInsertQueuedMessage')"
+          @click="emit('insert-safe', item.id)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z" />
+            <path d="m8.5 11.5 2.5 2.5 4.5-5" />
+          </svg>
+        </button>
+        <button
           v-if="canInsert"
           type="button"
           class="queue-insert"
-          :class="{ 'queue-insert--active': activeInsertId === item.id }"
+          :class="{ 'queue-insert--active': (!safeActive || !item.canInsertSafely) && activeInsertId === item.id }"
           :disabled="!!activeInsertId"
           :title="resolvedInsertTitle(item)"
           :aria-label="resolvedInsertTitle(item)"

@@ -1,5 +1,6 @@
 import { providerAccountHome, providerAccountId } from '../../studio/public/provider-account'
 import { canonicalProviderId, logicalModelSelection } from '../../studio/public/model-routing'
+import { claudeQueueHooks } from './claude-code/queue-boundary'
 import { migrateSessionRuntime } from './session-runtime-migration'
 import { saveModelTarget } from '../../studio/public/model-target-store'
 import { resolveProviderUpstream } from '../../studio/public/provider-upstream'
@@ -1525,7 +1526,7 @@ function piSettingsConfig(existing: Record<string, unknown> = {}, runtimeExtensi
 
 export function piStudioRuntimeExtension(ask = false): string {
   return [
-    'import { readFileSync } from "node:fs";',
+    'import { readFileSync, unlinkSync } from "node:fs";',
     '',
     'export default function hermesStudioRuntime(pi: any) {',
     ...(ask ? [
@@ -1539,7 +1540,15 @@ export function piStudioRuntimeExtension(ask = false): string {
       '    return { block: true, reason: "Tool execution was not approved" };',
       '  });',
     ] : []),
-    '  pi.on("before_agent_start", async (event: any) => {',
+    '  const boundary = process.env.HERMES_PI_QUEUE_BOUNDARY;',
+    '  if (boundary) pi.on("turn_end", (event: any, ctx: any) => {',
+    '    if (!event.toolResults?.length || typeof ctx.abort !== "function") return;',
+    '    try { unlinkSync(boundary); } catch { return; }',
+    '    ctx.abort();',
+    '    ctx.ui.notify("studio:queue:reached");',
+    '  });',
+    '  pi.on("before_agent_start", async (event: any, ctx: any) => {',
+    '    if (boundary && typeof ctx?.abort === "function") ctx.ui?.notify?.("studio:queue:ready");',
     '    const path = String(process.env.HERMES_PI_DYNAMIC_PROMPT_FILE || "").trim();',
     '    if (!path) return;',
     '    let instructions = "";',
@@ -3309,7 +3318,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
         { key: 'mcp', path: 'mcp.json', absolutePath: mcpPath },
       ]
       env = input.permissionMode === 'ask' ? {} : { IS_SANDBOX: '1' }
-      args = ['--append-system-prompt-file', promptFile, '--mcp-config', mcpPath, ...(input.permissionMode === 'ask' ? ['--permission-mode', 'default'] : CLAUDE_CODE_SKIP_PERMISSIONS_ARGS)]
+      args = ['--settings', JSON.stringify({ hooks: claudeQueueHooks() }), '--append-system-prompt-file', promptFile, '--mcp-config', mcpPath, ...(input.permissionMode === 'ask' ? ['--permission-mode', 'default'] : CLAUDE_CODE_SKIP_PERMISSIONS_ARGS)]
       if (reasoningEffort) args.push('--effort', reasoningEffort)
     } else if (tool.id === 'codex') {
       promptFile = await prepareGlobalCodexShadowHome(rootDir, systemPrompt, scope.profile, input.studioMcpTokenFile)
@@ -3548,6 +3557,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       : {}
     const settings = {
       ...inheritedSettings,
+      hooks: claudeQueueHooks(inheritedSettings.hooks),
       model,
       env: {
         ...inheritedEnv,
@@ -4043,7 +4053,12 @@ async function startCodingAgentRunInternal(
   const persistedProvider = isNativeCodingAgent(id) || id === 'cursor' || id === 'antigravity'
     ? String(launch.provider || 'global').trim() || 'global'
     : String(resolvedInput.provider || launch.provider || '').trim() || launch.provider
+  // Require a verified v2 app-server with clientUserMessageId echo. Unknown
+  // or older CLIs retain exec (or the existing approval transport).
+  if (id === 'codex' && launch.mode === 'global') await resolveCodexToolSearchConfig().catch(() => undefined)
   const started = codingAgentRunManager.start({
+    codexSteering: id === 'codex' && sessionSource !== 'group_chat' && sessionSource !== 'workflow'
+      && !!cachedCodexVersion?.version && versionGte(cachedCodexVersion.version, '0.177.4'),
     ownerUserId: providerAccountId(launch.profile),
     agentSessionId,
     agentId: launch.agentId,

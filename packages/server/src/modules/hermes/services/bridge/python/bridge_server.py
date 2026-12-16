@@ -109,7 +109,8 @@ class BridgeServer:
                         break
                     time.sleep(0.05)
                 return self.pool.get_result(record.run_id)
-            return {"run_id": record.run_id, "session_id": session_id, "status": record.status}
+            return {"run_id": record.run_id, "session_id": session_id, "status": record.status,
+                    "boundary_supported": record.boundary_supported}
 
         if action == "context_estimate":
             session_id = str(req.get("session_id") or "").strip() or uuid.uuid4().hex
@@ -199,6 +200,11 @@ class BridgeServer:
 
         if action == "interrupt":
             return self.pool.interrupt(str(req.get("session_id") or ""), req.get("message"))
+
+        if action == "interrupt_foreground":
+            return self.pool.interrupt_foreground(
+                str(req.get("session_id") or ""), str(req.get("expected_run_id") or ""),
+            )
 
         if action == "request_boundary_interrupt":
             return self.pool.request_boundary_interrupt(

@@ -8,7 +8,7 @@ import { DshPluginError } from './errors'
 
 // New releases can use the adapter when the required integration seams remain
 // compatible. Record the source hash for diagnostics, never as an allowlist.
-export const DSH_ACP_ADAPTER_REVISION = 8
+export const DSH_ACP_ADAPTER_REVISION = 9
 
 export async function writeDshAcpAdapter(installation: string, destination: string, acpAppDirectory: string) {
   // ACP belongs to the selected bundle and may be nested beneath it. Resolve
@@ -76,5 +76,43 @@ export function adaptDshAcpSource(source: string, version: string): string {
     'if (isCancelled() || idleAt(idleSeq)) break;\n\t\t\t\t}\n\t\t\t\tif (isCancelled()) await cancelled;',
   ]
   replaceVariants('turn persistence', turnPersistencePoints.map(before => [before, before + '\n\t\t\t\tawait this.ctx.sessions.flush(this.agent.session);']))
+  // Optional on older DSH bundles. Only adapt the SDK's custom-method
+  // transport when prompt admission, cancellation and inbox claims all exist.
+  const prompt = '.onRequest(methods.agent.session.prompt, ({ params, signal }) => implementation.prompt(params, signal))'
+  const claim = 'onInboxClaimed(message, turn) {'
+  const protocol = 'protocolVersion: PROTOCOL_VERSION,'
+  const completion = 'const completion = Promise.withResolvers();'
+  if ([prompt, claim, protocol, completion, 'this.agent.followup(message);',
+    'const content = await admitAcpPrompt(this.ctx, promptSelection, params.prompt, imageEnabled, admissionController.signal);',
+    'this.inflight = inflight;', 'if (isCancelled() || idleAt(idleSeq)) break;'].every(token => source.split(token).length === 2)) {
+    replace('steering negotiation', protocol, protocol + '\n_meta: { steering: { supported: true } },')
+    replace('steering lifetime', 'this.inflight = inflight;', 'this.inflight = inflight; inflight.completed = completion.promise;')
+    replace('steering receipt', claim, claim + `
+      const receipt = this.inflight?.steerReceipt;
+      if (receipt?.id === message.id) {
+        this.inflight.steerReceipt = undefined;
+        this.outputTail.then(() => receipt.resolve({ outcome: "injected" }), receipt.reject);
+      }`)
+    replace('steering request', prompt, prompt + `.onRequest("_session/steering", value => value, async ({ params, signal }) => {
+      assertOpen();
+      if (params?._meta?.steering?.idleBehavior !== "promptRequired" ||
+          params.prompt?.length !== 1 || params.prompt[0]?.type !== "text" ||
+          typeof params.prompt[0].text !== "string") throw invalidParams("Expected one text block");
+      const record = requireSession(brandString(params.sessionId));
+      const active = record.inflight;
+      const live = () => active && active === record.inflight && active.messageQueued && active.turn !== undefined &&
+        active.endReason === undefined && !active.admissionController.signal.aborted && !active.steerReceipt &&
+        record.agent.status === "running" && typeof record.agent.steer === "function" && !signal.aborted;
+      const idle = { outcome: "promptRequired", reason: "noRunningTurn" };
+      if (!live()) return idle;
+      const content = await admitAcpPrompt(ctx, record.agent.model.current(), params.prompt, false, signal);
+      if (!live()) return idle;
+      const message = createUserMessage({ content, source: { kind: "user" } });
+      const receipt = Promise.withResolvers();
+      active.steerReceipt = { id: message.id, ...receipt };
+      record.agent.steer(message);
+      return Promise.race([receipt.promise, active.completed.then(() => ({ outcome: "failed" }))]);
+    })`)
+  }
   return 'import { setSandboxMode } from "@deepseek-ai/dsh-sandbox-policy";\nimport { setApprovalPolicy } from "@deepseek-ai/dsh-user-approval";\n' + source
 }

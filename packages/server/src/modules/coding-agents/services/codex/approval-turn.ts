@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import type { SendSteering, SteeringOutcome } from '../../../studio/contracts/runs/session'
 import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { RequestToolApproval } from '../../protocol/acp/permission'
@@ -5,6 +7,8 @@ import type { CodingAgentImageInput } from '../../protocol/types'
 
 interface TurnInput {
   threadId?: string
+  fullAccess?: boolean
+  onSteering?: (send: SendSteering) => () => void
   cwd: string
   model?: string
   effort?: string
@@ -19,14 +23,30 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
   const reader = createInterface({ input: child.stdout! })
   const requests = new Map<string | number, AbortController>()
   const fileChanges = new Map<string, unknown>()
+  // A yielded exec cell can accept a steer while its shell command is
+  // still running. Fence dispatch on the app-server's actual tool items.
+  const activeTools = new Set<string>()
+  let waiting: { text: string; settle: (outcome: SteeringOutcome) => void } | undefined
   let threadId = '', turnId = '', finished = false
   let expected = 1
+  let sequence = 3
+  let release: (() => void) | undefined
+  let pending: { id: number; clientId: string; accepted: boolean; recorded: boolean; settle(outcome: SteeringOutcome): void } | undefined
+  const settle = (outcome: SteeringOutcome) => {
+    const request = pending
+    pending = undefined
+    request?.settle(outcome)
+  }
   const write = (frame: object) => {
     if (!finished && child.stdin?.writable && !child.stdin.writableEnded) child.stdin.write(JSON.stringify(frame) + '\n')
   }
   const finish = (error?: string) => {
     if (finished) return
     finished = true
+    waiting?.settle('rejected')
+    waiting = undefined
+    settle('unknown')
+    release?.()
     clearTimeout(startup)
     for (const pending of requests.values()) pending.abort()
     requests.clear()
@@ -37,7 +57,32 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
   const startup = setTimeout(() => finish('Codex app-server did not start the turn'), 60_000)
   startup.unref()
   child.once('close', () => { if (!finished) finish('Codex app-server closed before turn completion'); reader.close() })
-  const policy = { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only' }
+  const policy = input.fullAccess
+    ? { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+    : { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only' }
+  function dispatch() {
+    if (!waiting || activeTools.size) return
+    const { text, settle: done } = waiting
+    waiting = undefined
+    if (finished || !child.stdin?.writable || child.stdin.writableEnded) return done('rejected')
+    const id = ++sequence, clientId = randomUUID()
+    pending = { id, clientId, accepted: false, recorded: false, settle: done }
+    write({ id, method: 'turn/steer', params: {
+      threadId, expectedTurnId: turnId, clientUserMessageId: clientId,
+      input: [{ type: 'text', text, text_elements: [] }],
+    } })
+  }
+  const steer: SendSteering = (text, done) => {
+    if (finished || waiting || pending || !turnId) return done('rejected')
+    const entry = { text, settle: done }
+    waiting = entry
+    dispatch()
+    return () => {
+      if (waiting !== entry) return false
+      waiting = undefined
+      return true
+    }
+  }
   async function answer(id: number | string, method: string, p: any) {
     if (requests.has(id)) return
     const error = () => write({ id, error: { code: -32601, message: 'Unsupported or inactive approval request' } })
@@ -69,7 +114,14 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
       const p = frame.params || {}
       if (frame.method && frame.id != null) { void answer(frame.id, frame.method, p); return }
       if (frame.id != null) {
-        if (frame.id !== expected) return
+        if (pending && frame.id === pending.id) {
+          if (frame.error) return settle(pending.recorded ? 'unknown' : 'rejected')
+          if (frame.result?.turnId !== turnId) return settle('unknown')
+          pending.accepted = true
+          if (pending.recorded) settle('injected')
+          return
+        }
+        if (!expected || frame.id !== expected) return
         if (frame.error) { finish(String(frame.error.message || 'Codex app-server request failed')); return }
         if (expected === 1) {
           write({ method: 'initialized' })
@@ -89,6 +141,7 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
           turnId = id
           expected = 0
           clearTimeout(startup)
+          release = input.onSteering?.(steer)
         }
         return
       }
@@ -96,6 +149,23 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
       if (frame.method === 'serverRequest/resolved') { requests.get(p.requestId)?.abort(); return }
       if (frame.method === 'turn/started' && !turnId) turnId = p.turn?.id
       if (!turnId || (p.turnId && p.turnId !== turnId)) return
+      const tool = p.item?.id && ['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall',
+        'webSearch', 'collabAgentToolCall', 'imageGeneration'].includes(p.item.type)
+      if (tool && frame.method === 'item/started') activeTools.add(p.item.id)
+      if (tool && frame.method === 'item/completed') {
+        activeTools.delete(p.item.id)
+        event(frame)
+        dispatch()
+        return
+      }
+      // The RPC acknowledges admission, not consumption. The matching user
+      // item is recorded after the native tool batch, before the next step.
+      if (pending && frame.method === 'item/completed' && p.item?.type === 'userMessage' &&
+        p.turnId === turnId && p.item.clientId === pending.clientId) {
+        pending.recorded = true
+        if (pending.accepted) settle('injected')
+        return
+      }
       if (frame.method === 'item/started' && p.item?.type === 'fileChange') fileChanges.set(p.item.id, p.item.changes)
       if (frame.method === 'turn/completed') {
         if (p.turn?.id !== turnId) return

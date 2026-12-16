@@ -309,6 +309,7 @@ export class PluginAgentRuntime {
     identity: PluginIdentity & { sessionId: string; runId: string }; mode: AgentMode; permissionMode?: AgentPermissionMode; paths: { runtimeDir: string; workspaceDir: string }
     request: AgentRunInput; model: AgentScopedModel | { model?: string; reasoningEffort?: string }
     signal: AbortSignal; deadlineAt: number; attachments: AgentRunContext['attachments']; emit(event: AgentEvent): Promise<void>
+    queueInsertion?: AgentRunContext['queueInsertion']
     mcpServers?: AgentRunContext['mcpServers']; interactions?: AgentRunContext['interactions']
   }): Promise<AgentRunResult> {
     if (this.updating) throw new PluginError('Agent is upgrading', 'AGENT_BUSY', 409)
@@ -353,6 +354,7 @@ export class PluginAgentRuntime {
           mode: input.mode, permissionMode, model: Object.freeze(input.model), signal, deadlineAt: input.deadlineAt,
           state: { ...base.state, agentSession: base.state.plugin.namespace('agent-runtime', this.definition.id, String(identity.userId), identity.profile, identity.sessionId, input.mode) },
           log: this.owner.context().log, lifecycle: { add: (dispose: () => void | Promise<void>) => runEffects.add(dispose), acquire: acquire => runEffects.acquire(acquire) },
+          ...(input.queueInsertion ? { queueInsertion: Object.freeze(input.queueInsertion) } : {}),
           attachments: {
             resolve: async (assetId: string) => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); return input.attachments.resolve(assetId) },
             read: async (assetId: string) => { signal.throwIfAborted(); await this.owner.ports.authorize(identity); return input.attachments.read(assetId) },
