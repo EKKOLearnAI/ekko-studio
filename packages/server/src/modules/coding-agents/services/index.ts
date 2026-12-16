@@ -3345,15 +3345,16 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       const sourceHome = process.env.GROK_HOME?.trim() || join(getGlobalConfigHome(), '.grok')
       const prepared = await prepareGlobalGrokRuntime({
         sourceHome,
-        sharedAuth: unifiedCursor,
         rootDir,
         systemPrompt,
         managedMcpToml: codexMcpConfigToml(scope.profile, unifiedCursor ? 'cursor' : 'grok', input.studioMcpTokenFile),
       })
       promptFile = prepared.promptFile
       files = prepared.files
-      env = { GROK_HOME: rootDir }
-      if (unifiedCursor) env.GROK_AUTH_PATH = process.env.GROK_AUTH_PATH || join(sourceHome, 'auth.json')
+      env = {
+        GROK_HOME: rootDir,
+        GROK_AUTH_PATH: process.env.GROK_AUTH_PATH?.trim() || join(sourceHome, 'auth.json'),
+      }
       args = [...(input.permissionMode === 'ask' ? [] : ['--always-approve']), '--no-auto-update']
       if (reasoningEffort) args.push('--reasoning-effort', reasoningEffort)
     } else if (tool.id === 'dsh') {

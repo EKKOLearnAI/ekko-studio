@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { commandExecution } from '../../../studio/public/windows-command'
 import { AgentTelemetryCache, telemetryExpiresAt } from '../../../studio/public/agent-telemetry-cache'
 import { accountRpc, withCopilotAccountRpc } from './account-cli'
@@ -440,6 +441,7 @@ export function parseGrokUsageOutput(rawOutput: string, now = new Date()): Codin
     return { supported: false, windows: [], checkedAt }
   }
 
+  if (data?.error) return { supported: false, windows: [], checkedAt }
   const windows: CodingAgentQuotaWindow[] = []
   const list = Array.isArray(data?.windows)
     ? data.windows
@@ -542,18 +544,39 @@ async function defaultRunClaudeUsage(command: string, env: NodeJS.ProcessEnv): P
 }
 
 async function defaultRunGrokUsage(command: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const execution = commandExecution(command, ['usage', '--json'])
+  const { stdout } = await execFileAsync(execution.command, execution.args, {
+    windowsVerbatimArguments: execution.windowsVerbatimArguments,
+    env, cwd: tmpdir(), windowsHide: true, timeout: GROK_USAGE_TIMEOUT_MS, maxBuffer: 256 * 1024,
+  })
+  return stdout
+}
+
+// Some versions need a running background service for plan usage. A missing
+// service says nothing about the login. Never send raw CLI diagnostics to the UI.
+async function readGrokUsage(options: TelemetryOptions, now: Date): Promise<
+  { state: 'ok'; quota: CodingAgentQuotaStatus } | { state: 'failed' | 'reauth' | 'unavailable' }
+> {
+  if (!options.command) return { state: 'unavailable' }
+  let diagnostic: string
   try {
-    const execution = commandExecution(command, ['usage', '--json'])
-    const { stdout, stderr } = await execFileAsync(execution.command, execution.args, {
-      windowsVerbatimArguments: execution.windowsVerbatimArguments,
-      env,
-      timeout: GROK_USAGE_TIMEOUT_MS,
-      maxBuffer: 256 * 1024,
-    })
-    return [stdout, stderr].filter(Boolean).join('\n')
-  } catch (err: any) {
-    return [err?.stdout, err?.stderr].filter(Boolean).join('\n')
+    const runner = options.runGrokUsage || defaultRunGrokUsage
+    const output = await runner(options.command, options.env || process.env)
+    const quota = parseGrokUsageOutput(output, now)
+    if (quota.windows.length || quota.plan) return { state: 'ok', quota }
+    diagnostic = output
+  } catch (error) {
+    const { code, killed, stderr, stdout } = error as { code?: number; killed?: boolean; stderr?: string; stdout?: string }
+    if (killed || (code !== 1 && code !== 2)) return { state: 'failed' }
+    diagnostic = stderr || stdout || ''
   }
+  if (/can't show your plan's usage here yet|unrecognized subcommand ['`"]usage|unexpected argument ['`"]--json/i.test(diagnostic)) {
+    return { state: 'unavailable' }
+  }
+  if (/\binvalid_grant\b|refresh token (?:has been )?(?:revoked|expired)|\bnot (?:authenticated|logged in|signed in)\b|please (?:log|sign) in\b/i.test(diagnostic)) {
+    return { state: 'reauth' }
+  }
+  return { state: 'failed' }
 }
 
 class QuotaHttpError extends Error {
@@ -754,13 +777,6 @@ async function fetchLiveQuota(
     return parseOpenCodeGoPayload(data, now)
   }
 
-  if (id === 'grok') {
-    if (!discoveryOptions.command) return { supported: false, windows: [], checkedAt }
-    const runner = deps.runGrokUsage || defaultRunGrokUsage
-    const output = await runner(discoveryOptions.command, discoveryOptions.env || process.env)
-    return parseGrokUsageOutput(output, now)
-  }
-
   return { supported: false, windows: [], checkedAt }
 }
 
@@ -777,17 +793,22 @@ type TelemetryOptions = AccountDiscoveryOptions & QuotaFetchDependencies & { ref
 
 export function getCachedCodingAgentTelemetry(id: CodingAgentRuntime, resolveOptions: () => Promise<TelemetryOptions>) {
   const history = quotaHistory(id)
-  if (id !== 'antigravity') {
+  if (id !== 'antigravity' && id !== 'grok' && id !== 'cursor') {
     return telemetryCache.read(id, async () => getCodingAgentTelemetry(id, await resolveOptions(), history))
   }
-  // Share in-flight probes. On Linux the CLI can switch files or log out outside Studio,
-  // so only reuse completed readings after checking the current credential identity.
+  // Share in-flight probes, but check native credential files before reusing
+  // completed readings when a CLI can change the active login outside Studio.
   let cacheByIdentity = false
   return telemetryCache.read(id, async () => {
     const options = await resolveOptions()
-    cacheByIdentity = (options.platform || process.platform) === 'linux'
+    cacheByIdentity = id === 'grok' || options.cursorCli === 'grok-build' ||
+      (id === 'antigravity' && (options.platform || process.platform) === 'linux')
     return collectTelemetry(id, options, history, cacheByIdentity)
-  }, entry => cacheByIdentity || entry.quota.error || !entry.account.signedIn ? 0 : history.last?.validUntil)
+  }, entry => {
+    if (cacheByIdentity) return 0
+    if (id !== 'antigravity') return undefined
+    return entry.quota.error || !entry.account.signedIn ? 0 : history.last?.validUntil
+  })
 }
 
 export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: TelemetryOptions = {}, history = quotaHistory(id)): Promise<CodingAgentTelemetryEntry> {
@@ -800,10 +821,12 @@ export function getCodingAgentTelemetry(id: CodingAgentRuntime, options: Telemet
 
 // Never retain raw credentials in either cache.
 function quotaIdentity(id: CodingAgentRuntime, credential: DetectedCodingAgentCredential) {
+  const useEmail = id === 'claude-code' || id === 'antigravity' || (id === 'grok' && credential.account.source === 'cursor-cli')
   const key = credential.accessToken || credential.apiKey || credential.accountId ||
-    ((id === 'claude-code' || id === 'antigravity') && credential.account.label?.includes('@') ? credential.account.label : undefined)
+    (useEmail && credential.account.label?.includes('@') ? credential.account.label : undefined)
+  const expiry = credential.account.source === 'grok-auth-json' ? [credential.accessTokenExpiresAt, credential.account.expired] : undefined
   return key && createHash('sha256')
-    .update(JSON.stringify([credential.account.source, credential.baseUrl, credential.accountId, key, credential.account.label])).digest('hex')
+    .update(JSON.stringify([credential.account.source, credential.baseUrl, credential.accountId, key, credential.account.label, expiry])).digest('hex')
 }
 
 async function collectTelemetry(
@@ -812,14 +835,14 @@ async function collectTelemetry(
   const quotaAgent = id === 'cursor' && options.cursorCli === 'grok-build' ? 'grok' : id
   const credential = await readCodingAgentCredential(id, options)
   const now = options.now ? options.now() : new Date()
-  const identity = quotaIdentity(id, credential)
+  const identity = quotaIdentity(quotaAgent, credential)
   const previous = history.last
   const cached = identity && previous?.identity === identity ? previous : undefined
   const accessHash = id === 'antigravity' && credential.accessToken
     ? createHash('sha256').update(credential.accessToken).digest('hex')
     : undefined
 
-  function antigravityFailure(reauth: boolean, changedAccount?: CodingAgentTelemetryEntry['account']): CodingAgentTelemetryEntry {
+  function nativeFailure(reauth: boolean, changedAccount?: CodingAgentTelemetryEntry['account']): CodingAgentTelemetryEntry {
     // A failed refresh must not make the previous success look fresh on the next read.
     if (cached) cached.validUntil = 0
     const stale = !changedAccount && cached?.quota.windows.length ? cached.quota : undefined
@@ -832,14 +855,16 @@ async function collectTelemetry(
         ...(stale && { ...stale, asOf: stale.asOf || stale.checkedAt }),
         checkedAt: now.toISOString(),
         errorCode: reauth ? 'reauth_required' : 'query_failed',
-        error: reauth ? 'Sign in to Antigravity on the Studio host, then refresh.' : 'Unable to check Antigravity quota.',
+        error: quotaAgent === 'grok'
+          ? (reauth ? 'Sign in again, then refresh.' : 'Unable to check quota.')
+          : (reauth ? 'Sign in to Antigravity on the Studio host, then refresh.' : 'Unable to check Antigravity quota.'),
       },
     }
   }
 
   if (!credential.account.signedIn) {
     delete history.last
-    if (credential.discoveryFailed) return antigravityFailure(false)
+    if (credential.discoveryFailed) return nativeFailure(false)
     return {
       id,
       account: credential.account,
@@ -852,27 +877,40 @@ async function collectTelemetry(
   }
 
   async function checkNativeSession(): Promise<CodingAgentTelemetryEntry> {
-    const usage = await options.antigravityUsage?.().catch(() => ({ state: 'failed' as const }))
-    if (!usage || usage.state === 'unavailable') return antigravityFailure(Boolean(credential.account.expired))
+    const usage = quotaAgent === 'grok'
+      ? await readGrokUsage(options, now)
+      : await options.antigravityUsage?.().catch(() => ({ state: 'failed' as const }))
+    if (!usage || (usage.state === 'unavailable' && quotaAgent !== 'grok')) return nativeFailure(Boolean(credential.account.expired))
 
     // The CLI may have refreshed the access token, switched accounts or logged out.
     // Never pair its output with another account's label or stale quota.
-    const current = await readCodingAgentCredential('antigravity', options)
+    const current = await readCodingAgentCredential(id, options)
     if (!current.account.signedIn && !current.discoveryFailed) {
       delete history.last
       return { id, account: current.account, quota: { supported: true, windows: [], checkedAt: now.toISOString() } }
     }
     if (current.account.source !== credential.account.source ||
-      current.account.label !== credential.account.label ||
-      (!current.account.label?.includes('@') && current.accessToken !== credential.accessToken)) {
+      current.account.label !== credential.account.label || current.accountId !== credential.accountId ||
+      (!current.accountId && !current.account.label?.includes('@') && current.accessToken !== credential.accessToken)) {
       delete history.last
-      return antigravityFailure(false, current.account)
+      return nativeFailure(false, current.account)
     }
-    if (usage.state !== 'ok') return antigravityFailure(usage.state === 'reauth' || Boolean(current.account.expired))
+    const currentIdentity = quotaIdentity(quotaAgent, current)
+    if (usage.state === 'failed' || usage.state === 'reauth') {
+      if (identity !== currentIdentity) {
+        delete history.last
+        return nativeFailure(false, current.account)
+      }
+      return nativeFailure(usage.state === 'reauth' || Boolean(current.account.expired))
+    }
 
-    const quota = parseAntigravityQuotaSummary(usage.data, cached?.quota.plan, now)
+    if (usage.state !== 'ok') {
+      // Do not cache an inconclusive result over an expired access token.
+      delete history.last
+      return { id, account: current.account, quota: { supported: false, windows: [], checkedAt: now.toISOString() } }
+    }
+    const quota = 'quota' in usage ? usage.quota : parseAntigravityQuotaSummary(usage.data, cached?.quota.plan, now)
     const account = { ...current.account, expired: false, plan: quota.plan }
-    const currentIdentity = quotaIdentity(id, current)
     if (currentIdentity) {
       const expiresAt = current.accessTokenExpired ? undefined : current.accessTokenExpiresAt
       history.last = { identity: currentIdentity, quota, account, fetchedAt: now.getTime(), validUntil: telemetryExpiresAt(expiresAt) }
@@ -891,7 +929,8 @@ async function collectTelemetry(
     }
   }
 
-  if (id === 'antigravity' && (credential.accessTokenExpired || (accessHash && accessHash === history.rejectedAccessHash))) {
+  const rejectedAccess = accessHash && accessHash === history.rejectedAccessHash
+  if (quotaAgent === 'grok' || (id === 'antigravity' && (credential.accessTokenExpired || rejectedAccess))) {
     return checkNativeSession()
   }
 
@@ -925,7 +964,7 @@ async function collectTelemetry(
   } catch (error) {
     if (id === 'antigravity') {
       const rejected = error instanceof QuotaHttpError && error.status === 401
-      if (!rejected) return antigravityFailure(false)
+      if (!rejected) return nativeFailure(false)
       history.rejectedAccessHash = accessHash
       return checkNativeSession()
     }

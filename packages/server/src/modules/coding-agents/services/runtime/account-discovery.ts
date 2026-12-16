@@ -496,25 +496,35 @@ async function detectGrok(
   }
 
   const auth = await readJsonFile(env.GROK_AUTH_PATH?.trim() || join(grokHome, 'auth.json'))
+  let expiredSession: DetectedCodingAgentCredential | undefined
   if (auth) {
-    const entries = Object.keys(auth).sort().map(key => auth[key])
-    for (const entry of entries) {
+    const now = options.now?.().getTime() ?? Date.now()
+    for (const scope of Object.keys(auth).sort()) {
+      const entry = auth[scope]
       if (!entry || typeof entry !== 'object') continue
-      const key = typeof (entry as any).key === 'string' ? (entry as any).key.trim() : ''
+      const key = typeof entry.key === 'string' ? entry.key.trim() : ''
       if (!key) continue
-      const email = typeof (entry as any).email === 'string' ? (entry as any).email.trim() : ''
-      const expiresAtRaw = typeof (entry as any).expires_at === 'string' ? Date.parse((entry as any).expires_at) : NaN
-      const expired = Boolean(Number.isFinite(expiresAtRaw) && expiresAtRaw > 0 && expiresAtRaw <= Date.now())
-      return {
+      const email = typeof entry.email === 'string' ? entry.email.trim() : ''
+      const expiresAt = typeof entry.expires_at === 'string' ? Date.parse(entry.expires_at) : NaN
+      const accessTokenExpiresAt = Number.isFinite(expiresAt) ? expiresAt : undefined
+      const accessTokenExpired = accessTokenExpiresAt !== undefined && accessTokenExpiresAt <= now
+      // Only the CLI should consume a rotating refresh token.
+      const renewable = typeof entry.refresh_token === 'string' && Boolean(entry.refresh_token.trim())
+      const credential: DetectedCodingAgentCredential = {
         account: {
           ...baseAccount,
           signedIn: true,
           label: email || 'Grok',
-          expired,
+          expired: accessTokenExpired && !renewable,
           source: 'grok-auth-json',
         },
+        accountId: typeof entry.user_id === 'string' ? entry.user_id.trim() || undefined : undefined,
         accessToken: key,
+        accessTokenExpiresAt,
+        accessTokenExpired,
       }
+      if (!credential.account.expired) return credential
+      expiredSession ??= credential
     }
   }
 
@@ -541,7 +551,7 @@ async function detectGrok(
     }
   }
 
-  return { account: baseAccount }
+  return expiredSession ?? { account: baseAccount }
 }
 
 async function detectCursor(
