@@ -4076,6 +4076,11 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_46_1: "In one-to-one chats, the message queue can safely insert plain text after tools finish for compatible agents, or interrupt immediately. Queue icons and status messages are clearer; AGY requires version 1.5.31 and a ready runtime Hook. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Bot task suggestions try safe insertion first, and task details offer manual safe insertion. Unsupported or explicitly rejected messages remain queued; uncertain deliveries are not resent automatically. (#4059)",
+    new_0_8_46_3: "A paired device owner can use the App browser to access any valid TCP port on the computer’s loopback address, including local-only services without separate login protection. (#4054)",
+    new_0_8_46_4: "Improved agy and Grok login and quota status checks to reduce repeated expiry prompts when credentials can renew. Unavailable quota checks are distinguished from sign-in failures. (#4057)",
+    new_0_8_46_5: "Fixed a blank plugin sidebar when delayed messages from an old workspace page arrive during rapid navigation. (#4057)",
     new_0_8_45_1: "Select and archive multiple sessions at once. Restore successful items from history; failed or restricted items remain selected for retry, and running tasks continue. (#4042)",
     new_0_8_45_2: "The reasoning effort slider uses the levels offered by the model and adds animated feedback. Keyboard controls and reduced-motion settings are supported. (#4044)",
     new_0_8_45_3: "Updated Vite to 8.3.7 to address a development server security vulnerability. Production builds are not affected by that vulnerability. (#4047)",

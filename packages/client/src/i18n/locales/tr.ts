@@ -175,6 +175,11 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_46_1: "Bire bir sohbetlerde mesaj kuyruğu, uyumlu Agent araçları tamamlandıktan sonra düz metni güvenle ekleyebilir veya yanıtı hemen kesip ekleyebilir. Kuyruk simgeleri ve durumları iyileştirildi; AGY için 1.5.31 ve hazır çalışma zamanı Hook gerekir. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Bot görev önerileri önce güvenli eklemeyi dener; görev ayrıntılarından elle de seçilebilir. Desteklenmeyen veya açıkça reddedilen mesajlar kuyrukta kalır; teslimi belirsiz mesajlar otomatik yeniden gönderilmez. (#4059)",
+    new_0_8_46_3: "Eşleştirilmiş cihazın sahibi, App tarayıcısından bilgisayarın geri döngü adresindeki geçerli TCP bağlantı noktalarına erişebilir; ayrı oturum koruması olmayan yalnızca yerel hizmetler de dahildir. (#4054)",
+    new_0_8_46_4: "agy ve Grok oturum ve kota kontrolleri iyileştirildi; kimlik bilgileri yenilenebildiğinde yinelenen süre doldu uyarıları azaltıldı. Sorgunun kullanılamaması ile yeniden giriş gereği ayrılır. (#4057)",
+    new_0_8_46_5: "Çalışma alanı sayfaları hızla değiştirilirken eski sayfadan gelen gecikmiş mesajların eklenti kenar çubuğunu boş bırakması düzeltildi. (#4057)",
     new_0_8_45_1: "Oturum listesinde birden fazla oturum aynı anda arşivlenebilir. Arşivlenenler geçmişten geri yüklenebilir; başarısız veya kısıtlı olanlar yeniden denemek için seçili kalır ve çalışan görevler devam eder. (#4042)",
     new_0_8_45_2: "Akıl yürütme düzeyi kaydırıcısı modelin sunduğu seviyeleri animasyonla gösterir. Klavye ve azaltılmış hareket ayarı desteklenir. (#4044)",
     new_0_8_45_3: "Geliştirme sunucusundaki güvenlik açığını gidermek için Vite 8.3.7 sürümüne güncellendi. Üretim derlemeleri bu açıktan etkilenmez. (#4047)",
