@@ -285,7 +285,6 @@ export async function shareGrokSessionStorage(sessionHome: string, runHome: stri
 
 export async function prepareGlobalGrokRuntime(input: {
   sourceHome: string
-  sharedAuth?: boolean
   rootDir: string
   systemPrompt: string
   managedMcpToml: string
@@ -293,7 +292,8 @@ export async function prepareGlobalGrokRuntime(input: {
   await mkdir(input.rootDir, { recursive: true, mode: 0o700 })
   if (input.sourceHome !== input.rootDir && existsSync(input.sourceHome)) {
     for (const entry of await readdir(input.sourceHome, { withFileTypes: true })) {
-      if (input.sharedAuth && entry.name === 'auth.json') continue
+      // The CLI rotates refresh tokens in the native store selected by GROK_AUTH_PATH.
+      if (entry.name === 'auth.json') continue
       const source = join(input.sourceHome, entry.name)
       const target = join(input.rootDir, entry.name)
       // Re-read the user's policy at launch, including policies supplied via

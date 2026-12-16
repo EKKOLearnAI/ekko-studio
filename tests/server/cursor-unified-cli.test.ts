@@ -89,6 +89,27 @@ it('keeps a private MCP configuration and a stable Grok session home across perm
   expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe(userConfig)
 })
 
+it('uses the native Grok auth store for new and resumed global sessions without copying tokens', async () => {
+  state.banner = 'grok 1.0.112'
+  const home = join(state.root, '.grok')
+  await mkdir(home, { recursive: true })
+  await writeFile(join(home, 'auth.json'), '{}')
+  const run = () => withProviderAccount(1, () => prepareCodingAgentLaunch('grok', { ...input, model: 'grok-4.6' }))
+  const first = await run()
+  expect(first.env.GROK_AUTH_PATH).toBe(join(home, 'auth.json'))
+  expect(first.env.GROK_HOME).toBe(first.rootDir)
+  expect(existsSync(join(first.rootDir, 'auth.json'))).toBe(false)
+  const custom = join(state.root, 'custom.json')
+  vi.stubEnv('GROK_AUTH_PATH', custom)
+  try {
+    const resumed = await run()
+    expect(resumed.rootDir).toBe(first.rootDir)
+    expect(resumed.env.GROK_AUTH_PATH).toBe(custom)
+  } finally {
+    vi.stubEnv('GROK_AUTH_PATH', '')
+  }
+})
+
 it.each([[legacy, 'composer'], [unified, 'default']])('discovers the installed model format for %s', async (banner, expected) => {
   const fixture = join(state.root, 'models.cjs')
   await writeFile(fixture, `

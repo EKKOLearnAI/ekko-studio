@@ -795,7 +795,7 @@ function agentQuotaSummary(id: CodingAgentId): AgentQuotaSummary | undefined {
     extraUsageText: entry.quota.extraUsageText || legacySpend,
     asOfText,
     statusText: statusText && (asOfText || statusText),
-    error: reauth ? t('agentManager.quotaReauthHint') : statusText || entry.quota.error,
+    error: reauth && id === 'antigravity' ? t('agentManager.quotaReauthHint') : statusText || entry.quota.error,
   }
 }
 

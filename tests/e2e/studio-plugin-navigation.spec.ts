@@ -85,7 +85,14 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
     const path = new URL(route.request().url()).pathname
     if (path === '/api/auth/me') return route.fulfill({ json: { user: { id: 1, username: 'Tester', role: 'super_admin' } } })
     if (path.endsWith('/client')) return route.fulfill({ json: { source: `export function mount(root, ctx) {
-      if (ctx.slot === 'workspace-sidebar') { const button = document.createElement('button'); button.textContent = 'Project Alpha'; button.onclick = () => ctx.ui.navigate('/studio/plugins/rooms/rooms?room=alpha'); root.append(button); return }
+      if (ctx.slot === 'workspace-sidebar') {
+        const button = document.createElement('button')
+        button.textContent = 'Project Alpha'
+        button.dataset.path = ctx.location.path
+        button.onclick = () => ctx.ui.navigate('/studio/plugins/rooms/rooms?room=alpha')
+        root.append(button)
+        return
+      }
       root.textContent = ctx.slot + ':' + ctx.view + ':' + (ctx.location.query.room || 'none');
       const input = document.createElement('input'); input.setAttribute('aria-label', 'Draft'); root.append(input);
     }` } })
@@ -114,9 +121,12 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   await expect(sidebar.locator('nav > a')).toHaveText(['Rooms', 'History'])
   await sidebar.getByRole('link', { name: 'History', exact: true }).click()
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:history:none')
-  await page.frameLocator('.plugin-config-sidebar iframe').getByRole('button', { name: 'Project Alpha' }).click()
+  const project = page.frameLocator('.plugin-config-sidebar iframe').getByRole('button', { name: 'Project Alpha' })
+  await expect(project).toHaveAttribute('data-path', '/studio/plugins/rooms/history')
+  await project.click()
   await expect(page).toHaveURL(/rooms\/rooms\?room=alpha$/)
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:rooms:alpha')
+  await expect(project).toHaveAttribute('data-path', '/studio/plugins/rooms/rooms')
   await page.reload()
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:rooms:alpha')
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()

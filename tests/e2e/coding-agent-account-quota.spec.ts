@@ -425,11 +425,12 @@ test('ordinary accounts can bind and replace a shared agent account from the man
   expect(restricted).toEqual([])
 })
 
-test('keeps Antigravity quota refresh reachable through reauthentication, stale readings and recovery', async ({ page }, testInfo) => {
+for (const id of ['antigravity', 'grok']) test(`keeps ${id} quota refresh reachable through reauthentication, stale readings and recovery`, async ({ page }, testInfo) => {
   let refreshes = 0
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
-  const tool = { id: 'antigravity', installed: true, available: true, source: 'user-cli', version: '1.5.30' }
+  const agy = id === 'antigravity'
+  const tool = { id, installed: true, available: true, source: 'user-cli', version: agy ? '1.5.30' : '1.0.112' }
   await page.route(url => url.pathname.startsWith('/api/'), route => {
     const url = new URL(route.request().url())
     const path = url.pathname
@@ -442,9 +443,9 @@ test('keeps Antigravity quota refresh reachable through reauthentication, stale 
       const expired = refreshes === 0
       const stale = refreshes === 1
       const errorCode = expired ? 'reauth_required' : refreshes < 3 ? 'query_failed' : undefined
-      return route.fulfill({ json: { agents: { antigravity: {
+      return route.fulfill({ json: { agents: { [id]: {
         id: tool.id,
-        account: { signedIn: true, expired, supported: true, canLogin: true, loginMode: 'terminal', label: 'test@example.invalid' },
+        account: { signedIn: true, expired, supported: true, canLogin: true, loginMode: agy ? 'terminal' : 'device', label: 'test@example.invalid' },
         quota: {
           supported: true, errorCode, error: errorCode && 'backend fallback',
           asOf: stale ? new Date(Date.now() - 600_000).toISOString() : undefined,
@@ -455,23 +456,28 @@ test('keeps Antigravity quota refresh reachable through reauthentication, stale 
     return route.fulfill({ json: {} })
   })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugin-agents.ts').replace(/^\//, '')
-  await page.route('**/__agy_quota__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
-  await page.goto('/__agy_quota__#/agents')
-  const button = page.getByTestId('agent-card-antigravity').getByTestId('agent-quota-btn')
+  await page.route('**/__agent_quota__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await page.goto('/__agent_quota__#/agents')
+  const card = page.getByTestId(`agent-card-${id}`)
+  const button = card.getByTestId('agent-quota-btn')
+  await expect(card).toContainText('登录已过期')
   await expect(button).toHaveText('需重新认证')
   await button.click()
   const modal = page.getByTestId('agent-quota-modal')
   const refresh = modal.getByTestId('agent-quota-refresh')
-  await expect(modal.getByRole('alert')).toContainText('打开 agy')
+  if (agy) await expect(modal.getByRole('alert')).toContainText('打开 agy')
+  else await expect(modal.getByRole('alert')).toHaveText('需重新认证')
   await expect(modal.getByRole('button', { name: '重新登录' })).toBeVisible()
-  await modal.screenshot({ path: testInfo.outputPath('agy-reauth.png') })
+  await modal.screenshot({ path: testInfo.outputPath(`${id}-reauth.png`) })
   await refresh.click()
   await expect(button).toContainText('前缓存')
   await expect(button).not.toContainText('15%')
   await expect(modal).toContainText('前缓存')
   await expect(modal.getByRole('alert')).toHaveText('额度查询失败')
+  await expect(card).not.toContainText('登录已过期')
+  await expect(modal.getByRole('button', { name: '重新登录' })).toHaveCount(0)
   await expect(modal).toContainText('剩余 15%')
-  await modal.screenshot({ path: testInfo.outputPath('agy-stale.png') })
+  await modal.screenshot({ path: testInfo.outputPath(`${id}-stale.png`) })
   await refresh.click()
   await expect(button).toHaveText('额度查询失败')
   await expect(modal.getByRole('meter')).toHaveCount(0)
