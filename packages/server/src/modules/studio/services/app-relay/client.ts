@@ -241,7 +241,7 @@ export class AppRelayClient {
   private readonly bridges = new Map<string, LocalSocketBridge>()
   private readonly relayUrl: string
   private readonly localBaseUrl: string
-  private readonly browser: StudioBrowserStreams
+  private readonly browser = new StudioBrowserStreams()
   private readonly p2p: P2PRelaySessions
   private readonly fetchImpl: typeof fetch
   private pairingCode = ''
@@ -266,7 +266,6 @@ export class AppRelayClient {
   }) {
     this.relayUrl = resolveAppRelayUrl(options.relayUrl)
     this.localBaseUrl = options.localBaseUrl.replace(/\/$/, '')
-    this.browser = new StudioBrowserStreams(this.localBaseUrl)
     this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.fetchImpl = options.fetchImpl
     this.modelApiUsage = new CloudModelUsageOutbox((value, done) => {

@@ -12,7 +12,7 @@ async function fixture() {
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
-  const sessions = new StudioBrowserStreams('http://127.0.0.1:' + port)
+  const sessions = new StudioBrowserStreams()
   cleanup.push(() => { sessions.closeAll(); server.close() })
   const send = (frame: BrowserFrame, owner = 'one', authenticated = true) =>
     sessions.handle(owner, frame, async () => authenticated) as Promise<Record<string, any>>
@@ -37,9 +37,22 @@ it('preserves opaque binary bytes, concurrent streams, FIN and backpressure', as
   }))
 }, 15000)
 
-it('rejects unknown services, mixed connections, invalid frames and revoked sessions', async () => {
+it('allows the owner to open any valid loopback port', async () => {
+  const { send } = await fixture()
+  for (const port of [1, 80, 443, 5173, 65535]) {
+    expect(await send({ action: 'open', port })).toMatchObject({ ok: true })
+  }
+})
+
+it('rejects missing, non-integer and out-of-range ports', async () => {
+  const { send } = await fixture()
+  for (const port of [undefined, 0, -1, 65536, 5173.5, NaN, '5173']) {
+    expect(await send({ action: 'open', port } as BrowserFrame)).toEqual({ error: 'port_invalid' })
+  }
+})
+
+it('rejects unauthorized opens, mixed connections, invalid frames and revoked sessions', async () => {
   const { send, port } = await fixture()
-  expect(await send({ action: 'open', port: 22 })).toEqual({ error: 'port_not_published' })
   expect(await send({ action: 'open', port }, 'one', false)).toEqual({ error: 'port_unauthorized' })
   const { session } = await send({ action: 'open', port })
   expect(await send({ action: 'connect', session }, 'two')).toHaveProperty('error')
