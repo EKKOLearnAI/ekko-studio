@@ -3659,6 +3659,11 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_46_1: "Dans les discussions individuelles, la file peut insérer du texte en toute sécurité après les outils des agents compatibles, ou interrompre et insérer immédiatement. Les icônes et états sont améliorés ; AGY exige la version 1.5.31 et un Hook prêt. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Les suggestions de tâche Bot essaient d’abord une insertion sûre, également disponible manuellement dans les détails. Les messages non pris en charge ou refusés restent en attente ; une livraison incertaine ne déclenche pas de renvoi automatique. (#4059)",
+    new_0_8_46_3: "Le propriétaire d’un appareil appairé peut accéder depuis le navigateur de l’App à tout port TCP valide de l’adresse de boucle locale de l’ordinateur, y compris aux services locaux sans authentification distincte. (#4054)",
+    new_0_8_46_4: "Les vérifications de connexion et de quota agy et Grok réduisent les alertes répétées d’expiration lorsque les identifiants peuvent être renouvelés. Une vérification indisponible est distinguée d’une reconnexion nécessaire. (#4057)",
+    new_0_8_46_5: "Correction de la barre latérale de plugin vide lorsque des messages tardifs d’une ancienne page arrivent pendant une navigation rapide. (#4057)",
     new_0_8_45_1: "La liste permet d’archiver plusieurs sessions à la fois. Les sessions archivées peuvent être restaurées depuis l’historique ; celles en échec ou restreintes restent sélectionnées pour un nouvel essai et les tâches en cours continuent. (#4042)",
     new_0_8_45_2: "Le curseur d’intensité de raisonnement affiche les niveaux proposés par le modèle avec des animations. Il prend en charge le clavier et la réduction des animations. (#4044)",
     new_0_8_45_3: "Vite passe à la version 8.3.7 pour corriger une vulnérabilité du serveur de développement. Les builds de production ne sont pas concernés. (#4047)",

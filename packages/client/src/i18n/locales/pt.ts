@@ -3659,6 +3659,11 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_46_1: "Em conversas individuais, a fila pode inserir texto com segurança após as ferramentas de agentes compatíveis terminarem ou interromper e inserir imediatamente. Ícones e estados foram melhorados; o AGY exige a versão 1.5.31 e o Hook de execução pronto. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Sugestões de tarefas Bot tentam primeiro a inserção segura, também disponível manualmente nos detalhes. Mensagens não suportadas ou recusadas permanecem na fila; entregas incertas não são reenviadas automaticamente. (#4059)",
+    new_0_8_46_3: "O proprietário de um dispositivo pareado pode acessar pelo navegador do App qualquer porta TCP válida do endereço de loopback do computador, inclusive serviços locais sem login separado. (#4054)",
+    new_0_8_46_4: "Melhorada a verificação de login e cota do agy e Grok para reduzir avisos repetidos de expiração quando as credenciais podem ser renovadas. Consulta indisponível e necessidade de novo login são diferenciadas. (#4057)",
+    new_0_8_46_5: "Corrigida a barra lateral vazia do plugin causada por mensagens tardias de uma página anterior durante a navegação rápida. (#4057)",
     new_0_8_45_1: "A lista permite arquivar várias sessões de uma vez. As sessões arquivadas podem ser restauradas no histórico; as que falharam ou têm restrições permanecem selecionadas para nova tentativa e as tarefas em andamento continuam. (#4042)",
     new_0_8_45_2: "O controle de intensidade de raciocínio mostra os níveis oferecidos pelo modelo com animações. Ele aceita teclado e a preferência de movimento reduzido. (#4044)",
     new_0_8_45_3: "O Vite foi atualizado para 8.3.7 para corrigir uma vulnerabilidade do servidor de desenvolvimento. Builds de produção não são afetados. (#4047)",

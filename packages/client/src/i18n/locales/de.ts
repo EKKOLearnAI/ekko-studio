@@ -3659,6 +3659,11 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_46_1: "In Einzelchats kann die Nachrichtenwarteschlange reinen Text bei kompatiblen Agents nach Abschluss der Tools sicher einfügen oder sofort unterbrechen und einfügen. Symbole und Statusmeldungen wurden verbessert; AGY benötigt Version 1.5.31 und einen bereiten Laufzeit-Hook. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Bot-Aufgabenvorschläge versuchen zuerst das sichere Einfügen; in den Aufgabendetails ist es auch manuell möglich. Nicht unterstützte oder ausdrücklich abgelehnte Nachrichten bleiben in der Warteschlange; bei unklarer Zustellung erfolgt kein automatischer Neuversand. (#4059)",
+    new_0_8_46_3: "Besitzer gekoppelter Geräte können im App-Browser jeden gültigen TCP-Port der Loopback-Adresse des Computers aufrufen, auch lokale Dienste ohne eigene Anmeldung. (#4054)",
+    new_0_8_46_4: "Die Prüfung von Anmeldung und Kontingent für agy und Grok wurde verbessert. Wiederholte Ablaufhinweise bei erneuerbaren Zugangsdaten werden reduziert; nicht verfügbare Abfragen und nötige Neuanmeldungen werden unterschieden. (#4057)",
+    new_0_8_46_5: "Eine leere Plugin-Seitenleiste durch verspätete Nachrichten einer alten Arbeitsbereichsseite beim schnellen Wechsel wurde behoben. (#4057)",
     new_0_8_45_1: "Mehrere Sitzungen lassen sich gleichzeitig archivieren. Erfolgreiche Einträge können aus dem Verlauf wiederhergestellt werden; fehlgeschlagene oder eingeschränkte bleiben für einen erneuten Versuch ausgewählt. Laufende Aufgaben werden fortgesetzt. (#4042)",
     new_0_8_45_2: "Der Regler für die Denkintensität zeigt die vom Modell angebotenen Stufen mit Animationen an. Tastaturbedienung und reduzierte Bewegung werden unterstützt. (#4044)",
     new_0_8_45_3: "Vite wurde auf 8.3.7 aktualisiert, um eine Sicherheitslücke im Entwicklungsserver zu beheben. Produktionsbuilds sind davon nicht betroffen. (#4047)",

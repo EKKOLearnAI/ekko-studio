@@ -3659,6 +3659,11 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_46_1: "En chats individuales, la cola puede insertar texto de forma segura cuando terminan las herramientas de agentes compatibles, o interrumpir e insertar de inmediato. Se mejoraron los iconos y estados; AGY requiere la versión 1.5.31 y el Hook de ejecución preparado. (#4055, #4056, #4058)",
+    new_0_8_46_2: "Las sugerencias para tareas Bot intentan primero la inserción segura; también se puede solicitar desde los detalles. Los mensajes no admitidos o rechazados siguen en cola y no se reenvían automáticamente si la entrega es incierta. (#4059)",
+    new_0_8_46_3: "El propietario de un dispositivo emparejado puede acceder desde el navegador de la App a cualquier puerto TCP válido de la dirección de bucle local del ordenador, incluidos servicios locales sin inicio de sesión propio. (#4054)",
+    new_0_8_46_4: "Se mejoró la comprobación de sesión y cuota de agy y Grok para reducir avisos repetidos de caducidad cuando se pueden renovar las credenciales. Se distingue una consulta no disponible de la necesidad de volver a iniciar sesión. (#4057)",
+    new_0_8_46_5: "Se corrigió la barra lateral vacía del complemento causada por mensajes tardíos de una página anterior al cambiar rápidamente de espacio de trabajo. (#4057)",
     new_0_8_45_1: "La lista permite archivar varias sesiones a la vez. Las archivadas se pueden restaurar desde el historial; las fallidas o restringidas siguen seleccionadas para reintentar y las tareas activas continúan. (#4042)",
     new_0_8_45_2: "El control de intensidad de razonamiento muestra los niveles del modelo con animaciones. Admite teclado y la configuración de movimiento reducido. (#4044)",
     new_0_8_45_3: "Vite se actualizó a 8.3.7 para corregir una vulnerabilidad del servidor de desarrollo. Las compilaciones de producción no están afectadas. (#4047)",
