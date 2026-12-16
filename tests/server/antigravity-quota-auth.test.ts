@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from 'koa'
@@ -61,12 +61,12 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-it('distinguishes sign-out, expired access with refresh token, and external renewal without waiting for cache expiry', async () => {
+it('keeps a renewable login when access expires without a CLI probe, then picks up external renewal', async () => {
   expect((await read()).account.signedIn).toBe(false)
   await writeFile(legacy, JSON.stringify(profile('old', new Date(now).toISOString())))
   const expired = await read()
-  expect(expired.account).toMatchObject({ signedIn: true, expired: true })
-  expect(expired.quota).toMatchObject({ errorCode: 'reauth_required', windows: [] })
+  expect(expired.account).toMatchObject({ signedIn: true, expired: false })
+  expect(expired.quota).toMatchObject({ errorCode: 'query_failed', windows: [] })
   expect(JSON.stringify(expired)).not.toContain('fixture-refresh')
   expect(fetchImpl).not.toHaveBeenCalled()
 
@@ -84,7 +84,67 @@ it('distinguishes sign-out, expired access with refresh token, and external rene
   expect(fetchImpl).toHaveBeenCalledTimes(4)
 })
 
+const nativeUsage = {
+  status: 'SUCCESS',
+  command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: [
+    { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.75, reset_time: '2026-12-20T00:00:00Z' },
+    { id: 'gemini-5h', window: '5h', remaining_fraction: 0 },
+    { id: 'unknown', window: '5h' },
+  ] }] } },
+}
+
+it.each(['expired', 'refresh-only', '401'])('recovers quota through native usage on %s', async scenario => {
+  const saved = profile('fixture-access', scenario === 'expired' ? now : now + 3600_000)
+  if (scenario === 'refresh-only') saved.token.access_token = ''
+  await writeFile(legacy, JSON.stringify(saved))
+  fetchImpl.mockResolvedValueOnce(failure())
+  const antigravityUsage = vi.fn(async () => ({ state: 'ok' as const, data: nativeUsage.command.data }))
+  vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => ({ ...options(), antigravityUsage }))
+  const entry = await read()
+  expect(entry.account).toMatchObject({ signedIn: true, expired: false })
+  expect(entry.quota.errorCode).toBeUndefined()
+  expect(entry.quota.windows).toEqual([
+    { id: 'agy-0-gemini-weekly', label: 'Gemini Models · 7d', usedPercent: 25, resetsAt: '2026-12-20T00:00:00.000Z' },
+    { id: 'agy-0-gemini-5h', label: 'Gemini Models · 5h', usedPercent: 100 },
+  ])
+  expect(await read()).toEqual(entry)
+  expect(antigravityUsage).toHaveBeenCalledOnce()
+  expect(fetchImpl).toHaveBeenCalledTimes(scenario === '401' ? 1 : 0)
+  expect(JSON.stringify(entry)).not.toContain('fixture-')
+})
+
+it('caches native quota under the renewed credential and forgets it when agy signs out', async () => {
+  await writeFile(legacy, JSON.stringify(profile('old', now)))
+  const antigravityUsage = vi.fn(async () => {
+    await writeFile(legacy, JSON.stringify(profile('renewed')))
+    return { state: 'ok' as const, data: nativeUsage.command.data }
+  })
+  vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => ({ ...options(), antigravityUsage }))
+  const first = await read()
+  expect(first.quota.windows).toHaveLength(2)
+  expect(await read()).toEqual(first)
+  await rm(legacy)
+  expect(await read()).toMatchObject({ account: { signedIn: false }, quota: { windows: [] } })
+  expect(antigravityUsage).toHaveBeenCalledOnce()
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+it('does not attribute a native reading to the previous account during a switch', async () => {
+  await writeFile(legacy, JSON.stringify(profile('old', now)))
+  const result = await getCodingAgentTelemetry(agent, { ...options(), antigravityUsage: async () => {
+    await writeFile(legacy, JSON.stringify({ ...profile('new'), id_token_email: 'another@example.invalid' }))
+    return { state: 'ok', data: nativeUsage.command.data }
+  } })
+  expect(result.quota.windows).toEqual([])
+  expect(result.quota.errorCode).toBe('query_failed')
+  expect(JSON.stringify(result)).not.toContain('demo@example.invalid')
+  expect((await read()).account.label).toBe('another@example.invalid')
+})
+
 it.each([1, 2, 3])('stops at 401 on request %i and only retries with a replacement token', async step => {
+  vi.mocked(resolveCodingAgentAccountOptions).mockImplementation(async () => ({
+    ...options(), antigravityUsage: async () => ({ state: 'reauth' as const }),
+  }))
   await writeFile(legacy, JSON.stringify(profile()))
   for (let i = 1; i < step; i++) fetchImpl.mockResolvedValueOnce(Response.json({}))
   fetchImpl.mockResolvedValueOnce(failure())
@@ -107,7 +167,8 @@ it('bounds both success caches by token expiry and keeps only same-identity stal
   const first = await read({})
   vi.setSystemTime(now + 2_000)
   const stale = await read({})
-  expect(stale.quota).toMatchObject({ asOf: first.quota.checkedAt, errorCode: 'reauth_required', windows: first.quota.windows })
+  expect(stale.quota).toMatchObject({ asOf: first.quota.checkedAt, errorCode: 'query_failed', windows: first.quota.windows })
+  expect(stale.account.expired).toBe(false)
   expect(fetchImpl).toHaveBeenCalledTimes(2)
   await writeFile(legacy, JSON.stringify(profile('different')))
   fetchImpl.mockImplementation(async () => failure(503))
@@ -222,17 +283,21 @@ it.skipIf(process.platform === 'win32')('does not guess a Linux session on marke
   expect(fetchImpl).not.toHaveBeenCalled()
 })
 
-it('prefers the matching keychain slot and handles an expired profile without attempting login', async () => {
+it('prefers the matching keychain slot and lets agy renew access without prompting for login', async () => {
   await writeFile(cliMarker, '')
   const readKeychain = vi.fn(async () => 'go-keyring-base64:' + Buffer.from(JSON.stringify(profile('expired', now - 1))).toString('base64'))
-  const local = { ...options(), platform: 'darwin' as const, env: { AGY_UNIFIED_LOGIN: '1' }, readKeychain }
+  const local = {
+    ...options(), platform: 'darwin' as const, env: { AGY_UNIFIED_LOGIN: '1' }, readKeychain,
+    antigravityUsage: async () => ({ state: 'ok' as const, data: nativeUsage.command.data }),
+  }
   await getCodingAgentTelemetry(agent, local)
   expect(readKeychain).toHaveBeenLastCalledWith('gemini', 'antigravity')
   await writeFile(rootMarker, '')
   const result = await getCodingAgentTelemetry(agent, local)
   expect(readKeychain).toHaveBeenLastCalledWith('gemini', 'antigravity-unified')
   expect(result.account.source).toBe('antigravity-keychain-unified')
-  expect(result.quota.errorCode).toBe('reauth_required')
+  expect(result.account.expired).toBe(false)
+  expect(result.quota.windows).toHaveLength(2)
   expect(fetchImpl).not.toHaveBeenCalled()
 })
 
@@ -242,7 +307,8 @@ it('keeps stale quota marked after a 401 and does not expose it to a new account
   vi.setSystemTime(now + 300_000)
   fetchImpl.mockResolvedValueOnce(failure())
   const rejected = await read()
-  expect(rejected.quota).toMatchObject({ asOf: fresh.quota.checkedAt, windows: fresh.quota.windows, errorCode: 'reauth_required' })
+  expect(rejected.quota).toMatchObject({ asOf: fresh.quota.checkedAt, windows: fresh.quota.windows, errorCode: 'query_failed' })
+  expect(rejected.account.expired).toBe(false)
   expect((await read({})).quota.asOf).toBe(fresh.quota.checkedAt)
   expect(fetchImpl).toHaveBeenCalledTimes(3)
   await writeFile(legacy, JSON.stringify({ ...profile('rotated'), id_token_email: 'new@example.invalid' }))
@@ -252,14 +318,11 @@ it('keeps stale quota marked after a 401 and does not expose it to a new account
   expect(other.quota.asOf).toBeUndefined()
 })
 
-it('preserves legacy flat expiry handling, refresh-only profiles and the API key path', async () => {
-  for (const payload of [
-    { access_token: 'old', expiry_date: String(now - 1) },
-    { token: { refresh_token: 'fixture-refresh' } },
-  ]) {
-    await writeFile(legacy, JSON.stringify(payload))
-    expect((await read()).quota.errorCode).toBe('reauth_required')
-  }
+it('requires login only for non-renewable legacy credentials and preserves the API key path', async () => {
+  await writeFile(legacy, JSON.stringify({ access_token: 'old', expiry_date: String(now - 1) }))
+  expect((await read()).quota.errorCode).toBe('reauth_required')
+  await writeFile(legacy, JSON.stringify({ token: { refresh_token: 'fixture-refresh' } }))
+  expect((await read()).quota.errorCode).toBe('query_failed')
   const result = await getCodingAgentTelemetry(agent, { ...options(), env: { GEMINI_API_KEY: 'fixture-key' } })
   expect(result.account.source).toBe('antigravity-env')
   expect(result.quota.supported).toBe(false)
@@ -282,6 +345,51 @@ it('does not guess a session on failed version checks or invalid unified profile
   const missing = await getCodingAgentTelemetry(agent, { ...options(), env: { AGY_UNIFIED_LOGIN: 'on' } })
   expect(missing.account.signedIn).toBe(false)
   expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+it.skipIf(process.platform === 'win32')('uses only read-only agy commands and distinguishes an outage from a lost session', async () => {
+  vi.stubEnv('HERMES_WEB_UI_HOME', home)
+  vi.stubEnv('HERMES_WEBUI_STATE_DIR', home)
+  vi.stubEnv('HERMES_HOME', join(home, 'hermes'))
+  vi.stubEnv('HERMES_CODING_AGENT_GLOBAL_HOME', home)
+  const services = await vi.importActual<typeof import('../../packages/server/src/modules/coding-agents/services')>(
+    '../../packages/server/src/modules/coding-agents/services',
+  )
+  await writeFile(legacy, JSON.stringify(profile('expired', now - 1)))
+  await writeFile(join(home, 'agy'), `#!/bin/sh
+case "$*" in
+  --version) echo "$FIXTURE_VERSION" ;;
+  "usage --json")
+    if [ "$SCENARIO" = success ]; then echo '${JSON.stringify(nativeUsage)}'; exit 0; fi
+    if [ "$SCENARIO" = revoked ]; then echo "invalid_grant fixture-secret" >&2; exit 1; fi
+    echo "network unavailable fixture-secret" >&2; exit 1 ;;
+  "login --status")
+    if [ "$SCENARIO" = logout ]; then echo "Error: not signed in; run 'agy login' to sign in" >&2; exit 1; fi
+    echo "Signed in as demo@example.invalid (Google OAuth)." ;;
+  *) touch "$HOME/unexpected-command"; exit 2 ;;
+esac
+`, { mode: 0o700 })
+  const probe = async (scenario: string, version = '1.5.31') => {
+    const resolved = await services.resolveCodingAgentAccountOptions(agent, {
+      PATH: home + ':/usr/bin:/bin', HOME: home, FIXTURE_VERSION: version, SCENARIO: scenario,
+    })
+    const result = await getCodingAgentTelemetry(agent, { ...options(), ...resolved, refresh: true })
+    expect(JSON.stringify(result)).not.toContain('fixture-secret')
+    return result
+  }
+  const ok = await probe('success')
+  expect(ok.account.expired).toBe(false)
+  expect(ok.quota.windows).toHaveLength(2)
+  const offline = await probe('offline')
+  expect(offline.account.expired).toBe(false)
+  expect(offline.quota).toMatchObject({ errorCode: 'query_failed', asOf: ok.quota.checkedAt })
+  for (const scenario of ['logout', 'revoked']) {
+    expect(await probe(scenario)).toMatchObject({ account: { expired: true }, quota: { errorCode: 'reauth_required' } })
+  }
+  expect((await probe('logout', '1.5.27')).quota.errorCode).toBe('query_failed')
+  expect((await probe('success', '1.5.21')).quota.errorCode).toBe('query_failed')
+  expect(fetchImpl).not.toHaveBeenCalled()
+  await expect(stat(join(home, 'unexpected-command'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it.skipIf(process.platform === 'win32')('only probes --version when a marker needs the CLI default', async () => {

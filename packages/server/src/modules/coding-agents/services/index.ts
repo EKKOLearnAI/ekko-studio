@@ -46,6 +46,7 @@ import { getSystemPrompt, studioMcpUsageGuidelines } from '../../studio/public/r
 import { codingAgentRunManager } from './runtime/run-manager'
 import { mergePiSettings, userSettingsProvidesPiMcpAdapter } from './pi/settings'
 import { ANTIGRAVITY_DEFAULT_SETTINGS, ANTIGRAVITY_INSTALL_URL, prepareAntigravityRuntime, validateAntigravitySettings } from './antigravity/config'
+import { readAntigravityUsage, type AntigravityUsage } from './antigravity/usage'
 import { CURSOR_DEFAULT_SETTINGS, cursorSettingsPath, validateCursorSettings } from './cursor/settings'
 import { normalizePiThinkingLevel, PI_EXTENDED_THINKING_LEVEL_MAP, piModelSupportsThinking } from './pi/thinking'
 import { GROK_API_KEY_ENV, GROK_PROVIDER_ID } from './grok/definition'
@@ -2632,14 +2633,26 @@ export async function codingAgentAccountEnvironment() {
 export async function resolveCodingAgentAccountOptions(id: CodingAgentId, env: NodeJS.ProcessEnv) {
   const definition = getCodingAgentDefinition(id)
   if (definition && id === 'antigravity') {
-    // Only resolve the CLI when the session marker exists and no explicit setting decides it.
+    // Resolve once, only when session selection or native renewal needs the CLI.
+    const resolveCli = async () => {
+      const resolved = await resolveNativeCommand(definition, env)
+      if (!resolved) return
+      const version = extractVersion(await readCliVersion(resolved.command, env))
+      if (!/^\d+\.\d+\.\d+/.test(version)) return
+      return { command: resolved.command, version }
+    }
+    let pending: ReturnType<typeof resolveCli> | undefined
+    const cli = () => pending ??= resolveCli()
     return {
       env,
       antigravityUnifiedDefault: async () => {
-        const resolved = await resolveNativeCommand(definition, env)
-        if (!resolved) return undefined
-        const version = extractVersion(await readCliVersion(resolved.command, env))
-        return /^\d+\.\d+\.\d+/.test(version) ? versionGte(version, '1.5.30', true) : undefined
+        const resolved = await cli()
+        return resolved && versionGte(resolved.version, '1.5.30', true)
+      },
+      antigravityUsage: async (): Promise<AntigravityUsage> => {
+        const resolved = await cli()
+        if (!resolved || !versionGte(resolved.version, '1.5.22', true)) return { state: 'unavailable' }
+        return readAntigravityUsage(resolved.command, env, versionGte(resolved.version, '1.5.28', true))
       },
     }
   }

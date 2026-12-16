@@ -17,6 +17,7 @@ export interface DetectedCodingAgentCredential {
   account: CodingAgentAccountStatus
   accessToken?: string
   accessTokenExpiresAt?: number
+  accessTokenExpired?: boolean
   discoveryFailed?: boolean
   accountId?: string
   apiKey?: string
@@ -466,11 +467,12 @@ async function detectAntigravity(
             ...baseAccount,
             signedIn: true,
             label: email || 'Google',
-            expired,
+            expired: expired && !hasRefresh,
             source,
           },
           accessToken: accessToken || undefined,
           accessTokenExpiresAt,
+          accessTokenExpired: expired,
         }
       }
     } catch { /* Never surface credential contents or JSON errors. */ }
