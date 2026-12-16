@@ -3291,7 +3291,11 @@ function createChatState(scopedSessionId?: string) {
   }
 
   function removeQueuedMessage(sessionId: string, messageId: string) {
-    if (!dropQueuedUserMessage(sessionId, messageId)) return
+    // A hook can claim the item while cancellation is in flight. Keep the
+    // original text for the authoritative dequeue event in that case.
+    const insertion = queueInsertionStates.value.get(sessionId)
+    const awaitingSteering = insertion?.runtime === 'antigravity' && insertion.queueId === messageId && insertion.guarantee === 'strict'
+    if (!awaitingSteering && !dropQueuedUserMessage(sessionId, messageId)) return
     getChatRunSocket(runtimeTransport())?.emit('cancel_queued_run', {
       session_id: sessionId,
       queue_id: messageId,

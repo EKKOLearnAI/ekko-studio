@@ -134,6 +134,8 @@ export type SteeringOutcome = 'injected' | 'rejected' | 'unknown'
 export type SendSteering = (text: string, settle: (outcome: SteeringOutcome) => void) => void | (() => boolean)
 
 export interface QueueInsertionControl {
+  /** Present only while the native adapter can atomically withdraw this item. */
+  withdrawSteering?: () => boolean
   /** Once dispatched, only the native reply can release the selected message. */
   endSteering?: () => void
   generation: string
@@ -154,6 +156,7 @@ export interface SessionState {
     model?: string
     permissionMode?: string
     send: SendSteering
+    refresh?(): void
     beforeInsert?(): void
   }
   /** Only the live foreground turn may offer its native post-tool boundary. */

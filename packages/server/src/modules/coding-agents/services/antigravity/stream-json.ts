@@ -3,6 +3,7 @@ import { normalizeTokenUsage, type NormalizedTokenUsage } from '../../../studio/
 
 export type AntigravityEvent =
   | { type: 'session'; sessionId: string; model?: string }
+  | { type: 'user_input'; sessionId: string; step: number }
   | { type: 'text'; data: string }
   | { type: 'tool_started'; toolCallId: string; toolName: string; input: unknown }
   | { type: 'tool_completed'; toolCallId: string; output: unknown; failed: boolean }
@@ -32,6 +33,9 @@ export function createAntigravityStreamParser(options: { resumed?: boolean } = {
     }
     if (event.event === 'step_update' && record(event.step_update)) {
       const step = event.step_update
+      if (step.step_type === 'user_input' && step.state === 'DONE' && Number.isSafeInteger(step.step_index)) {
+        return [{ type: 'user_input', sessionId: String(step.conversation_id || ''), step: step.step_index }]
+      }
       if (step.step_type === 'agent_response') {
         if (['DONE', 'ERROR'].includes(step.state) && Number.isInteger(step.step_index) && step.step_index >= 0 && record(step.usage)) {
           const usage = normalizeTokenUsage({ ...step.usage, reasoning_tokens: step.usage.thinking_tokens })

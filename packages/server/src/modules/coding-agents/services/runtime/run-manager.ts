@@ -42,6 +42,7 @@ import { updateManagedPromptFileSync } from '../prompt-file'
 import { grokSessionExists, startGrokTurnProcess } from '../grok/turn-process'
 import { applyGrokStreamEvent } from '../grok/event-adapter'
 import { applyAntigravityStreamEvent } from '../antigravity/event-adapter'
+import { startAntigravitySteering } from '../antigravity/steering'
 import { startAntigravityTurnProcess } from '../antigravity/turn-process'
 import { CURSOR_COMPACT_UNSUPPORTED, startCursorTurnProcess } from '../cursor/turn-process'
 import { applyCursorStreamEvent } from '../cursor/event-adapter'
@@ -103,6 +104,7 @@ try {
 }
 
 export interface CodingAgentRunLaunch {
+  antigravitySteering?: boolean
   codexSteering?: boolean
   cursorCli?: 'grok-build'
   ownerUserId?: number
@@ -211,6 +213,7 @@ export interface ManagedCodingAgentRun {
   startedAt: number
   exited: boolean
   nativeAcpTurn?: NativeAcpTurn
+  antigravitySteering?: ReturnType<typeof startAntigravitySteering>
   dshTurn?: DshAcpTurn
   currentChild?: ChildProcess
   currentChildKillTimer?: ReturnType<typeof setTimeout>
@@ -947,7 +950,11 @@ export class CodingAgentRunManager {
       return { runId: run.id, messageId }
     }
     if (run.launch.agentId === 'antigravity') {
-      this.startAntigravityPrintTurn(run, text, systemPrompt, images)
+      try { this.startAntigravityPrintTurn(run, text, systemPrompt, images) }
+      catch (error) {
+        if (!childIsRunning(run.currentChild)) run.antigravitySteering?.close()
+        throw error
+      }
       return { runId: run.id, messageId }
     }
     if (run.launch.agentId === 'cursor') {
@@ -1608,6 +1615,7 @@ export class CodingAgentRunManager {
     const shouldReportClosed = options.reportClosed !== false && (run.state.isWorking || Boolean(run.currentChild && !run.currentChild.killed))
     if (run.idleTimer) clearTimeout(run.idleTimer)
     if (run.currentChildKillTimer) clearTimeout(run.currentChildKillTimer)
+    run.antigravitySteering?.close()
     run.nativeAcpTurn?.cancel()
     run.nativeAcpTurn?.dispose()
     run.dshTurn?.cancel()
@@ -1692,7 +1700,9 @@ export class CodingAgentRunManager {
     const active = () => state.runId === run.id && !run.exited && !run.stoppedByUser && !run.printCompleted
       && run.printResponseId === turnId && childIsRunning(run.currentChild)
     if (!turnId || !active() || state.source !== 'coding_agent') return () => {}
+    const refresh = () => this.emitToChat(run.launch.sessionId, 'queue.boundary.ready', { run_id: run.id })
     const steering: NonNullable<SessionState['queueSteering']> = {
+      refresh,
       runId: run.id, turnId, agent: run.launch.agentId,
       mode: run.launch.mode, model: run.launch.model, permissionMode: run.launch.permissionMode,
       send: (text, settle) => {
@@ -1708,7 +1718,6 @@ export class CodingAgentRunManager {
       },
     }
     state.queueSteering = steering
-    const refresh = () => this.emitToChat(run.launch.sessionId, 'queue.boundary.ready', { run_id: run.id })
     refresh()
     return () => {
       if (state.queueSteering !== steering) return
@@ -2846,7 +2855,9 @@ export class CodingAgentRunManager {
     run.nativeCompactCommandActive = false
     run.printCompleted = true
     const text = run.printText || ''
-    const output = run.printTextStarted
+    // AGY can end on a denied tool. The pre-tool text is already in history.
+    const replay = run.launch.agentId === 'antigravity' && this.codexLastRunMessageIsToolBoundary(run)
+    const output = run.printTextStarted && !replay
       ? [{
           type: 'message',
           id: run.printMessageId,
@@ -2855,7 +2866,7 @@ export class CodingAgentRunManager {
           content: [{ type: 'output_text', text, annotations: [] }],
         }]
       : []
-    if (run.printTextStarted) {
+    if (output.length) {
       this.handleClaudePrintResponseEvent(run, {
         type: 'response.output_text.done',
         data: {
@@ -3151,19 +3162,21 @@ export class CodingAgentRunManager {
     const turnInput = systemPrompt.trim()
       ? `${systemPrompt.trim()}\n\n${input}`
       : input
+    const steering = run.antigravitySteering = startAntigravitySteering(run, send => this.offerSteering(run, send))
+    const env = { ...run.launch.env, ...steering?.env }
     const child = startAntigravityTurnProcess({
       command: run.launch.command,
       baseArgs: run.launch.args,
       workspaceDir,
-      env: run.launch.mode === 'global'
-        ? { ...process.env, ...(run.launch.env || {}) }
-        : isolatedCodingAgentChildEnv(run.launch.env),
+      env: run.launch.mode === 'global' ? { ...process.env, ...env } : isolatedCodingAgentChildEnv(env),
       nativeSessionId,
       resume: run.nativeResumeReady === true && Boolean(nativeSessionId),
       input: turnInput,
       images,
       onEvent: (event) => {
         this.touch(run)
+        const receipt = steering?.stream(event)
+        if (receipt) return receipt
         applyAntigravityStreamEvent(event, {
           text: value => this.appendCodexText(run, value, true),
           thought: value => this.appendCodexReasoning(run, value),
@@ -3204,11 +3217,13 @@ export class CodingAgentRunManager {
         if (text) logger.debug({ runId: run.id, sessionId: run.launch.sessionId, text }, '[coding-agent-run] antigravity stderr')
       },
       onError: (err) => {
+        steering?.close()
         run.currentChild = undefined
         logger.warn({ err, runId: run.id, sessionId: run.launch.sessionId }, '[coding-agent-run] antigravity failed to start')
         if (!run.printCompleted) this.failAntigravityTurn(run, childProcessErrorMessage(err, run.launch.agentId))
       },
       onClose: (code) => {
+        steering?.close()
         if (run.currentChildKillTimer) clearTimeout(run.currentChildKillTimer)
         run.currentChildKillTimer = undefined
         run.currentChild = undefined

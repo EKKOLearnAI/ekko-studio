@@ -3183,6 +3183,9 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
 
   const mcpCapabilities = studioMcpCapabilities(getCodingAgentManagedMcpServerConfigs(tool.id, input.profile || 'default'))
   const mode = resolvedCodingAgentLaunchMode(tool.id, input.mode)
+  const steeringVersion = tool.id === 'antigravity' && input.isolateSettings && input.sessionId
+    && input.sessionSource !== 'group_chat' && input.sessionSource !== 'workflow'
+    ? (await getCodingAgentStatus(tool)).version : undefined
   if (mode === 'global') {
     let model = String(input.model || '').trim()
     let reasoningEffort = String(input.reasoningEffort || '').trim()
@@ -3354,7 +3357,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       args = prepared.args
       env = prepared.env
     } else if (tool.id === 'antigravity') {
-      const prepared = await prepareAntigravityRuntime({ home: getGlobalConfigHome(), permissionMode: input.permissionMode, rootDir, systemPrompt, managedMcp: getCodingAgentManagedMcpServerConfigs('antigravity', scope.profile, input.studioMcpTokenFile) })
+      const prepared = await prepareAntigravityRuntime({ home: getGlobalConfigHome(), permissionMode: input.permissionMode, rootDir, systemPrompt, steeringVersion, managedMcp: getCodingAgentManagedMcpServerConfigs('antigravity', scope.profile, input.studioMcpTokenFile) })
       files = prepared.files
       promptFile = prepared.promptFile
       env = prepared.env
@@ -3526,7 +3529,7 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
     if (!['chat_completions', 'codex_responses', 'anthropic_messages'].includes(apiMode)) throw Object.assign(new Error('Antigravity scoped API mode is unsupported'), { status: 400 })
     const target = await registerSavedCodexTarget({ profile: scope.profile, provider, model, baseUrl, apiKey, apiMode, reasoningEffort,
       agentId: tool.id, agentSessionId: isolatedInput.agentSessionId, chatSessionId: isolatedInput.sessionId })
-    const prepared = await prepareAntigravityRuntime({ home: getGlobalConfigHome(), permissionMode: input.permissionMode, rootDir, systemPrompt: scopedSystemPrompt,
+    const prepared = await prepareAntigravityRuntime({ home: getGlobalConfigHome(), permissionMode: input.permissionMode, rootDir, systemPrompt: scopedSystemPrompt, steeringVersion,
       managedMcp: getCodingAgentManagedMcpServerConfigs('antigravity', scope.profile, input.studioMcpTokenFile),
       externalModel: { baseUrl: target.baseUrl.replace(/\/v1$/, '/gemini'), token: target.token } })
     files.push(...prepared.files)
@@ -4057,6 +4060,7 @@ async function startCodingAgentRunInternal(
   // or older CLIs retain exec (or the existing approval transport).
   if (id === 'codex' && launch.mode === 'global') await resolveCodexToolSearchConfig().catch(() => undefined)
   const started = codingAgentRunManager.start({
+    antigravitySteering: id === 'antigravity' && launch.files.some(file => file.key === 'agy-steering'),
     codexSteering: id === 'codex' && sessionSource !== 'group_chat' && sessionSource !== 'workflow'
       && !!cachedCodexVersion?.version && versionGte(cachedCodexVersion.version, '0.177.4'),
     ownerUserId: providerAccountId(launch.profile),

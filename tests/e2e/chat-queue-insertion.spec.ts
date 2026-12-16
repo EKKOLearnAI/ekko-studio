@@ -73,4 +73,17 @@ test('queue actions identify and insert the selected message for catalog and plu
   await expect.poll(() => page.evaluate(() => (window as any).transcript())).toEqual([
     ['assistant', 'Before steering', false], ['user', 'Steering input', false], ['assistant', 'After steering', true],
   ])
+
+  await page.evaluate(() => (window as any).showQueue('antigravity', 'coding_agent', 'agy-turn'))
+  const agy = { session_id: 'session-antigravity', run_id: 'agy-turn', runtime: 'antigravity' }
+  push('run.started', agy)
+  push('run.queue_insertion.updated', { ...agy, queue_id: 'selected', generation: 'gen', guarantee: 'strict', phase: 'waiting_for_tool_batch' })
+  await expect(row.locator('.queue-safe')).toBeDisabled()
+  // The hook may win the race with removal. The client must keep the text for that receipt.
+  await row.locator('.queue-remove').click()
+  push('run.queued', { ...agy, queue_length: 0, queued_messages: [], steered: true, dequeued_queue_id: 'selected' })
+  push('message.delta', { ...agy, delta: 'Tool results retained' })
+  await expect.poll(() => page.evaluate(() => (window as any).transcript())).toEqual([
+    ['user', 'antigravity selected', false], ['assistant', 'Tool results retained', true],
+  ])
 })

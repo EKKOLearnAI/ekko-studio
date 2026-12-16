@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { prepareAntigravityRuntime } from '../../packages/server/src/modules/coding-agents/services/antigravity/config'
+import { antigravityHookCommand } from '../../packages/server/src/modules/coding-agents/services/antigravity/queue-hook'
 const link = vi.hoisted(() => vi.fn())
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(), symlink: link }))
 let base: string
@@ -42,6 +43,54 @@ it.each(['EPERM', 'ENOTSUP', 'EINVAL'])('%s falls back for top-level auth, both 
 it('keeps native links when supported and tolerates repeat preparation', async () => {
   await prepare(); await prepare()
   expect((await lstat(join(rootDir, '.gemini/google_accounts.json'))).isSymbolicLink()).toBe(true)
+})
+
+it.each(['global', 'scoped'])('merges %s hooks without writing through old links or replacing user groups', async mode => {
+  const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const name = 'ekko-studio-safe-insert'
+  const source = join(home, '.gemini/config/hooks.json')
+  const target = join(rootDir, '.gemini/config/hooks.json')
+  const user = { [name]: { PreInvocation: [{ type: 'command', command: 'custom' }] } }
+  await writeFile(source, JSON.stringify(user))
+  await mkdir(join(rootDir, '.gemini/config'), { recursive: true })
+  await native.symlink(source, target)
+  const input = { home, rootDir, systemPrompt: '', managedMcp: {}, steeringVersion: '1.5.31',
+    externalModel: mode === 'scoped' ? { baseUrl: 'http://localhost', token: 'synthetic' } : undefined }
+  await prepareAntigravityRuntime(input)
+  const result = await prepareAntigravityRuntime(input)
+  expect(result.files.some(file => file.key === 'agy-steering')).toBe(true)
+  expect((await lstat(target)).isSymbolicLink()).toBe(false)
+  const hooks = JSON.parse(await readFile(target, 'utf8'))
+  expect(hooks[name]).toEqual(user[name])
+  expect(Object.keys(hooks)).toHaveLength(2)
+  expect(hooks[name + '-studio'].PreInvocation[0].command).toContain('studio-agy-queue-hook.mjs')
+  expect(await readFile(source, 'utf8')).toBe(JSON.stringify(user))
+  const older = await prepareAntigravityRuntime({ ...input, steeringVersion: '1.5.30' })
+  expect(older.files.some(file => file.key === 'agy-steering')).toBe(false)
+  expect(await readFile(target, 'utf8')).toBe(JSON.stringify(user))
+})
+
+it('does not install a hook into the real home, including through a directory alias', async () => {
+  const native = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  await native.symlink(home, rootDir, 'junction')
+  await expect(prepare()).rejects.toThrow('isolated runtime home')
+  await expect(lstat(join(home, '.gemini/config/hooks.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('keeps native hooks when the optional Studio script cannot be installed', async () => {
+  const original = '{"user":{"PreInvocation":[{"type":"command","command":"custom"}]}}'
+  await writeFile(join(home, '.gemini/config/hooks.json'), original)
+  await mkdir(join(rootDir, 'studio-agy-queue-hook.mjs'), { recursive: true })
+  const result = await prepareAntigravityRuntime({ home, rootDir, systemPrompt: '', managedMcp: {}, steeringVersion: '1.5.31' })
+  expect(result.files.some(file => file.key === 'agy-steering')).toBe(false)
+  expect(await readFile(join(rootDir, '.gemini/config/hooks.json'), 'utf8')).toBe(original)
+})
+
+it('quotes Node paths and refuses cmd expansion', () => {
+  expect(antigravityHookCommand('C:\\Program Files\\node.exe', 'win32', false)).toMatch(/^"C:\\Program Files\\node.exe" /)
+  expect(antigravityHookCommand('C:\\%USER%\\node.exe', 'win32')).toBeUndefined()
+  expect(antigravityHookCommand("/User's Dir/node", 'darwin', false)).toContain("'\\''")
+  expect(antigravityHookCommand('/opt/Studio App/Electron', 'linux', true)).toMatch(/^ELECTRON_RUN_AS_NODE=1 '/)
 })
 
 it('keeps a same-name user MCP and grants only the dedicated plugin servers it actually injects', async () => {
