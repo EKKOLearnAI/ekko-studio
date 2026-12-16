@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import catalog from '../../config/agents.json'
 
-test('the insert arrow sends the selected queue ID for catalog and plugin agents', async ({ page }) => {
+test('queue actions identify and insert the selected message for catalog and plugin agents', async ({ page }) => {
   const commands: unknown[] = []
   let push!: (event: string, detail: object) => void
   await page.routeWebSocket('**/socket.io/**', socket => {
@@ -26,6 +26,21 @@ test('the insert arrow sends the selected queue ID for catalog and plugin agents
   }))
   await page.goto('/__queue__')
   await page.waitForFunction(() => typeof (window as any).showQueue === 'function')
+  await page.evaluate(() => (window as any).showQueue('codex', 'coding_agent', 'live'))
+  const row = page.locator('[data-queue-id="selected"]')
+  const hint = page.locator('.queue-hint')
+  const safe = row.getByRole('button', { name: 'Insert safely after all current tools finish' })
+  const interrupt = row.getByRole('button', { name: 'Interrupt and insert' })
+  await safe.hover()
+  await expect(hint).toHaveText('Insert safely after all current tools finish')
+  await row.locator('.queue-text').hover()
+  await expect(hint).toBeEmpty()
+  await interrupt.focus()
+  await expect(hint).toHaveText('Interrupt and insert')
+  await interrupt.blur()
+  await expect(hint).toBeEmpty()
+  expect(commands).toEqual([])
+
   const expected = []
   for (const { sessionId, kind } of [...catalog.agents, { sessionId: 'plugin:example/assistant', kind: 'plugin' }]) {
     const source = kind === 'hermes' ? 'cli' : kind === 'built-in' ? 'builtin_agent' : 'coding_agent'

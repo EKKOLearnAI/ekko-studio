@@ -1,6 +1,6 @@
 // Native and teleported surfaces share the same regional tokens. Classes are
 // enabled only for explicitly configured properties, preserving preset defaults.
-$overlay-surfaces: '.n-modal, .n-dialog, .n-drawer, .n-popover:not(.n-tooltip), .n-dropdown-menu, .n-base-select-menu, .n-cascader-menu, .n-notification, .slash-command-dropdown, .mention-dropdown, .annotation-popover, .workflow-runs-panel--overlay';
+$overlay-surfaces: '.n-modal, .n-dialog, .n-drawer, .n-popover:not(.n-tooltip), .n-dropdown-menu, .n-base-select-menu, .n-cascader-menu, .n-notification, .slash-command-dropdown, .mention-dropdown, .annotation-popover, .queue-float-panel, .workflow-runs-panel--overlay';
 // Native tables share their containing card; Naive tables own one wrapper fill.
 // Message tables share the bubble's background, filter and border tokens.
 $markdown-card-tables: '.markdown-body table:not(:where(.message-bubble, .msg-content, .group-run-bubble) table)';

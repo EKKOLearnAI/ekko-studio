@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 export interface MessageQueueFloatItem {
@@ -45,6 +46,15 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
   if (typeof props.removeTitle === 'function') return props.removeTitle(item)
   return props.removeTitle || t('chat.removeQueuedMessage')
 }
+
+const actionHint = ref('')
+const activeItem = computed(() => props.items.find(item => item.id === props.activeInsertId))
+
+function showActionHint(event: PointerEvent | FocusEvent) {
+  if ('pointerType' in event && event.pointerType === 'touch') return
+  const button = event.target instanceof Element ? event.target.closest('button') : null
+  actionHint.value = button?.getAttribute('aria-label') || ''
+}
 </script>
 
 <template>
@@ -55,11 +65,19 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
     aria-live="polite"
   >
     <div class="queue-float-header">
-      <span class="queue-orbit" aria-hidden="true"><span></span></span>
       <span>{{ t('chat.messageQueue') }}</span>
       <strong>{{ items.length }}</strong>
+      <span v-if="activeItem" class="queue-hint">{{ resolvedInsertTitle(activeItem) }}</span>
+      <span v-else class="queue-hint" aria-hidden="true">{{ actionHint }}</span>
     </div>
-    <div class="queue-float-list">
+    <div
+      class="queue-float-list"
+      @pointerover="showActionHint"
+      @pointerleave="actionHint = ''"
+      @focusin="showActionHint"
+      @focusout="actionHint = ''"
+      @click.capture="actionHint = ''"
+    >
       <div
         v-for="(item, index) in items"
         :key="item.id"
@@ -68,7 +86,7 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
       >
         <span class="queue-index">{{ item.position || index + 1 }}</span>
         <span v-if="item.secondary" class="queue-agent">{{ item.secondary }}</span>
-        <span class="queue-text">{{ item.text }}</span>
+        <span class="queue-text" :title="item.text">{{ item.text }}</span>
         <button
           v-if="canInsert && item.canInsertSafely"
           type="button"
@@ -79,9 +97,9 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
           :aria-label="activeInsertId ? resolvedInsertTitle(item) : t('chat.safeInsertQueuedMessage')"
           @click="emit('insert-safe', item.id)"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-            <path d="M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z" />
-            <path d="m8.5 11.5 2.5 2.5 4.5-5" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M10.2 19A8.2 8.2 0 1 1 19 11.5M10.8 6.5v4.4l2.8 1.7" />
+            <path d="M13.3 18h8.6m-3.6-3.6 3.6 3.6-3.6 3.6" stroke-width="2" />
           </svg>
         </button>
         <button
@@ -94,9 +112,9 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
           :aria-label="resolvedInsertTitle(item)"
           @click="emit('insert', item.id)"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 19V5" />
-            <path d="m5 12 7-7 7 7" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.1" y="3.1" width="12" height="12" rx="2.6" stroke="none" fill="currentColor" />
+            <path d="M13.3 18h8.6m-3.6-3.6 3.6 3.6-3.6 3.6" />
           </svg>
         </button>
         <button
@@ -108,9 +126,8 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
           :aria-label="resolvedRemoveTitle(item)"
           @click="emit('remove', item.id)"
         >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
+            <path d="m6 6 12 12M6 18 18 6" />
           </svg>
         </button>
       </div>
@@ -125,228 +142,154 @@ function resolvedRemoveTitle(item: MessageQueueFloatItem): string {
   pointer-events: auto;
   align-self: flex-end;
   width: min(380px, 100%);
-  padding: calc(10px * var(--spacing-scale, 1));
-  border: var(--border-width, 1px) solid rgba(var(--accent-info-rgb), 0.22);
-  border-radius: var(--radius-component, 16px);
-  background: #ffffff;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.14);
-  backdrop-filter: blur(14px);
-
-  .dark & {
-    background: #262626;
-  }
+  padding: 0 calc(8px * var(--spacing-scale, 1)) calc(7px * var(--spacing-scale, 1));
+  border: var(--border-width, 1px) solid $border-color;
+  border-radius: var(--radius-component, 14px);
+  background: var(--theme-overlay-bg, $bg-card);
+  box-shadow: var(--composer-shadow);
+  color: $text-primary;
+  font-size: var(--font-size-base, 14px);
 }
 
 .queue-float-header {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  padding: calc(2px * var(--spacing-scale, 1)) calc(4px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  color: $text-secondary;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  gap: 7px;
+  margin-inline: 9px;
+  min-height: calc(43px * var(--spacing-scale, 1));
+  border-bottom: var(--border-width, 1px) solid $border-light;
   font-weight: 600;
+  white-space: nowrap;
 
   strong {
-    margin-inline-start: auto;
-    min-width: 20px;
-    height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: rgba(var(--accent-info-rgb), 0.16);
-    color: var(--accent-info);
+    min-width: 19px;
+    padding: 0 5px;
+    border-radius: 6px;
+    background: rgba(var(--text-primary-rgb), 0.07);
+    color: $text-secondary;
+    font-size: calc(11em / 14);
+    line-height: 18px;
+    text-align: center;
   }
 }
 
-.queue-orbit {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: var(--border-width, 1px) solid rgba(var(--accent-info-rgb), 0.28);
-  position: relative;
-  animation: queue-spin 1.6s linear infinite;
+.queue-hint,
+.queue-agent,
+.queue-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  span {
-    position: absolute;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    right: -2px;
-    top: 5px;
-    background: var(--accent-info);
-    box-shadow: 0 0 12px rgba(var(--accent-info-rgb), 0.65);
-  }
+.queue-hint {
+  margin-inline-start: auto;
+  font-size: calc(12em / 14);
+  color: $text-secondary;
+  font-weight: 400;
 }
 
 .queue-float-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6px * var(--spacing-scale, 1));
+  margin-top: 4px;
   max-height: 172px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .queue-float-item {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  min-height: 34px;
-  padding: calc(7px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 11px);
-  background: rgba(255, 255, 255, 0.68);
-  color: $text-primary;
-
-  .dark & {
-    background: rgba(255, 255, 255, 0.08);
-  }
+  min-height: calc(39px * var(--spacing-scale, 1));
+  padding-inline: 4px 1px;
+  border-radius: 9px;
 }
 
 .queue-index {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-component, 7px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  color: var(--accent-info);
-  background: rgba(var(--accent-info-rgb), 0.12);
+  flex: none;
+  min-width: 22px;
+  color: $text-secondary;
+  font-size: calc(12em / 14);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .queue-agent {
-  flex: 0 0 auto;
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
+  flex: none;
+  max-width: min(96px, 30%);
+  margin-inline-start: 7px;
+  font-size: calc(11em / 14);
   font-weight: 600;
   color: $text-secondary;
 }
 
 .queue-text {
-  min-width: 0;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  margin-inline: 7px 9px;
+  font-size: calc(13em / 14);
+  line-height: 1.6;
 }
 
 .queue-insert,
 .queue-remove {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-component, 8px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: $text-muted;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: $text-secondary;
   background: transparent;
   cursor: pointer;
-  transition: all $transition-fast;
-}
 
-.queue-insert {
-  color: var(--accent-info);
-
-  &:hover:not(:disabled) {
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-    transform: translateY(-1px);
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
   }
 
   &:disabled {
+    opacity: 0.35;
     cursor: default;
-    opacity: 0.34;
   }
 
+  &:active:not(:disabled),
   &.queue-insert--active {
     opacity: 1;
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-
-    svg {
-      animation: queue-insert-pulse 0.9s ease-in-out infinite alternate;
-    }
+    color: $text-primary;
+    background: rgba(var(--text-primary-rgb), 0.12);
   }
 }
 
-.queue-remove:hover {
-  color: $error;
-  background: rgba(var(--error-rgb), 0.1);
+.queue-insert + .queue-insert { margin-inline-start: 3px; }
+
+.queue-remove {
+  color: $text-muted;
+  margin-inline-start: 7px;
 }
 
-.queue-remove:disabled {
-  pointer-events: none;
-  cursor: default;
-  opacity: 0.34;
+@media (hover: hover) {
+  .queue-float-item:hover {
+    background: rgba(var(--text-primary-rgb), 0.035);
+  }
+
+  .queue-insert:hover:not(:disabled),
+  .queue-remove:hover:not(:disabled) {
+    color: $text-primary;
+    background: rgba(var(--text-primary-rgb), 0.07);
+  }
 }
 
-@media (max-width: 640px) {
-  .queue-float-panel {
-    padding: calc(7px * var(--spacing-scale, 1));
-    border-radius: var(--radius-component, 14px);
-  }
-
-  .queue-float-header {
-    padding: 0 calc(2px * var(--spacing-scale, 1));
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-
-    span:nth-child(2) {
-      display: none;
-    }
-  }
-
-  .queue-orbit {
-    width: 16px;
-    height: 16px;
-
-    span {
-      width: 5px;
-      height: 5px;
-      top: 5px;
-    }
-  }
-
-  .queue-float-list {
-    margin-top: 6px;
-    max-height: min(220px, 34dvh);
-  }
-
-  .queue-float-item {
-    min-height: 30px;
-    padding: calc(5px * var(--spacing-scale, 1)) calc(6px * var(--spacing-scale, 1));
-  }
-
-  .queue-index {
-    width: 18px;
-    height: 18px;
-    border-radius: var(--radius-component, 6px);
-    font-size: calc(var(--font-size-base, 14px) * 10 / 14);
-  }
-
-  .queue-text {
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  }
+@media (max-width: 640px), (pointer: coarse) {
+  .queue-float-list { max-height: min(220px, 34dvh); }
+  .queue-float-item { min-height: 44px; }
 
   .queue-insert,
   .queue-remove {
-    width: 22px;
-    height: 22px;
+    width: 44px;
+    height: 44px;
   }
-}
 
-@keyframes queue-spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes queue-insert-pulse {
-  from { transform: translateY(1px); }
-  to { transform: translateY(-2px); }
+  .queue-insert + .queue-insert,
+  .queue-remove { margin-inline-start: 0; }
 }
 </style>
