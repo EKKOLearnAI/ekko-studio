@@ -9,7 +9,14 @@ export interface PersonModelGroup extends Pick<AvailableModelGroup, 'provider' |
 export interface PersonAgentPreset { id: string; name: string; description: string; selection: PersonModel & { runtime: string; mode: 'scoped' | 'global'; reasoningEffort: string } }
 export interface PersonTask { activity_running?: boolean | number; redirect_state?: string | null; redirect_error?: string | null; requirements_json?: string; acceptance_state?: string | null; acceptance_reason?: string | null; session_id: string; session_title?: string; updated_at: number; selection_json: string; execution_selection_json?: string | null; id: string; title: string; summary: string; status: string; revision: number; execution_id?: string | null; execution_state: string; running: boolean | number; completion_evidence: string }
 export interface PersonExecutionSummary { id: string; session_id: string; state: string; created_at: number; occurrence_id?: string | null }
-export interface PersonTaskQueueState { protectedQueueId?: string; canInsert?: boolean; canRemove?: boolean; insertion?: { queueId: string; phase: string } | null; insertionError?: string }
+export interface PersonTaskQueueState {
+  protectedQueueId?: string
+  canInsert?: boolean
+  canRemove?: boolean
+  safeInsertRunIds?: Record<string, string>
+  insertion?: { queueId: string; phase: string; safe?: boolean } | null
+  insertionError?: string
+}
 export interface PersonTaskQueueSnapshot extends PersonTaskQueueState { task: PersonTask; pending: { id: string; input: { type: string; text?: string; name?: string }[] }[] }
 export interface PersonSchedule { id: string; mode: 'assistant' | 'worker'; task_id: string | null; session_id: string; session_title?: string | null; bot_type?: string | null; task_title?: string | null; task_goal?: string | null; title: string; goal: string; expression: string; timezone: string; next_at: number; state: string; revision: number }
 export interface PersonMemory { id: string; content: string; revision: number }

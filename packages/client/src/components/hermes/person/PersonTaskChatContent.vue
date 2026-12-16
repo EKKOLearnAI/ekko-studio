@@ -34,6 +34,12 @@ const loadError = ref(false)
 const sending = ref(false)
 const stopping = ref(false)
 const error = ref('')
+const queueError = computed(() => {
+  const detail = removalError.value || error.value || queueState.value.insertionError || task.value?.redirect_error || ''
+  if (detail.includes('boundary_unavailable')) return t('chat.safeInsertUnavailable')
+  if (detail.includes('delivery_unconfirmed')) return t('chat.safeInsertUnconfirmed')
+  return detail
+})
 const lifetime = new AbortController()
 const disabled = computed(() => !ready.value || lifetime.signal.aborted || sending.value || stopping.value || !!requestingInsertion.value || !!requestingRemoval.value || task.value?.execution_state === 'stopping' || task.value?.redirect_state === 'cancelling' || task.value?.status === 'closed')
 const queueDisabled = computed(() => disabled.value || refreshing.value)
@@ -81,12 +87,15 @@ async function send(text: string, attachments?: Attachment[]) {
   } catch (e) { if (!lifetime.signal.aborted) { error.value = String(e); await refresh() }; return false }
   finally { sending.value = false }
 }
-async function insert(queueId: string) {
+async function insert(queueId: string, safe = false) {
   if (queueDisabled.value || !task.value || !selectedIsCurrent.value || !queueState.value.canInsert || requestingInsertion.value || queueState.value.insertion) return
+  const runId = queueState.value.safeInsertRunIds?.[queueId]
+  if (safe && !runId) return
   requestingInsertion.value = queueId; error.value = ''; removalError.value = ''; reads.cancel()
   try {
     await personRequest(`/tasks/${encodeURIComponent(props.taskId)}/queue/insert`, {
-      queue_id: queueId, expected_execution_id: task.value.execution_id, expected_revision: task.value.revision, idempotency_key: clientUuid(),
+      ...(safe ? { safe_queue_id: queueId, expected_run_id: runId } : { queue_id: queueId }),
+      expected_execution_id: task.value.execution_id, expected_revision: task.value.revision, idempotency_key: clientUuid(),
     }, 'POST', lifetime.signal)
   } catch (e) { if (!lifetime.signal.aborted) error.value = String(e) }
   finally { if (!lifetime.signal.aborted) await refresh(); requestingInsertion.value = '' }
@@ -119,7 +128,7 @@ defineExpose({ task, session, send, addFiles: (files: File[]) => conversationRef
 <template>
       <div class="task-chat-layout">
       <div class="task-chat-main">
-      <NAlert v-if="removalError || error || queueState.insertionError || task?.redirect_error" type="error" class="task-chat-alert">{{ removalError || error || queueState.insertionError || task?.redirect_error }}</NAlert>
+      <NAlert v-if="queueError" type="error" class="task-chat-alert">{{ queueError }}</NAlert>
       <p v-if="task?.redirect_state === 'waiting'" role="status" class="task-chat-alert">{{ t('person.redirectTaskWaiting') }}</p>
       <NAlert v-if="loadError" type="error" class="task-chat-alert">
         {{ t('sessionTasks.loadFailed') }} <NButton size="small" :disabled="sending || stopping || !!requestingInsertion || !!requestingRemoval || refreshing" @click="refresh()">{{ t('sessionTasks.retry') }}</NButton>
@@ -129,6 +138,7 @@ defineExpose({ task, session, send, addFiles: (files: File[]) => conversationRef
         <NSelect v-if="executionOptions.length > 1" class="task-executions" :value="session?.id" :options="executionOptions"
           :disabled="sending || stopping || !!requestingInsertion || !!requestingRemoval || refreshing" :aria-label="t('person.executionHistory')" @update:value="value => refresh(executions.find(run => run.session_id === value)?.id)" />
         <PersonTaskConversation v-if="session" ref="conversationRef" :key="session.id" :session="session" :pending="pending" :send="send"
+          :safe-insert-run-ids="queueState.safeInsertRunIds"
           :can-insert="selectedIsCurrent && !!queueState.canInsert && !queueDisabled" :can-remove="canRemove" :protected-queue-id="queueState.protectedQueueId" :queue-disabled="queueDisabled" :requesting-removal="requestingRemoval" :remove="remove" :insertion="queueState.insertion" :requesting-insertion="requestingInsertion" :insert="insert"
           :disabled="disabled" :stop-control="stopControl" />
         <p v-else class="task-chat-alert">{{ t('person.noExecution') }}</p>

@@ -144,6 +144,7 @@ export function initPersonTables(db: DatabaseSync): void {
   if (!executionColumns.some(column => column.name === 'stop_requested')) migrateStopRequests(db)
   for (const [name, definition] of Object.entries({
     queue_priority: 'INTEGER NOT NULL DEFAULT 0',
+    auto_insert_for: "TEXT NOT NULL DEFAULT ''",
     insertion_queue_id: "TEXT NOT NULL DEFAULT ''",
     insertion_phase: "TEXT NOT NULL DEFAULT ''",
     insertion_error: "TEXT NOT NULL DEFAULT ''",

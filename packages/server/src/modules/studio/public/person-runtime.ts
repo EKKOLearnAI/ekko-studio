@@ -3,6 +3,7 @@ import type { MemoryRuntimeIdentity } from '../../../../../ekko-agent/src/memory
 import type { AgentRuntimeRunInput, AgentRuntimeRunResult, AgentRuntimeContextEstimate, AgentRuntimeBoundaryInterruptRequest, AgentRuntimeBoundaryInterruptResult } from '../../../../../ekko-agent/src/runtime/types'
 import type { AgentMessage, AgentToolDefinition, ModelRequest, ModelResponse } from '../../../../../ekko-agent/src/model/types'
 import type { PersonSelection, PersonTaskOrigin } from '../contracts/person'
+import type { ContentBlock, SteeringOutcome } from '../contracts/runs/session'
 import type { AuthenticatedUser } from '../middleware/auth'
 
 export interface PersonModelCall {
@@ -50,6 +51,19 @@ export interface PersonResultDelivery {
   returnExpectation?: string
   flow?: { index: number; total: number; stopped: boolean; completed: boolean; next_session_id: string | null }
 }
+/** Short-lived offer for one input and one live native turn. Never persisted. */
+export type PersonSafeInsertion = { runId: string } & (
+  | { kind: 'steering'; send(settle: (outcome: SteeringOutcome) => boolean): void }
+  | { kind: 'boundary'; request(): Promise<{ status: string; phase?: string }> }
+)
+export interface PersonInsertionInput {
+  sessionId: string
+  expectedRunId: string
+  expectedRunMarker?: string
+  queueId: string
+  input: ContentBlock[]
+  selection: PersonSelection
+}
 export interface PersonRuntimePort {
   createDefaultWorkspace?(profile: string, sessionId: string): string
   deliver(input: PersonResultDelivery & { claimId: string }): Promise<void>
@@ -68,6 +82,7 @@ export interface PersonRuntimePort {
   nativeModels(runtime: string, identity: { userId: number; profile: string }, selection?: Pick<PersonSelection, 'model' | 'reasoningEffort'>): Promise<{ status: string; models: Array<{ id: string; name: string; isDefault?: boolean; reasoningEffort?: string; reasoningEfforts?: string[] }> }>
   execute(input: { purpose?: 'development' | 'verification'; waitForTermination?: boolean; user: AuthenticatedUser; selection: PersonSelection; sessionId: string; workspace: string; taskTimeoutMinutes: number; prompt: string | import('../contracts/runs/session').ContentBlock[]; displayInput?: string | import('../contracts/runs/session').ContentBlock[]; signal: AbortSignal; onEvent(event: string, payload: Record<string, unknown>): void }): Promise<{ ok: boolean; output?: string; error?: string; interrupted?: boolean; stop_reason?: string }>
   interruptForInsertion?(sessionId: string, expectedRunId: string, expectedRunMarker?: string): Promise<{ status: string; phase?: string }>
+  safeInsertion?(input: PersonInsertionInput): PersonSafeInsertion | undefined
   answer(sessionId: string, id: string, response: string, approval: boolean): Promise<boolean>
   stop(sessionId: string): Promise<void>
 }

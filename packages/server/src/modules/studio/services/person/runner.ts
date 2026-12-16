@@ -24,6 +24,7 @@ import { assertPersonStageTask } from '../../repositories/person-stage-store'
 import { deliverPersonStages, recoverPersonStages } from './stage-flows'
 import { personTaskPrompt } from './task-prompt'
 import { dispatchPersonInsertion } from './task-queue'
+import { offerPendingBotInput, settlePersonSteering } from './task-safe-insertion'
 import { advanceAutomaticAcceptances } from './automatic-acceptance'
 import { advancePersonRedirects, assertPersonRedirectConversation } from './task-redirection'
 import { recoverStageConfirmations, tickStageConfirmations, stopStageConfirmations } from './stage-confirmation'
@@ -146,8 +147,16 @@ async function execute(run: PersonExecution, abort: AbortController) {
         catch (error) { workspaceError = error as Error; abort.abort(error); return }
         try {
           current(run)
+          if (kind === 'queue.boundary.ready') {
+            personUpdated(userId)
+            queueMicrotask(() => void offerPendingBotInput(run))
+            return
+          }
           if (!kind.endsWith('.delta')) personEvent(run, kind, payload)
-          if (kind === 'run.started') setPersonExecution(current(run), 'running')
+          if (kind === 'run.started') {
+            setPersonExecution(current(run), 'running')
+            queueMicrotask(() => void offerPendingBotInput(run))
+          }
           // The runtime automatically handles approvals; only real questions need coordination.
           if (kind === 'clarify.requested') {
             const id = String(payload.clarify_id || '')
@@ -203,6 +212,7 @@ async function execute(run: PersonExecution, abort: AbortController) {
     } catch { /* cancellation wins */ }
   } finally {
     const latest = personDb().prepare('SELECT * FROM person_executions WHERE owner_user_id=? AND id=?').get(userId, run.id) as unknown as PersonExecution | undefined
+    if (latest?.insertion_phase === 'steering') settlePersonSteering(latest, 'unknown')
     if (latest && ['failed','finished','interrupted'].includes(latest.state)) personDb().prepare("UPDATE person_interactions SET state='expired',revision=revision+1 WHERE execution_id=? AND state='pending'").run(run.id)
     if (latest && ['failed','finished','interrupted'].includes(latest.state)) {
       if (latest.state === 'interrupted') {
@@ -266,6 +276,9 @@ export async function tickPersonWork() {
 }
 export function startPersonWork() {
   if (timer) return
+  // A lost native receipt cannot prove that a dispatched input was not delivered.
+  const unresolved = personDb().prepare("SELECT * FROM person_executions WHERE insertion_phase='steering'").all() as unknown as PersonExecution[]
+  for (const run of unresolved) settlePersonSteering(run, 'unknown')
   recoverPersonAcceptances()
   recoverBotVerifications()
   recoverPersonStages()

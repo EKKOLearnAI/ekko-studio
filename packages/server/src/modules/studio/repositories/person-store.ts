@@ -94,8 +94,8 @@ export function savePersonSettingsInTransaction(userId: number, settings: Person
 }
 const executionOrder = "CASE WHEN state IN ('finished','failed','interrupted') THEN 2 WHEN state='pending' THEN 1 ELSE 0 END,created_at DESC,rowid DESC"
 export const taskExecutionJoin = `LEFT JOIN person_executions selected_execution ON selected_execution.id=COALESCE((
-  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.requirements_revision=t.requirements_revision ORDER BY ${executionOrder} LIMIT 1),(
-  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id ORDER BY ${executionOrder} LIMIT 1))`
+  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.insertion_phase!='injected' AND e.requirements_revision=t.requirements_revision ORDER BY ${executionOrder} LIMIT 1),(
+  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.insertion_phase!='injected' ORDER BY ${executionOrder} LIMIT 1))`
 const taskExecutionColumns = `
   json_extract(t.requirements_json, '$.creator_session_id') AS creator_session_id,
   (SELECT title FROM sessions s WHERE s.id=t.session_id) AS session_title,
@@ -189,7 +189,7 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
 }
 /** Pending turns are durable but never compete with the active runtime lease. */
 export function promotePersonFollowups() {
-  personDb().prepare(`UPDATE person_executions SET state='queued',updated_at=? WHERE id IN (
+  personDb().prepare(`UPDATE person_executions SET state='queued',auto_insert_for='',updated_at=? WHERE id IN (
     SELECT e.id FROM person_executions e JOIN session_tasks t ON t.id=e.task_id
     WHERE e.state='pending' AND t.status='open' AND e.requirements_revision=t.requirements_revision
     AND NOT EXISTS(SELECT 1 FROM person_task_redirects r WHERE r.task_id=t.id AND r.state IN ('waiting','cancelling'))
@@ -209,13 +209,13 @@ export function getPersonExecution(userId: number, id: string): PersonExecution 
 }
 export function taskPersonExecutions(userId: number, taskId: string): PersonExecution[] {
   getPersonTask(userId, taskId)
-  return personDb().prepare('SELECT * FROM person_executions WHERE owner_user_id=? AND task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 20').all(userId, taskId) as unknown as PersonExecution[]
+  return personDb().prepare("SELECT * FROM person_executions WHERE owner_user_id=? AND task_id=? AND insertion_phase!='injected' ORDER BY created_at DESC,rowid DESC LIMIT 20").all(userId, taskId) as unknown as PersonExecution[]
 }
 export function taskPersonConversations(userId: number, taskId: string) {
   getPersonTask(userId, taskId)
   return personDb().prepare(`SELECT id,session_id,state,created_at,occurrence_id FROM person_executions e
     WHERE owner_user_id=? AND task_id=? AND rowid=(SELECT rowid FROM person_executions latest
-      WHERE latest.session_id=e.session_id AND latest.owner_user_id=e.owner_user_id AND latest.task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)
+      WHERE latest.session_id=e.session_id AND latest.owner_user_id=e.owner_user_id AND latest.task_id=e.task_id AND latest.insertion_phase!='injected' ORDER BY created_at DESC,rowid DESC LIMIT 1)
     ORDER BY created_at DESC,rowid DESC LIMIT 20`).all(userId,taskId) as unknown as Pick<PersonExecution,'id'|'session_id'|'state'|'created_at'|'occurrence_id'>[]
 }
 export function setPersonExecution(run: PersonExecution, state: PersonRunState, extra: { output?: string; error?: string } = {}): boolean {
