@@ -3648,6 +3648,7 @@ jobTriggered: 'Job acionado',
   },
 
   files: {
+    downloadImage: 'Baixar imagem',
     collapseTree: 'Recolher árvore de arquivos', expandTree: 'Expandir árvore de arquivos',
     attachToChat: 'Adicionar ao chat', attachFailed: 'Falha ao adicionar arquivo ao chat',
     previewMode: 'Prévia', sourceMode: 'Código-fonte', tableMode: 'Tabela', worksheet: 'Planilha',

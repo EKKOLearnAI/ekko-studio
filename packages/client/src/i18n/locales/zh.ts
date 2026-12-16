@@ -4040,6 +4040,7 @@ export default {
 
   // 文件管理
   files: {
+    downloadImage: '下载图片',
     title: '文件',
     fileTree: '文件树',
     collapseTree: '收起文件树',

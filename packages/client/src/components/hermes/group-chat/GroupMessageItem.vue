@@ -69,7 +69,7 @@ const filesStore = useFilesStore()
 const toolPanelStore = useToolPanelStore()
 const speech = useGlobalSpeech()
 const voiceSettings = useVoiceSettings()
-const previewUrl = ref<string | null>(null)
+const previewImage = ref<{ url: string; name: string } | null>(null)
 const activeAgentInfo = computed(() => props.agents.find(a =>
     !a.historical && (
         a.id === props.message.senderAgentRecordId
@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
                             video: message.role === 'user' && isVideo(att.type, att.name),
                         }"
                     >
-                        <img v-if="isImage(att.type)" :src="att.url" :alt="att.name" class="msg-attachment-thumb" @click="previewUrl = att.url" />
+                        <img v-if="isImage(att.type)" :src="att.url" :alt="att.name" class="msg-attachment-thumb" @click="previewImage = { url: att.url, name: att.name }" />
                         <template v-else-if="message.role === 'user' && isVideo(att.type, att.name)">
                             <video
                                 class="msg-attachment-video"
@@ -898,10 +898,10 @@ onBeforeUnmount(() => {
         </div>
     </div>
     <ImagePreviewOverlay
-        v-if="previewUrl"
-        :src="previewUrl"
-        alt=""
-        @close="previewUrl = null"
+        v-if="previewImage"
+        :src="previewImage.url"
+        :alt="previewImage.name"
+        @close="previewImage = null"
     />
 </template>
 

@@ -3936,6 +3936,7 @@ export default {
 
   // 檔案管理
   files: {
+    downloadImage: '下載圖片',
     title: '檔案',
     fileTree: '檔案樹',
     collapseTree: '收合檔案樹',

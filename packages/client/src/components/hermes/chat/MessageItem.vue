@@ -202,7 +202,7 @@ function getContentFileUrl(file: DisplayContentFile): string {
 
 const toolExpanded = ref(false);
 const expandedWorkspaceChangeIds = ref(new Set<string>());
-const previewUrl = ref<string | null>(null);
+const previewImage = ref<{ url: string; name: string } | null>(null);
 const selectedToolChangeFileId = ref<number | null>(null);
 
 const chatStore = useChatStore();
@@ -1045,7 +1045,7 @@ onBeforeUnmount(() => {
                     :src="att.url"
                     :alt="att.name"
                     class="msg-attachment-thumb"
-                    @click="previewUrl = att.url"
+                    @click="previewImage = { url: att.url, name: att.name }"
                   />
                 </template>
                 <template v-else-if="message.role === 'user' && isVideo(att.type, att.name) && att.url">
@@ -1158,7 +1158,7 @@ onBeforeUnmount(() => {
                         :src="getContentFileUrl(file)"
                         :alt="file.name"
                         class="msg-attachment-thumb"
-                        @click="previewUrl = getContentFileUrl(file)"
+                        @click="previewImage = { url: getContentFileUrl(file), name: file.name }"
                       />
                     </template>
                     <template v-else-if="file.type === 'video'">
@@ -1312,10 +1312,10 @@ onBeforeUnmount(() => {
     </template>
   </div>
   <ImagePreviewOverlay
-    v-if="previewUrl"
-    :src="previewUrl"
-    alt=""
-    @close="previewUrl = null"
+    v-if="previewImage"
+    :src="previewImage.url"
+    :alt="previewImage.name"
+    @close="previewImage = null"
   />
 </template>
 

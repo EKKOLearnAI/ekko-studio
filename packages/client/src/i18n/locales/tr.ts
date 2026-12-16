@@ -665,6 +665,9 @@ export default {
     status: { active: 'Etkin', disabled: 'Devre dışı' },
   },
 
+  files: {
+    downloadImage: 'Görseli indir',
+  },
   common: {
     refresh: "Yenile",
     remove: "Kaldır",

@@ -10,6 +10,7 @@ import { NodeResizer } from '@vue-flow/node-resizer'
 import { NInput, NSelect, NSwitch, NTooltip, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import ScopedModelSelector from '@/components/hermes/models/ScopedModelSelector.vue'
+import ImagePreviewOverlay from '@/components/hermes/chat/ImagePreviewOverlay.vue'
 import WorkflowFieldHelp from './WorkflowFieldHelp.vue'
 import type { WorkflowAgentNodeData, WorkflowAgentNodeEditableData } from './types'
 import type { ChatCodingAgentId, CodingAgentApiMode, CodingAgentId } from '@/api/coding-agents'
@@ -410,20 +411,12 @@ async function uploadImages(files: File[]) {
     <Handle id="output" type="source" :position="Position.Right" class="workflow-handle output-handle" />
     <Handle id="bottom" type="source" :position="Position.Bottom" class="workflow-handle bottom-handle" />
 
-    <Teleport to="body">
-      <div
-        v-if="previewVisible && isImagePath(previewPath)"
-        class="image-preview-overlay"
-        @click.self="previewVisible = false"
-      >
-        <img
-          class="image-preview-img"
-          :src="imageUrl(previewPath)"
-          :alt="imageName(previewPath)"
-          @click="previewVisible = false"
-        >
-      </div>
-    </Teleport>
+    <ImagePreviewOverlay
+      v-if="previewVisible && isImagePath(previewPath)"
+      :src="imageUrl(previewPath)"
+      :alt="imageName(previewPath)"
+      @close="previewVisible = false"
+    />
   </div>
 </template>
 
@@ -770,25 +763,6 @@ async function uploadImages(files: File[]) {
 .file-path:hover .file-remove,
 .file-remove:focus-visible {
   opacity: 1;
-}
-
-.image-preview-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: rgba(0, 0, 0, 0.85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.image-preview-img {
-  max-width: 90vw;
-  max-height: 90vh;
-  object-fit: contain;
-  border-radius: var(--radius-component, 4px);
-  cursor: pointer;
 }
 
 @media (hover: none), (pointer: coarse) {

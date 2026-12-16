@@ -1,4 +1,5 @@
 import { getActiveProfileName, getApiKey, getBaseUrlValue } from '../client'
+import { saveBlob } from './binary-content'
 
 function safeDecodeURIComponent(value: string): string {
   try {
@@ -91,15 +92,28 @@ export async function downloadFile(filePath: string, fileName?: string, profile?
     const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
     throw new Error(body.error || `Download failed: ${res.status}`)
   }
-  const blob = await res.blob()
-  const blobUrl = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = blobUrl
-  a.download = inferDownloadFileName(filePath, fileName)
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(blobUrl)
+  saveBlob(await res.blob(), inferDownloadFileName(filePath, fileName))
+}
+
+export async function downloadPreviewImage(src: string, fileName?: string): Promise<void> {
+  // Reuse the exact preview URL, including its profile or share scope. Never
+  // attach Studio credentials to an external Markdown image.
+  const url = new URL(src, document.baseURI)
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Image download failed')
+  const blob = await response.blob()
+  if (blob.type && !blob.type.startsWith('image/') && blob.type !== 'application/octet-stream') {
+    throw new Error('Expected an image')
+  }
+
+  const names = [fileName]
+  if (url.protocol === 'http:' || url.protocol === 'https:') {
+    names.push(url.searchParams.get('name') || url.searchParams.get('path') || '', safeDecodeURIComponent(url.pathname))
+  }
+  const name = names.map(value => value?.split(/[\\/]/).pop()?.trim())
+    .find(value => value && /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|tiff?|heic|heif)$/i.test(value))
+  // For unnamed data/blob images the browser supplies the extension from the MIME type.
+  saveBlob(blob, name || 'image')
 }
 
 /**

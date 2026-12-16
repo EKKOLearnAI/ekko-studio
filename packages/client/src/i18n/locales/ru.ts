@@ -3661,6 +3661,7 @@ export default {
 
   
   files: {
+    downloadImage: 'Скачать изображение',
     title: 'Файлы',
     fileTree: 'Древо файлов',
     collapseTree: 'Свернуть дерево файлов',

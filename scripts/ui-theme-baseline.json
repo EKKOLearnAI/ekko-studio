@@ -827,9 +827,7 @@
       "unowned-background | .image-remove | background: rgba(0, 0, 0, 0.5)": 1,
       "unowned-background | .file-path | background: $bg-secondary": 1,
       "literal-color | .file-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "unowned-background | .file-remove | background: rgba(0, 0, 0, 0.5)": 1,
-      "literal-color | .image-preview-overlay | background: rgba(0, 0, 0, 0.85)": 1,
-      "unowned-background | .image-preview-overlay | background: rgba(0, 0, 0, 0.85)": 1
+      "unowned-background | .file-remove | background: rgba(0, 0, 0, 0.5)": 1
     },
     "packages/client/src/components/hermes/workflow/WorkflowConditionEdge.vue": {
       "literal-color | .workflow-canvas-edge-label | box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12)": 1

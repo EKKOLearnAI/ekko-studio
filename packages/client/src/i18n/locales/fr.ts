@@ -3648,6 +3648,7 @@ jobTriggered: 'Job declenche',
   },
 
   files: {
+    downloadImage: 'Télécharger l’image',
     collapseTree: 'Réduire l’arborescence des fichiers', expandTree: 'Développer l’arborescence des fichiers',
     attachToChat: 'Ajouter au chat', attachFailed: 'Impossible d’ajouter le fichier au chat',
     previewMode: 'Aperçu', sourceMode: 'Source', tableMode: 'Tableau', worksheet: 'Feuille',
