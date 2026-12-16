@@ -29,6 +29,7 @@ export interface DshTurnHost {
   completeAfterUsage(event: any, payload: any): Promise<void>
   complete(): void
   fail(message: string): void
+  offerSteering?: import('../../../studio/contracts/agents/acp-steering').OfferSteering
   requestApproval?: RequestToolApproval
 }
 
@@ -55,6 +56,7 @@ export function startDshChatTurn(run: ManagedCodingAgentRun, input: string, syst
   const isAsk = run.launch.permissionMode === 'ask'
   const turn = new DshAcpTurn(child, {
     permissionRequired: run.launch.approvalRequired,
+    offerSteering: host.offerSteering,
     ...(isAsk ? {
       requestPermission: ({ toolCall, options }) => requestAcpPermission('DSH', toolCall, options, host.requestApproval),
     } : {}),

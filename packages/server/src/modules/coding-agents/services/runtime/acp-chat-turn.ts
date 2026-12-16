@@ -31,6 +31,7 @@ export function startAcpChatTurn(definition: { name: string; acpArgs: readonly s
   let connection: NativeAcpTurn | undefined
   connection = new NativeAcpTurn(child, {
     session, usage: value => { usage = value }, permissionRequired: run.launch.approvalRequired,
+    offerSteering: host.offerSteering,
     ...(isAsk ? {
       requestPermission: ({ toolCall, options }) => requestAcpPermission(definition.name, toolCall, options, host.requestApproval),
     } : {}),

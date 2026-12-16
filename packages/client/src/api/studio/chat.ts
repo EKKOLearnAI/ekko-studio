@@ -135,8 +135,11 @@ export interface RunEvent {
   cost_usd?: number
   /** Queue item that was just removed because it is starting now. */
   dequeued_queue_id?: string
+  steered?: boolean
   /** Queued user messages from run.queued/resume payloads. */
   queued_messages?: Array<{
+    safe_insert_run_id?: string
+    steering_pending?: boolean
     id?: string | number
     role?: string
     content?: string

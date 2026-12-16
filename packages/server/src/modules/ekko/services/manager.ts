@@ -128,6 +128,10 @@ export class GlobalEkkoAgent {
     return this.runtime?.requestBoundaryInterrupt(input) ?? { status: 'not_running' }
   }
 
+  cancelBoundaryInterrupt(sessionId: string, expectedRunId: string): boolean {
+    return this.runtime?.cancelBoundaryInterrupt(sessionId, expectedRunId) ?? false
+  }
+
   close(): void {
     void this.runtime?.abortBackgroundTasks()
     this.runtime = undefined

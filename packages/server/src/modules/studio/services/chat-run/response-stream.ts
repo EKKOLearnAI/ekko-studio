@@ -461,13 +461,16 @@ export function getResponseRunState(state: SessionState, runMarker?: string): Re
 export function flushResponseRunToDb(state: SessionState, sessionId: string): string | undefined {
   const run = state.responseRun
   if (!run?.runMarker) return undefined
-  const messages = state.messages.filter(msg => msg.runMarker === run.runMarker && msg.role !== 'user')
+  // A native steer flushes the completed prefix before recording the new user
+  // message. Never write that prefix again on another steer or at turn end.
+  const messages = state.messages.filter(msg => msg.runMarker === run.runMarker && msg.role !== 'user').slice(run.flushedCount || 0)
   const previousIds = messages.map(message => message.id)
   const { ids } = persistRunMessages(state, {
     sessionId,
     runMarker: run.runMarker,
     messages,
   })
+  run.flushedCount = (run.flushedCount || 0) + messages.length
   let finalAssistantMessageId: string | undefined
   messages.forEach((msg, index) => {
     const persistedId = ids[index]

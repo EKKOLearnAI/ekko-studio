@@ -69,6 +69,10 @@ export async function handleAbort(
   }
   const isCodingAgentRun = !!state?.pluginAgent || state?.source === 'coding_agent' || state?.source === 'builtin_agent' || state?.webhookAgent === 'ekko' || hasCodingAgentRun || hasEkkoBackgroundTasks
   if (state) {
+    // A sent steer may already be in the runtime's inbox. Resolve it before
+    // the hard-stop path releases queued messages for another turn.
+    state.queueInsertion?.endSteering?.()
+    state.queueSteering = undefined
     state.backgroundWakeStopped = true
     const dropped = state.queue.filter(item => item.goalContinuation || item.autonomous || item.backgroundDelegationId)
     state.queue = state.queue.filter(item => !dropped.includes(item))
@@ -310,6 +314,11 @@ export async function markAbortCompleted(
   state.responseRun = undefined
   state.activeRunMarker = undefined
   state.pluginAgent = undefined
+  state.queueSteering = undefined
+  state.safeQueueInsertion = undefined
+  state.ekkoBoundaryInterrupt = undefined
+  state.cancelEkkoBoundaryInterrupt = undefined
+  state.bridgeBoundaryRunId = undefined
   state.finalizeRunUsage = undefined
   state.nativeUsageSource = undefined
 

@@ -1,3 +1,4 @@
+import { offerAcpSteering, type OfferSteering } from '../../../studio/contracts/agents/acp-steering'
 import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
@@ -27,6 +28,7 @@ export class DshAcpTurn {
   private committed = new Map<string, StreamedText>()
 
   constructor(private child: ChildProcess, private callbacks: {
+    offerSteering?: OfferSteering
     update(update: any): void
     session(id: string): void
     config(options: any[]): void
@@ -126,7 +128,7 @@ export class DshAcpTurn {
     if (!pending) return
     this.pending.delete(message.id)
     if (pending.timer) clearTimeout(pending.timer)
-    if (message.error) pending.reject(new Error(`DSH ACP: ${message.error.message || 'request failed'}`))
+    if (message.error) pending.reject(Object.assign(new Error(`DSH ACP: ${message.error.message || 'request failed'}`), { code: message.error.code }))
     else pending.resolve(message.result)
   }
 
@@ -221,7 +223,10 @@ export class DshAcpTurn {
     for (const image of input.images) prompt.push({
       type: 'image', mimeType: image.mediaType || 'image/png', data: readFileSync(image.path).toString('base64'),
     })
-    const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    const active = this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    const release = offerAcpSteering(initialized, this.sessionId,
+      (method, params) => this.request(method, params, 0), this.callbacks.offerSteering)
+    const result = await active.finally(() => release?.())
     // Explicit close flushes persistence before EOF; the manager owns exit escalation.
     await this.request('session/close', { sessionId: this.sessionId }, 10_000)
     this.child.stdin?.end()

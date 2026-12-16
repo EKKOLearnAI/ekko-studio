@@ -22,6 +22,13 @@ JSON 返回受 2,000,000 字节限制，不支持 SSE、任意二进制上传下
 expected_revision/expected_history_revision 必须来自刚读取的目标快照，为非负安全整数。
 409 表示快照、状态或版本已变化，应重新读取并重新决定，不能自行递增 revision 后盲目重发。
 
+## Agent 单聊安全插入
+
+`ctx.queueInsertion?.registerToolBoundary()` 无参数，仅在拥有 agents 权限的 Agent 运行上下文使用。
+调用后返回同步检查函数。只有当前轮收到安全插入请求、尚未取消且所有已上报工具都已结束时才会返回 `true`。
+插件必须在原生整批工具结束时检查，并在返回 `true` 时结束本轮。没有请求或轮次已失效时返回 `false`。
+支持此接口无需修改清单。旧宿主和其他运行场景可以没有该接口。
+
 ## 模型与 Agent 目录
 
 | 方法 | 输入 | 返回/约束 |
@@ -219,3 +226,5 @@ cdp.release(tabId) 返回 {ok:boolean}，只释放自己的控制租约。
 浏览器无授权共享 Desktop 或共享撤销时明确失败；不会另起浏览器 Profile，也不开放调试端口或 token。
 本地 Desktop 与连接远程 Studio 的 Desktop 使用同一账号/Profile 绑定通道，由已登录主窗口建立。
 两种模式下 tabs 和 CDP 的参数及返回不变；退出登录或切换 Profile 后旧连接及调用失效。
+
+单聊同轮追加通过 `ctx.queueInsertion?.registerSteering?.(send)` 或 `registerAcpSteering?.(initializeResult, sessionId, request)` 按轮注册，结束时注销。无需新增权限或迁移持久化数据。

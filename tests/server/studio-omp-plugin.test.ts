@@ -114,6 +114,48 @@ it('removes scoped credentials if an attachment fails before engine startup', as
   await expect(readFile(join(f.input.paths.runtimeDir, 'turns/run-1/models.yml'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
+it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY).each(['ask', 'full_access'] as const)('delivers a user aside after the OMP tool batch inside the same prompt (%s)', async permissionMode => {
+  const f = await setup(process.env.STUDIO_TEST_OMP_BINARY)
+  const file = join(f.input.paths.workspaceDir, 'batch.txt')
+  await writeFile(file, 'tool completed')
+  const requests: any[] = [], receipt = vi.fn(), release = vi.fn()
+  const server = createServer(async (request, response) => {
+    let raw = ''
+    for await (const chunk of request) raw += chunk
+    // Recent OMP versions probe provider capabilities before the user turn.
+    if (!raw || raw.includes('What is 17 times 23?')) { response.writeHead(404); response.end(); return }
+    requests.push(JSON.parse(raw).messages)
+    response.setHeader('Content-Type', 'text/event-stream')
+    const first = requests.length === 1
+    const delta = first ? { tool_calls: [{ index: 0, id: 'read-id', type: 'function',
+      function: { name: 'read', arguments: JSON.stringify({ path: file }) } }] } : { content: 'done' }
+    for (const [data, finish] of [[{ role: 'assistant', ...delta }, null], [{}, first ? 'tool_calls' : 'stop']]) {
+      response.write('data: ' + JSON.stringify({ id: 'fixture-' + requests.length, object: 'chat.completion.chunk', model: 'test-model',
+        choices: [{ index: 0, delta: data, finish_reason: finish }] }) + '\n\n')
+    }
+    response.end('data: [DONE]\n\n')
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())))
+  f.settings.models.providers.custom.baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`
+  await f.runtime.invoke('rpc', 'save-settings', f.settings, who)
+  // Identical text still needs a receipt for the second user message.
+  const extra = permissionMode === 'ask' ? 'hello' : 'extra instruction 318'
+  const registerSteering = vi.fn((send: any) => {
+    send(extra, (status: string) => receipt(status, f.events.some(event => event.type === 'tool.completed')))
+    return release
+  })
+  await f.agent.execute({ ...f.input, permissionMode, queueInsertion: { registerToolBoundary: () => () => false, registerSteering } })
+  expect(registerSteering).toHaveBeenCalledOnce()
+  expect(receipt.mock.calls).toEqual([['injected', true]])
+  expect(release).toHaveBeenCalledOnce()
+  expect(requests).toHaveLength(2)
+  expect(JSON.stringify(requests[0])).not.toContain('extra instruction 318')
+  expect(JSON.stringify(requests[1])).toContain('tool completed')
+  expect(JSON.stringify(requests[1]).split(extra).length - JSON.stringify(requests[0]).split(extra).length).toBe(1)
+  expect(f.events.some(event => event.type === 'tool.completed')).toBe(true)
+}, 60000)
+
 it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY)('runs the real OMP binary with a model stream, image/file tools and native session resume', async () => {
   const f = await setup(process.env.STUDIO_TEST_OMP_BINARY)
   const file = join(f.input.paths.workspaceDir, 'proof.txt')
@@ -122,6 +164,8 @@ it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY)('runs the real OMP binary with a 
   const authorization: Array<string | undefined> = []
   const upstream = createServer(async (request, response) => {
     let raw = ''; for await (const chunk of request) raw += chunk
+    // Recent OMP versions probe provider capabilities before the user turn.
+    if (!raw || raw.includes('What is 17 times 23?')) { response.writeHead(404); response.end(); return }
     const body = JSON.parse(raw); calls.push(body)
     authorization.push(request.headers.authorization)
     response.setHeader('Content-Type', 'text/event-stream')

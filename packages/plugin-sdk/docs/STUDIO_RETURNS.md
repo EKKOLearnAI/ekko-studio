@@ -67,6 +67,11 @@ return { ok: false, content: '无法保存', error: '目标记录不存在' }
 
 ## Agent 运行的事件与最终结果
 
+当安全插入检查返回 `true` 时，先完成本批工具结果的保存，在下次模型调用前结束本轮。
+按正常 `AgentRunResult` 返回已生成的完整内容、`finishReason: 'stop'`、已有用量和需要的检查点。
+Studio 负责记录插入状态并将排队消息作为独立用户轮次启动。插件无需抛出中断异常或自行重发消息。
+普通中断插入仍通过 `ctx.signal` 取消运行。
+
 `run(input, ctx)` 的 input 含本轮 input、历史 history（不含本轮）、instructions、options。
 文本 `{type:'text',text}`，图片/文件 `{type:'image'|'file',assetId,name,mediaType}`。
 宿主已有历史不要再次当作本轮输入重复提交。
@@ -133,3 +138,5 @@ transport.connected/disconnected/error/closed 反映连接与交付状态，不�
 重连重新获取快照，不能据此假定断线期间每个增量均被补发；插件按宿主快照和历史恢复。
 close 只释放自身订阅，保持宿主任务继续运行；显式 stop 发出原有 abort 指令。
 BOT 的普通方法保留现有服务 JSON 形状及并发 revision；校验失败直接 reject。
+
+同轮追加的回执只结算一次。已写入的消息从队列移到历史，明确拒绝的消息保留原顺序，传输结果不明时不自动重发。注册函数返回的注销函数只作用于本轮。
