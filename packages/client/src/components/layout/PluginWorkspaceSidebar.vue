@@ -30,7 +30,9 @@ onBeforeUnmount(() => window.removeEventListener('studio.plugin.navigate', navig
         <RouteLinkItem v-for="view in views" :key="view.id" class="plugin-config-nav-item" :to="pluginPageLocation(plugin, view.id)" :active="route.params.viewId === view.id || !route.params.viewId && view.id === views[0]?.id" :title="view.title" @click="navigated">
           <PluginNavigationIcon :icon="view.icon!" /><span class="plugin-view-title">{{ view.title }}</span>
         </RouteLinkItem>
-        <PluginFrame v-if="!agentSettings && plugin.manifest.workspace?.sidebar" v-show="isMobile || !appStore.sidebarCollapsed" :plugin="plugin" :profile="profile" :view="plugin.manifest.workspace.sidebar" slot="workspace-sidebar" sidebar />
+        <!-- A late ready message from the previous route must not initialize the new sidebar. -->
+        <PluginFrame v-if="!agentSettings && plugin.manifest.workspace?.sidebar" v-show="isMobile || !appStore.sidebarCollapsed"
+          :key="route.fullPath" :plugin="plugin" :profile="profile" :view="plugin.manifest.workspace.sidebar" slot="workspace-sidebar" sidebar />
       </nav>
       <footer class="plugin-config-footer">
         <RouteLinkItem class="plugin-config-nav-item plugin-config-return" :to="{ name: agentSettings ? 'hermes.agentManager' : 'studio.plugins' }" :title="t(agentSettings ? 'ekkoConfig.back' : 'studioPlugins.backToCenter')" @click="navigated"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg><span>{{ t(agentSettings ? 'ekkoConfig.back' : 'studioPlugins.backToCenter') }}</span></RouteLinkItem>
