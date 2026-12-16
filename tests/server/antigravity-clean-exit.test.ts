@@ -14,10 +14,12 @@ import { extractResponseText } from '../../packages/server/src/modules/studio/se
 import { initAllHermesTables } from '../../packages/server/src/modules/studio/infrastructure/database/schemas'
 import { configureRunState } from '../../packages/server/src/modules/studio/public/run-state'
 import { CodingAgentRunManager } from '../../packages/server/src/modules/coding-agents/services/runtime/run-manager'
+import { getSessionContextMessages } from '../../packages/server/src/modules/studio/public/sessions'
+import type { AntigravityEvent } from '../../packages/server/src/modules/coding-agents/services/antigravity/stream-json'
 
 type TurnChild = EventEmitter & { pid: number; killed: boolean; exitCode: number | null; signalCode: null }
 type Turn = {
-  onEvent: (event: { type: string; data?: string; message?: string }) => void
+  onEvent: (event: AntigravityEvent) => void
   onClose: (code: number | null) => void
   child: TurnChild
 }
@@ -113,6 +115,19 @@ it('fails a zero exit that produced no assistant text', async () => {
   await untilTerminal()
   expect(events.some(entry => entry.event === 'run.failed')).toBe(true)
   expect(payloadHas('Antigravity exited without a terminal result event')).toBe(true)
+})
+
+it('does not replay pre-tool text when AGY ends on a rejected tool', async () => {
+  const current = beginTurn()
+  current.onEvent({ type: 'text', data: 'Checking' })
+  current.onEvent({ type: 'tool_started', toolName: 'run_command', toolCallId: 't', input: {} })
+  current.onEvent({ type: 'tool_completed', toolCallId: 't', failed: true, output: 'denied' })
+  current.onEvent({ type: 'complete' })
+  current.onClose(0)
+  await untilTerminal()
+  const rows = getSessionContextMessages(sessionId)
+  expect(rows.filter(row => row.role === 'assistant' && row.content === 'Checking')).toHaveLength(1)
+  expect(rows.at(-1)?.role).toBe('tool')
 })
 
 it('fails a non-zero exit after streamed text', async () => {

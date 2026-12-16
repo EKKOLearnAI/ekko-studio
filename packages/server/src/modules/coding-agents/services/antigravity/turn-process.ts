@@ -15,7 +15,7 @@ export interface AntigravityTurnProcessInput {
   resume: boolean
   input: string
   images: CodingAgentImageInput[]
-  onEvent: (event: AntigravityEvent) => void
+  onEvent: (event: AntigravityEvent) => void | Promise<void>
   onStderr: (chunk: Buffer) => void
   onError: (error: Error) => void
   onClose: (code: number | null) => void
@@ -103,18 +103,24 @@ export function startAntigravityTurnProcess(input: AntigravityTurnProcessInput):
   child.stdin?.end(`${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`)
   const stdout = createAntigravityStdoutReader()
   const parse = createAntigravityStreamParser({ resumed: input.resume })
-  child.stdout?.on('data', (chunk: Buffer) => {
-    for (const line of stdout.push(chunk)) {
-      for (const event of parse(line)) input.onEvent(event)
+  // A native receipt may briefly wait for the transcript. Keep later deltas,
+  // result and process close behind it even if they share one stdout chunk.
+  let delivery = Promise.resolve()
+  const consume = (lines: string[]) => {
+    for (const line of lines) {
+      for (const event of parse(line)) {
+        delivery = delivery.then(() => input.onEvent(event)).catch(input.onError)
+      }
     }
+  }
+  child.stdout?.on('data', (chunk: Buffer) => {
+    consume(stdout.push(chunk))
   })
   child.stderr?.on('data', input.onStderr)
   child.on('error', input.onError)
   child.on('close', (code) => {
-    for (const line of stdout.end()) {
-      for (const event of parse(line)) input.onEvent(event)
-    }
-    input.onClose(code)
+    consume(stdout.end())
+    void delivery.then(() => input.onClose(code))
   })
   return child
 }

@@ -901,7 +901,8 @@ export class ChatRunSocket {
       const state = this.sessionMap.get(shared.share.session_id)
       if (!state) return
       state.queue = state.queue.filter(item => item.originSocketId !== socket.id
-        || Boolean(state.queueInsertion?.endSteering && state.queueInsertion.queueId === item.queue_id))
+        || Boolean(state.queueInsertion?.endSteering && state.queueInsertion.queueId === item.queue_id
+          && !state.queueInsertion.withdrawSteering?.()))
       if (state.queueInsertion && !state.queue.some(item => item.queue_id === state.queueInsertion?.queueId)) {
         this.clearQueueInsertion(shared.share.session_id, state, 'share_access_denied')
       }
@@ -1378,7 +1379,8 @@ export class ChatRunSocket {
       }
       const state = this.sessionMap.get(data.session_id)
       if (!state?.queue.length) return
-      if (state.queueInsertion?.endSteering && state.queueInsertion.queueId === data.queue_id) {
+      if (state.queueInsertion?.endSteering && state.queueInsertion.queueId === data.queue_id
+        && !state.queueInsertion.withdrawSteering?.()) {
         this.emitQueuedRunSnapshot(data.session_id, state)
         return
       }
@@ -4125,7 +4127,8 @@ export class ChatRunSocket {
     return (state.queue || []).filter(item => item.displayInput !== null).map(item => ({
       id: item.queue_id,
       ...(this.isQueueInsertionCandidate(item) ? { safe_insert_run_id: this.safeInsertRunId(state, item) } : {}),
-      ...(state.queueInsertion?.endSteering && item.queue_id === state.queueInsertion.queueId ? { steering_pending: true } : {}),
+      ...(state.queueInsertion?.endSteering && !state.queueInsertion.withdrawSteering
+        && item.queue_id === state.queueInsertion.queueId ? { steering_pending: true } : {}),
       role: item.displayRole || (typeof item.displayInput === 'string' && item.displayInput.trim().startsWith('/') ? 'command' : 'user'),
       content: contentBlocksToString(item.displayInput ?? item.input),
       timestamp: Math.floor(Date.now() / 1000),

@@ -4,13 +4,16 @@ import { PassThrough, Writable } from 'node:stream'
 import { NativeAcpTurn } from '../../packages/server/src/modules/coding-agents/protocol/acp/turn'
 import { DshAcpTurn } from '../../packages/server/src/modules/coding-agents/services/dsh/acp-turn'
 import type { SendSteering } from '../../packages/server/src/modules/studio/contracts/runs/session'
-import { execSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { exec, execSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { claudeBoundaryReady, claudeQueueHooks } from '../../packages/server/src/modules/coding-agents/services/claude-code/queue-boundary'
 import { CodingAgentRunManager } from '../../packages/server/src/modules/coding-agents/services/runtime/run-manager'
+import { prepareAntigravityHook } from '../../packages/server/src/modules/coding-agents/services/antigravity/queue-hook'
+import { startAntigravitySteering } from '../../packages/server/src/modules/coding-agents/services/antigravity/steering'
+import { createAntigravityStreamParser } from '../../packages/server/src/modules/coding-agents/services/antigravity/stream-json'
 import { piStudioRuntimeExtension } from '../../packages/server/src/modules/coding-agents/services'
 import ts from 'typescript'
 
@@ -23,6 +26,114 @@ function newMarker() {
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.unstubAllEnvs()
+})
+
+async function agyTurn(permissionMode: 'ask' | 'full_access') {
+  const home = newMarker()
+  const cwd = join(home, '.gemini/config')
+  mkdirSync(cwd, { recursive: true })
+  await prepareAntigravityHook(join(home, 'native'), home, '1.5.31')
+  const command = JSON.parse(readFileSync(join(cwd, 'hooks.json'), 'utf8'))['ekko-studio-safe-insert'].PreInvocation[0].command
+  const logDir = join(home, '.gemini/antigravity-cli/brain/main/.system_generated/logs')
+  mkdirSync(logDir, { recursive: true })
+  const transcript = join(logDir, 'transcript_full.jsonl')
+  writeFileSync(transcript, '')
+  const manager = new CodingAgentRunManager() as any
+  manager.emitToChat = vi.fn()
+  const state: any = { source: 'coding_agent', runId: 'r', isWorking: true }
+  const run: any = { state, id: 'r', printResponseId: 'turn', currentChild: {},
+    launch: { agentId: 'antigravity', antigravitySteering: true, sessionId: 's', permissionMode, env: { HOME: home } } }
+  const turn = startAntigravitySteering(run, send => manager.offerSteering(run, send))!
+  turn.session('main')
+  const hook = (invocationNum: number, fields = {}) => new Promise<any>((resolve, reject) => {
+    const child = exec(command, { cwd, env: { ...process.env, ...turn.env } }, (error, stdout) => {
+      if (error) return reject(error)
+      resolve(JSON.parse(stdout))
+    })
+    child.stdin!.end(JSON.stringify({ hookEventName: 'PreInvocation', conversationId: 'main', rootConversationId: 'main',
+      initialNumSteps: 2 * invocationNum + 1, invocationNum, ...fields }))
+  })
+  const text = '同一条内容\n$(echo literal) "test"'
+  const enqueue = (queueId: string) => {
+    const settle = vi.fn()
+    state.queueInsertion = { queueId, generation: queueId }
+    const withdraw = state.queueSteering.send(text, settle)
+    return { settle, withdraw }
+  }
+  expect(state.queueSteering).toBeUndefined()
+  expect(await hook(0)).toEqual({})
+  expect(state.queueSteering.turnId).toBe('turn')
+  return { state, turn, transcript, hook, text, enqueue }
+}
+
+it('claims at most once after all foreground AGY tools, and waits for the native ACP user echo', async () => {
+  const { state, turn, hook, text, enqueue } = await agyTurn('ask')
+  try {
+    const cancelled = enqueue('withdraw')
+    expect(state.queueInsertion.withdrawSteering()).toBe(true)
+    expect(cancelled.withdraw()).toBe(false)
+    const first = enqueue('q1')
+    for (const toolCallId of ['a', 'b', 'c']) turn.acp({ sessionUpdate: 'tool_call', toolCallId, status: 'pending' })
+    for (const [i, toolCallId] of ['a', 'b'].entries()) {
+      turn.acp({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' })
+      expect(await hook(i + 1)).toEqual({})
+    }
+    turn.acp({ sessionUpdate: 'tool_call_update', toolCallId: 'c', status: 'failed' })
+    expect(await hook(3, { conversationId: 'sub' })).toEqual({})
+    expect(await hook(3, { conversationId: 'other', rootConversationId: 'other' })).toEqual({})
+    const replies = await Promise.all([hook(3), hook(3)])
+    expect(replies.filter(result => result.injectSteps)).toEqual([{ injectSteps: [{ userMessage: text }] }])
+    expect(state.queueInsertion.withdrawSteering).toBeUndefined()
+    expect(first.withdraw()).toBe(false)
+    const receipt = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }
+    turn.acp({ ...receipt, sessionUpdate: 'agent_message_chunk' })
+    expect(first.settle).not.toHaveBeenCalled()
+    turn.acp(receipt)
+    turn.acp(receipt)
+    expect(first.settle.mock.calls).toEqual([['injected']])
+    expect(enqueue('q1').settle.mock.calls).toEqual([['rejected']])
+    const second = enqueue('q2')
+    expect(await hook(3)).toEqual({})
+    expect(await hook(4)).toEqual({ injectSteps: [{ userMessage: text }] })
+    turn.acp(receipt)
+    expect(second.settle.mock.calls).toEqual([['injected']])
+    const last = enqueue('q3')
+    turn.close()
+    expect(last.settle.mock.calls).toEqual([['rejected']])
+    expect(state.queueSteering).toBeUndefined()
+    expect(await hook(5)).toEqual({})
+  } finally { turn.close() }
+})
+
+it('requires a new indexed native AGY user record and never retries an unconfirmed claim', async () => {
+  const { turn, transcript, hook, text, enqueue } = await agyTurn('full_access')
+  const parse = createAntigravityStreamParser()
+  const record = (step_index: number) => appendFileSync(transcript, JSON.stringify({ type: 'USER_INPUT',
+    source: 'SYSTEM_SDK', status: 'DONE', step_index, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` }) + '\n')
+  const receipt = (step_index: number, conversation_id = 'main') => {
+    const [event] = parse(JSON.stringify({ event: 'step_update', step_update: { step_type: 'user_input', state: 'DONE', step_index, conversation_id } }))
+    return turn.stream(event)
+  }
+  try {
+    record(3)
+    const first = enqueue('a')
+    await hook(1)
+    await receipt(3, 'another')
+    await receipt(2)
+    const waiting = receipt(3)
+    expect(first.settle).not.toHaveBeenCalled()
+    record(3)
+    await waiting
+    expect(first.settle.mock.calls).toEqual([['injected']])
+    const second = enqueue('b')
+    await hook(2)
+    await receipt(5)
+    expect(second.settle.mock.calls).toEqual([['unknown']])
+    expect(await hook(3)).toEqual({})
+    turn.stream({ type: 'error', message: 'exit' })
+    turn.close()
+    expect(second.settle.mock.calls).toEqual([['unknown']])
+  } finally { turn.close() }
 })
 
 it('preserves user hooks and accepts only the matching foreground Claude batch', () => {
