@@ -43,7 +43,6 @@ it.each(['lan', 'cloud'])('%s browser streams are bound to an owner and a WebSoc
   await new Promise<void>(resolve => echo.listen(0, '127.0.0.1', resolve))
   cleanup.push(() => { echo.close() })
   const port = (echo.address() as AddressInfo).port
-  const localBaseUrl = 'http://127.0.0.1:' + port
   const http = cert && key ? createTlsServer({ cert: readFileSync(cert), key: readFileSync(key) }) : createServer()
   const server = new Server(http)
   cleanup.push(() => { void server.close() })
@@ -59,14 +58,14 @@ it.each(['lan', 'cloud'])('%s browser streams are bound to an owner and a WebSoc
     return client
   }
   if (mode === 'lan') {
-    new LocalAppRelayServer(server, { localBaseUrl }).init()
+    new LocalAppRelayServer(server, { localBaseUrl: relayUrl }).init()
     expect(await makeClient('guest').timeout(2000).emitWithAck('browser.tcp', { action: 'open', port }))
       .toMatchObject({ error: 'port_unauthorized' })
   } else {
     // The cloud server's identity selection and bandwidth accounting are
     // covered in its own relay suite. Here both WS legs carry real frames.
     const host = new AppRelayClient({
-      localBaseUrl, relayUrl, machineId: 'fixture', publicKey: 'key', replaceExistingHost: true,
+      localBaseUrl: relayUrl, relayUrl, machineId: 'fixture', publicKey: 'key', replaceExistingHost: true,
       signChallenge: async () => 'signature', fetchImpl: fetch,
     })
     cleanup.push(() => host.stop())

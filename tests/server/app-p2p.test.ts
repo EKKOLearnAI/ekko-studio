@@ -132,7 +132,7 @@ describe('p2p negotiation', () => {
     })
     await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(http.address() as { port: number }).port}`
-    const browser = new StudioBrowserStreams(baseUrl)
+    const browser = new StudioBrowserStreams()
     const sessions = new P2PRelaySessions(baseUrl, browser)
     const clientPc = new RTCPeerConnection({ iceServers: [] })
     onTestFinished(async () => {

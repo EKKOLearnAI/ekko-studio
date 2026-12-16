@@ -21,13 +21,6 @@ type Page = { id: string; port: number; streams: Map<string, Stream>; timer: Nod
 export class StudioBrowserStreams {
   private pages = new Map<string, Page>()
   private pending = new Map<string, symbol>()
-  private readonly services: Set<number>
-
-  constructor(localBaseUrl: string) {
-    const base = new URL(localBaseUrl)
-    this.services = new Set([Number(base.port || (base.protocol === 'https:' ? 443 : 80)),
-      Number(process.env.HERMES_WEB_UI_FRONTEND_PORT || 8649)])
-  }
 
   close(owner: string) {
     this.pending.delete(owner)
@@ -57,9 +50,7 @@ export class StudioBrowserStreams {
     if (!owner || !frame || typeof frame !== 'object') return invalid
     if (frame.action === 'open') {
       const port = frame.port
-      if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535 || !this.services.has(port)) {
-        return { error: 'port_not_published' }
-      }
+      if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return invalid
       if (this.pages.size + this.pending.size >= 64) return { error: 'port_busy' }
       const attempt = Symbol()
       this.pending.set(owner, attempt)

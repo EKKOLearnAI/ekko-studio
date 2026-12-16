@@ -166,7 +166,7 @@ export class LocalAppRelayServer {
   private readonly downloadSessions = new RelayDownloadSessions()
   private readonly localBaseUrl: string
   private readonly fetchImpl: typeof fetch
-  private readonly browser: StudioBrowserStreams
+  private readonly browser = new StudioBrowserStreams()
   private readonly p2p: P2PRelaySessions
   private readonly configuredMachineId: string
   private readonly entitlementRequired: boolean
@@ -180,7 +180,6 @@ export class LocalAppRelayServer {
     this.localBaseUrl = (options.localBaseUrl || `http://127.0.0.1:${config.port}`).replace(/\/$/, '')
     this.configuredMachineId = String(options.machineId || '').trim()
     this.fetchImpl = options.fetchImpl || fetch
-    this.browser = new StudioBrowserStreams(this.localBaseUrl)
     this.p2p = new P2PRelaySessions(this.localBaseUrl, this.browser)
     this.entitlementRequired = options.entitlementRequired ?? config.appRelay.entitlementRequired
     this.verifyEntitlementToken = options.verifyEntitlementToken || verifyAppEntitlementToken
