@@ -7,7 +7,7 @@ import { stripLegacyProviderCredential } from '../contracts/legacy-provider-cred
 import { respondAgentInteraction } from '../services/agents/interactions'
 import { personDisplayPage, personDisplayEvents, personDisplayBackgroundTasks, personDisplayEvent } from '../services/chat-run/person-display'
 import { personSessionIds } from '../repositories/person-session-store'
-import type { PersonResultDelivery } from '../public/person-runtime'
+import type { PersonInsertionInput, PersonResultDelivery, PersonSafeInsertion } from '../public/person-runtime'
 import { personResultPrompt } from '../services/person/result-prompt'
 import { personUser } from '../services/person/catalog'
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
@@ -2709,7 +2709,7 @@ export class ChatRunSocket {
 
   private queueInsertionRuntime(sessionId: string, state: SessionState, taskRun = false): QueueInsertionRuntime | null {
     if (state.pluginAgent && isPluginAgentId(state.pluginAgent.id)) {
-      return !taskRun && state.source === 'coding_agent' ? state.pluginAgent.id : null
+      return state.source === 'coding_agent' ? state.pluginAgent.id : null
     }
     const activeAgent = state.webhookAgent || String(getSession(sessionId)?.agent || '').trim()
     if (activeAgent.startsWith('plugin:')) return null // No live plugin owns this turn.
@@ -2720,12 +2720,57 @@ export class ChatRunSocket {
     return state.source === 'cli' || state.source === 'global_agent' || (taskRun && state.source === 'api_server') ? 'hermes' : null
   }
 
+  /** Person keeps queue ownership even when the native adapter accepts an input mid-turn. */
+  taskSafeInsertion(input: PersonInsertionInput): PersonSafeInsertion | undefined {
+    const { sessionId, expectedRunId, expectedRunMarker, selection } = input
+    const state = this.sessionMap.get(sessionId)
+    if (!sessionId.startsWith('person-task-') || !state?.runId || !expectedRunId || state.queueInsertion) return
+    const runtime = this.queueInsertionRuntime(sessionId, state, true)
+    if (!runtime || runtime !== selection.runtime) return
+    const managerId = state.runId
+    const current = () => {
+      if (this.sessionMap.get(sessionId) !== state || state.runId !== managerId || state.queueInsertion) return false
+      if (runtime === 'hermes' || runtime === 'ekko' || isPluginAgentId(runtime)) return managerId === expectedRunId
+      return state.responseRun?.responseId === expectedRunId && (!expectedRunMarker || state.responseRun.runMarker === expectedRunMarker)
+    }
+    if (!current()) return
+    const item: QueuedRun = { queue_id: input.queueId, input: input.input, profile: selection.profile, model: selection.model, mode: selection.mode }
+    const runId = this.safeInsertRunId(state, item)
+    if (!runId) return
+    const steering = state.queueSteering
+    const control = (): QueueInsertionControl => ({
+      generation: randomUUID(), queueId: item.queue_id, runId: managerId, runtime,
+      phase: 'waiting_for_tool_batch', guarantee: 'strict', requestedAt: Date.now(),
+    })
+    if (steering) {
+      const text = this.steeringText(item, steering)
+      if (!text || steering.runId !== managerId || steering.agent !== runtime) return
+      return { runId, kind: 'steering', send: settle => {
+        if (!current() || state.queueSteering !== steering || this.safeInsertRunId(state, item) !== runId) return settle('rejected')
+        const operation = control()
+        state.queueInsertion = operation
+        this.sendSteering(sessionId, state, operation, item, steering, text, settle)
+      } }
+    }
+    const boundary = state.safeQueueInsertion
+    return { runId, kind: 'boundary', request: async () => {
+      if (!current() || this.safeInsertRunId(state, item) !== runId) return { status: 'run_mismatch' }
+      if (runtime === 'ekko') return state.ekkoBoundaryInterrupt?.(managerId) ?? { status: 'unsupported' }
+      if (runtime === 'hermes') return this.bridge.requestBoundaryInterrupt(sessionId, managerId, state.profile)
+      if (!boundary || boundary !== state.safeQueueInsertion || boundary.runId !== managerId) return { status: 'unsupported' }
+      const result = boundary.request()
+      // Pi checks the strict control before accepting the native tool-batch receipt.
+      if (runtime === 'pi' && result.status === 'accepted') state.queueInsertion = control()
+      return result
+    } }
+  }
+
   /** Person owns the durable queue; this internal port only interrupts the fenced native turn. */
   async interruptTaskRun(sessionId: string, expectedRunId: string, expectedRunMarker?: string): Promise<{ status: string; phase?: string }> {
     const state = this.sessionMap.get(sessionId)
     if (!sessionId.startsWith('person-task-') || !state?.isWorking || state.isAborting) return { status: 'not_running' }
     const runtime = this.queueInsertionRuntime(sessionId, state, true)
-    if (!runtime) return { status: 'unsupported' }
+    if (!runtime || isPluginAgentId(runtime)) return { status: 'unsupported' }
     if (runtime !== 'hermes' && runtime !== 'ekko') {
       // Coding Agent run.started identifies a response/turn, whereas state.runId
       // identifies a manager that can survive several turns in this session.
@@ -2825,6 +2870,9 @@ export class ChatRunSocket {
   private refreshQueueCapability(sessionId: string) {
     const state = this.sessionMap.get(sessionId)
     if (state?.queue.length) this.emitQueuedRunSnapshot(sessionId, state)
+    if (sessionId.startsWith('person-task-')) {
+      for (const waiter of this.runWaiters.get(sessionId) || []) waiter('queue.boundary.ready', {})
+    }
   }
 
   private promoteQueuedMessage(sessionId: string, state: SessionState, queueId: string) {
@@ -2897,12 +2945,20 @@ export class ChatRunSocket {
       this.clearQueueInsertion(sessionId, state, 'boundary_unavailable')
       return
     }
+    this.sendSteering(sessionId, state, control, item, steering, text)
+  }
+
+  private sendSteering(sessionId: string, state: SessionState, control: QueueInsertionControl, item: QueuedRun,
+    steering: NonNullable<SessionState['queueSteering']>, text: string, taskReceipt?: (outcome: SteeringOutcome) => boolean) {
     // Settle synchronously in the adapter, before subsequent response frames.
     // An ambiguous transport failure must never cause an automatic second send.
     const settle = (outcome: SteeringOutcome) => {
       if (state.queueInsertion !== control || !control.endSteering || this.sessionMap.get(sessionId) !== state) return
       control.endSteering = undefined
-      if (outcome !== 'rejected') state.queue = state.queue.filter(entry => entry !== item)
+      if (taskReceipt) {
+        state.queueInsertion = undefined
+        if (!taskReceipt(outcome) || outcome !== 'injected') return
+      } else if (outcome !== 'rejected') state.queue = state.queue.filter(entry => entry !== item)
       if (outcome !== 'injected') {
         this.clearQueueInsertion(sessionId, state, outcome === 'unknown' ? 'delivery_unconfirmed' : 'boundary_unavailable')
         this.emitQueuedRunSnapshot(sessionId, state)
@@ -2916,13 +2972,19 @@ export class ChatRunSocket {
           flushResponseRunToDb(state, sessionId)
           response.reasoningMessageId = undefined
         }
-        persistRunMessages(state, {
+        const saved = persistRunMessages(state, {
           sessionId, runMarker: response?.runMarker || control.runId, appendToState: true,
           messages: [{ role: 'user', content: item.storageMessage ?? contentBlocksToString(item.displayInput ?? item.input) }],
         })
+        if (taskReceipt) {
+          const room = this.nsp.to(`session:${sessionId}`)
+          room.emit('run.queued', { event: 'run.queued', session_id: sessionId, steered: true, queue_length: state.queue.length })
+          room.emit('run.peer_user_message', { event: 'run.peer_user_message', session_id: sessionId, message: { ...saved.messages[0], queued: false } })
+        }
       } catch (err) {
         logger.error({ err, sessionId, queueId: item.queue_id }, 'Failed to persist delivered steering input')
       }
+      if (taskReceipt) return
       control.phase = 'starting_queued_message'
       this.emitQueueInsertionUpdate(sessionId, control)
       this.nsp.to(`session:${sessionId}`).emit('run.queued', {
@@ -2933,8 +2995,10 @@ export class ChatRunSocket {
     control.phase = 'waiting_for_tool_batch'
     let withdraw: void | (() => boolean)
     control.endSteering = () => settle(withdraw?.() ? 'rejected' : 'unknown')
-    this.emitQueueInsertionUpdate(sessionId, control)
-    this.emitQueuedRunSnapshot(sessionId, state)
+    if (!taskReceipt) {
+      this.emitQueueInsertionUpdate(sessionId, control)
+      this.emitQueuedRunSnapshot(sessionId, state)
+    }
     try { withdraw = steering.send(text, settle) } catch { settle('unknown') }
   }
 
@@ -3628,6 +3692,7 @@ export class ChatRunSocket {
     const state = this.sessionMap.get(sessionId)
     if (!state) return
     state.queueInsertion?.endSteering?.()
+    if (sessionId.startsWith('person-task-')) state.queueInsertion = undefined
     state.queueSteering = undefined
     state.isWorking = false
     state.abortController = undefined

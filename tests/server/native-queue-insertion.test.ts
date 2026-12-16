@@ -330,3 +330,72 @@ it.each(['acp', 'dsh'])('negotiates one live %s session, handles idle rejection 
   expect(sent.some(frame => frame.method === 'session/cancel')).toBe(false)
   turn.dispose()
 })
+
+it('fences safe Bot steering to the live native turn and leaves the socket queue independent', async () => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const persistence = await import('../../packages/server/src/modules/studio/services/chat-run/message-persistence')
+  const saved = vi.spyOn(persistence, 'persistRunMessages').mockReturnValue({
+    ids: [9], messages: [{ id: 9, session_id: 'person-task-test', role: 'user', content: 'add references', timestamp: 42 }],
+  })
+  try {
+    const send = vi.fn((_, settle) => { settle('injected'); settle('unknown') })
+    const emit = vi.fn(), settle = vi.fn(() => true)
+    const state: any = {
+      source: 'coding_agent', isWorking: true, runId: 'manager', webhookAgent: 'codex',
+      responseRun: { responseId: 'response', runMarker: 'marker' }, messages: [],
+      queueSteering: { runId: 'manager', turnId: 'turn', agent: 'codex', send }, queue: [],
+    }
+    const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+      sessionMap: new Map([['person-task-test', state]]), nsp: { to: () => ({ emit }) },
+    })
+    const input = { sessionId: 'person-task-test', expectedRunId: 'response', expectedRunMarker: 'marker',
+      selection: { runtime: 'codex', profile: 'default', mode: 'global' }, queueId: 'bot-input',
+      input: [{ type: 'text', text: 'add references' }] }
+    for (const override of [{ expectedRunId: 'manager' }, { expectedRunMarker: 'old' },
+      { input: [{ type: 'text', text: '/clear' }] }, { input: [{ type: 'file', path: '/tmp/test' }] }]) {
+      expect(server.taskSafeInsertion({ ...input, ...override })).toBeUndefined()
+    }
+    const stale = server.taskSafeInsertion(input)
+    expect(stale.runId).toBe('turn')
+    state.responseRun.runMarker = 'other'
+    stale.send(settle)
+    expect(settle).toHaveBeenCalledWith('rejected')
+    expect(send).not.toHaveBeenCalled()
+    state.responseRun.runMarker = 'marker'
+    server.taskSafeInsertion(input).send(settle)
+    expect(send).toHaveBeenCalledWith('add references', expect.any(Function))
+    expect(settle.mock.calls).toEqual([['rejected'], ['injected']])
+    expect(saved).toHaveBeenCalledWith(state, expect.objectContaining({
+      sessionId: input.sessionId, runMarker: 'marker', messages: [{ role: 'user', content: JSON.stringify(input.input) }],
+    }))
+    expect(emit).toHaveBeenCalledWith('run.peer_user_message', expect.objectContaining({ message: expect.objectContaining({ id: 9 }) }))
+    expect(state.queue).toEqual([])
+    expect(state.queueInsertion).toBeUndefined()
+    expect(state.isWorking).toBe(true)
+  } finally { saved.mockRestore() }
+})
+
+it.each(['hermes', 'ekko', 'pi', 'claude-code', 'plugin:example/test'])('uses only the advertised %s task boundary', async runtime => {
+  const { ChatRunSocket } = await import('../../packages/server/src/modules/studio/sockets/chat-run')
+  const request = vi.fn(() => ({ status: 'accepted', phase: 'tool_batch' }))
+  const state: any = { isWorking: true, runId: 'manager', source: 'coding_agent', webhookAgent: runtime,
+    responseRun: { responseId: 'response', runMarker: 'marker' }, queue: [] }
+  if (runtime === 'hermes') Object.assign(state, { source: 'api_server', webhookAgent: 'bridge' })
+  if (runtime.startsWith('plugin:')) state.pluginAgent = { id: runtime }
+  const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+    sessionMap: new Map([['person-task-worker', state]]), bridge: { requestBoundaryInterrupt: request },
+  })
+  const input = { sessionId: 'person-task-worker', expectedRunId: ['pi','claude-code'].includes(runtime) ? 'response' : 'manager',
+    selection: { runtime, profile: 'default' }, queueId: 'q', input: [{ type: 'file', path: '/tmp/test' }] }
+  expect(server.taskSafeInsertion(input)).toBeUndefined()
+  if (runtime === 'ekko') state.ekkoBoundaryInterrupt = request
+  else if (runtime === 'hermes') state.bridgeBoundaryRunId = 'manager'
+  else state.safeQueueInsertion = { runId: 'manager', turnId: 'native', request }
+  const offer = server.taskSafeInsertion(input)
+  expect(offer.kind).toBe('boundary')
+  expect(await offer.request()).toEqual({ status: 'accepted', phase: 'tool_batch' })
+  expect(request).toHaveBeenCalledOnce()
+  if (runtime === 'pi') expect(state.queueInsertion.guarantee).toBe('strict')
+  state.isAborting = true
+  expect(server.taskSafeInsertion(input)).toBeUndefined()
+})

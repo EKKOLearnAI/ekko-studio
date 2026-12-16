@@ -14,6 +14,7 @@ import { personRequirements } from '../../contracts/person-flow'
 import { assertPersonTaskActor } from './task-flow'
 import { assertPersonStage, assertPersonStageTask } from '../../repositories/person-stage-store'
 import { personTaskQueue } from './task-queue'
+import { offerPendingBotInput } from './task-safe-insertion'
 import { resolve } from 'node:path'
 
 /** Hidden task conversations are account-owned, never shared by Profile. */
@@ -66,15 +67,18 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
   const key = `task-chat:${personText(body.idempotency_key, 'idempotency_key', 200)}`
   const task = getPersonTask(userId, taskId)
   await validatePersonSelection(userId, JSON.parse(task.selection_json))
-  const replay = replayPersonOperation<{ task: PersonTask; execution: PersonExecution; pending: ReturnType<typeof pendingPersonInputs> }>(userId, key, request)
-  if (replay !== undefined) {
-    // The input was accepted once, but may since have finished or been cancelled
-    // by pause/stop. Return its current receipt instead of a stale "running" one.
-    const execution = getPersonExecution(userId, replay.execution.id)
+  const receipt = (accepted: { task: PersonTask; execution: PersonExecution }) => {
+    // A confirmed steer belongs to the worker that owns the result, including on a retry.
+    const input = getPersonExecution(userId, accepted.execution.id)
+    const execution = input.insertion_phase === 'injected' && accepted.task.execution_id
+      ? getPersonExecution(userId, accepted.task.execution_id) : input
     const current = getPersonTask(userId, taskId)
     return { task: { ...current, running: !!current.running }, execution, pending: pendingPersonInputs(userId, taskId, execution.session_id) }
   }
+  const replay = replayPersonOperation<{ task: PersonTask; execution: PersonExecution }>(userId, key, request)
+  if (replay !== undefined) return receipt(replay)
   const input = manualInput ? manualInput.map(block => ({ ...block })) : personTaskInput(body.input)
+  let worker: PersonExecution | undefined
   const result = personOperation(userId, key, request, () => {
     assertPersonDeliveryOrigin(userId, origin, taskId)
     const stage = assertPersonStageTask(userId,taskId)
@@ -119,6 +123,12 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     const automaticRepair=automaticAcceptance(acceptance) && acceptance?.state==='repair_required'
     const execution = enqueuePersonExecution(next, automaticRepair ? getPersonExecution(userId,acceptance.execution_id).occurrence_id : null, input, true, target?.session_id)
     if (manualInput) savePersonManualFollowup(execution.id, manualInput)
+    // Only Bot-authored additions opt in automatically. The task drawer offers both actions.
+    if (origin && !manualInput && execution.state === 'pending' && next.execution_id && !requirements.acceptance?.enabled
+      && !['waiting','cancelling'].includes(next.redirect_state || '')) {
+      worker = getPersonExecution(userId, next.execution_id)
+      personDb().prepare('UPDATE person_executions SET auto_insert_for=? WHERE id=?').run(worker.id, execution.id)
+    }
     if (automaticRepair) {
       consumeAcceptanceDelivery(acceptance.execution_id)
       const verification=personDb().prepare('SELECT verification_execution_id FROM person_acceptance_attempts WHERE execution_id=? AND ordinal=?').get(acceptance.execution_id,acceptance.attempt)
@@ -127,5 +137,9 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     return { task: { ...getPersonTask(userId, taskId), running: true }, execution, pending: pendingPersonInputs(userId, taskId, execution.session_id) }
   })
   personUpdated(userId)
+  if (worker) {
+    await offerPendingBotInput(worker)
+    return receipt(result)
+  }
   return result
 }

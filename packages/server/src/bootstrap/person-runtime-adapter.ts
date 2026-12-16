@@ -48,6 +48,7 @@ configurePersonRuntime({
     return { status: catalog?.status || 'unsupported', models: catalog?.models.filter(m => !m.hidden).map(m => ({ id: m.id, name: m.name, isDefault: m.isDefault, reasoningEffort: m.reasoningEffort, reasoningEfforts: m.reasoningEfforts })) || [] }
   },
   execute: executePersonTask,
+  safeInsertion: input => getChatRunServer()?.taskSafeInsertion(input),
   async interruptForInsertion(sessionId, expectedRunId, expectedRunMarker) {
     const server = getChatRunServer()
     if (!server) throw new Error('Chat runtime unavailable')
