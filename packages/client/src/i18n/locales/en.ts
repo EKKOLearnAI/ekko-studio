@@ -3992,6 +3992,7 @@ export default {
 
   // Files
   files: {
+    downloadImage: 'Download image',
     title: 'Files',
     fileTree: 'File Tree',
     collapseTree: 'Collapse file tree',

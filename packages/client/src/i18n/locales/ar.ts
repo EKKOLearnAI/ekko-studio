@@ -3974,6 +3974,7 @@ export default {
 
   // Files
   files: {
+    downloadImage: 'تنزيل الصورة',
     title: 'الملفات',
     fileTree: 'شجرة الملفات',
     collapseTree: 'طي شجرة الملفات',

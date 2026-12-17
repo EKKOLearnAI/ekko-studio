@@ -15,6 +15,7 @@ import { handleCodeBlockCopyClick, renderHighlightedCodeBlock } from '@/componen
 import { previewMimeMatches } from '@/utils/hermes/file-preview'
 import { openHtmlInDesktopBrowser } from '@/utils/desktop-browser'
 import FileTreeToggle from './FileTreeToggle.vue'
+import ImageDownloadMenu from './ImageDownloadMenu.vue'
 
 const MarkdownRenderer = defineAsyncComponent(async () => (await import('@/components/hermes/chat/MarkdownRenderer.vue')).default)
 const HtmlFilePreview = defineAsyncComponent(async () => (await import('./HtmlFilePreview.vue')).default)
@@ -39,6 +40,7 @@ const emit = defineEmits<{
 }>()
 const loading = ref(false)
 const downloading = ref(false)
+const imageMenu = ref<InstanceType<typeof ImageDownloadMenu> | null>(null)
 const previewError = ref('')
 const previewText = ref('')
 const previewBuffer = shallowRef<ArrayBuffer | null>(null)
@@ -301,12 +303,15 @@ onBeforeUnmount(() => {
           <NButton size="small" :loading="downloading" @click="handleDownload">{{ t('files.downloadInstead') }}</NButton>
         </div>
       </NAlert>
-      <img
-        v-else-if="filesStore.previewFile.type === 'image' && mediaUrl"
-        :src="mediaUrl"
-        class="preview-image"
-        :alt="filesStore.previewFile.path"
-      />
+      <template v-else-if="filesStore.previewFile.type === 'image' && mediaUrl">
+        <img
+          :src="mediaUrl"
+          class="preview-image"
+          :alt="filesStore.previewFile.path"
+          @contextmenu.prevent.stop="imageMenu?.open($event)"
+        />
+        <ImageDownloadMenu ref="imageMenu" :downloading="downloading" @download="handleDownload" />
+      </template>
       <video
         v-else-if="filesStore.previewFile.type === 'video' && mediaUrl"
         :src="mediaUrl"

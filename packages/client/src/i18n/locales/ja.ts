@@ -3647,6 +3647,7 @@ export default {
   },
 
   files: {
+    downloadImage: '画像をダウンロード',
     collapseTree: 'ファイルツリーを折りたたむ', expandTree: 'ファイルツリーを展開',
     attachToChat: 'チャットに追加', attachFailed: 'ファイルをチャットに追加できませんでした',
     previewMode: 'プレビュー', sourceMode: 'ソース', tableMode: '表', worksheet: 'ワークシート',

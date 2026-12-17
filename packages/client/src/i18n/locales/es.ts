@@ -3648,6 +3648,7 @@ jobTriggered: 'Job ejecutado',
   },
 
   files: {
+    downloadImage: 'Descargar imagen',
     collapseTree: 'Contraer árbol de archivos', expandTree: 'Expandir árbol de archivos',
     attachToChat: 'Añadir al chat', attachFailed: 'No se pudo añadir el archivo al chat',
     previewMode: 'Vista previa', sourceMode: 'Código fuente', tableMode: 'Tabla', worksheet: 'Hoja',

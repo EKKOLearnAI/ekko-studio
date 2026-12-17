@@ -3647,6 +3647,7 @@ export default {
   },
 
   files: {
+    downloadImage: '이미지 다운로드',
     collapseTree: '파일 트리 접기', expandTree: '파일 트리 펼치기',
     attachToChat: '채팅에 추가', attachFailed: '파일을 채팅에 추가하지 못했습니다',
     previewMode: '미리보기', sourceMode: '소스', tableMode: '표', worksheet: '워크시트',
