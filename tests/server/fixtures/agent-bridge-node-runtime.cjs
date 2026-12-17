@@ -10,6 +10,7 @@ require.extensions['.py'] = () => {
     endpoint: process.env.HERMES_AGENT_BRIDGE_ENDPOINT,
     profile,
     brokerPid: process.env.HERMES_AGENT_BRIDGE_BROKER_PID,
+    dontWriteBytecode: process.env.PYTHONDONTWRITEBYTECODE,
   }))
   const server = net.createServer(peer => {
     peer.on('error', () => {})
