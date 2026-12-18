@@ -129,6 +129,11 @@ it('requires the private bridge, an interactive login validated by the host and 
   expect(incoming).not.toHaveBeenCalled()
   const client = await dial()
   expect(incoming).toHaveBeenCalledTimes(1)
+  const revalidate = incoming.mock.calls[0][2]
+  expect(await revalidate()).toBe(true)
+  role = 'admin'
+  expect(await revalidate()).toBe(false)
+  role = 'super_admin'
   await expect(dial()).rejects.toThrow('403')
   host.stop()
   await once(client, 'close')

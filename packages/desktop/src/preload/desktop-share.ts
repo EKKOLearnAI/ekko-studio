@@ -1,10 +1,12 @@
 import { ipcRenderer as ipc } from 'electron'
+import type { LoginState } from '../main/desktop-rdp'
 import type { shareLabels } from '../main/desktop-share-messages'
 
 type Settings = { host: boolean; labels: ReturnType<typeof shareLabels>; name: string; ip: string; locale: string }
 const byId = (id: string) => document.getElementById(id)!
 let interactive = false
 let ended = false
+let generation = 0
 
 ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
   document.documentElement.lang = locale
@@ -31,21 +33,56 @@ ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
     if (host) detail.textContent = ip + ' · ' + title
     else mode.textContent = title
   })
+  const login = byId('login') as HTMLButtonElement
+  login.textContent = labels.signIn
+  login.onclick = () => { login.disabled = true; ipc.send('share:login') }
+  const resetInput = host ? () => {} : setupControls(canvas)
+  let paused = false
+  ipc.on('share:login', (_, state: LoginState) => {
+    if (!paused) generation++
+    paused = true
+    interactive = false
+    resetInput()
+    canvas.width = 0
+    canvas.hidden = true
+    detail.textContent = ip
+    mode.textContent = state === 'rdp' ? labels.native : labels.locked
+    status.hidden = false
+    status.textContent = labels[state === 'locked' ? 'lockHint' : state]
+    login.hidden = host || state === 'rdp'
+    login.disabled = state === 'connecting'
+    byId('full').hidden = true
+  })
+  ipc.on('share:resume', () => {
+    generation++
+    paused = false
+    login.hidden = true
+    byId('full').hidden = host
+    mode.textContent = host ? labels.sharing : labels.waiting
+    status.textContent = labels.waiting
+  })
   if (host) {
-    ipc.once('share:source', (_, id: string) => {
-      void capture(id).catch(() => ipc.send('share:failed'))
+    let session: AbortController | undefined
+    ipc.on('share:pause', () => session?.abort())
+    ipc.on('share:source', (_, source: { id: string; generation: number }) => {
+      session?.abort()
+      session = new AbortController()
+      const signal = session.signal
+      void capture(source.id, source.generation, signal).catch(() => {
+        if (!signal.aborted) ipc.send('share:failed', source.generation)
+      })
     })
     return
   }
   let render = Promise.resolve()
   let frames = 0, last = performance.now()
   const ctx = canvas.getContext('2d', { alpha: false })!
-  ipc.on('share:image', (_, data: Uint8Array) => {
+  ipc.on('share:image', (_, { data, generation: attempt }: { data: Uint8Array; generation: number }) => {
     render = render.then(async () => {
-      if (ended) return
+      if (ended || paused || attempt !== generation) return
       const image = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }))
       try {
-        if (ended || image.width > 1280 || image.height > 720) return
+        if (ended || paused || attempt !== generation || image.width > 1280 || image.height > 720) return
         if (canvas.width !== image.width || canvas.height !== image.height) {
           canvas.width = image.width
           canvas.height = image.height
@@ -63,11 +100,12 @@ ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
           last = now
           frames = 0
         }
-      } finally { image.close(); ipc.send('share:ack') }
-    }).catch(() => ipc.send('share:stop'))
+      } finally { image.close(); ipc.send('share:ack', attempt) }
+    }).catch(() => { if (generation === attempt) ipc.send('share:stop') })
   })
   ipc.once('share:ended', (_, denied) => {
     ended = true
+    login.hidden = true
     interactive = false
     canvas.width = 0
     canvas.hidden = true
@@ -77,10 +115,9 @@ ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
     status.textContent = denied ? labels.denied : labels.ended
     status.hidden = false
   })
-  setupControls(canvas)
 })
 
-async function capture(id: string) {
+async function capture(id: string, attempt: number, signal: AbortSignal) {
   // The main process selects only the primary display or the PipeWire picker result.
   const video = document.createElement('video')
   video.muted = true
@@ -89,12 +126,14 @@ async function capture(id: string) {
     audio: false,
   })
   const track = video.srcObject.getVideoTracks()[0]
-  track.onended = () => ipc.send('share:stop')
+  if (signal.aborted) { track.stop(); return }
+  signal.addEventListener('abort', () => track.stop(), { once: true })
+  track.onended = () => { if (!signal.aborted) ipc.send('share:failed', attempt) }
   await video.play()
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d', { alpha: false })!
   let quality = 0.72
-  while (track.readyState === 'live') {
+  while (!signal.aborted && track.readyState === 'live') {
     const start = performance.now()
     const factor = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight)
     const width = Math.round(video.videoWidth * factor), height = Math.round(video.videoHeight * factor)
@@ -104,15 +143,16 @@ async function capture(id: string) {
     }
     context.drawImage(video, 0, 0, width, height)
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+    if (signal.aborted) return
     if (!blob) throw new Error('Frame unavailable')
-    const sent = await ipc.invoke('share:frame', new Uint8Array(await blob.arrayBuffer()))
+    const sent = await ipc.invoke('share:frame', new Uint8Array(await blob.arrayBuffer()), attempt)
     quality = Math.max(0.4, Math.min(0.77, quality + (sent ? 0.01 : -0.08)))
     await new Promise(resolve => setTimeout(resolve, Math.max(0, (sent ? 67 : 100) - (performance.now() - start))))
   }
 }
 
 function setupControls(canvas: HTMLCanvasElement) {
-  const send = (payload: unknown) => { if (interactive && !ended) ipc.send('share:input', payload) }
+  const send = (payload: unknown) => { if (interactive && !ended) ipc.send('share:input', payload, generation) }
   const at = (e: MouseEvent) => {
     const rect = canvas.getBoundingClientRect()
     const clamp = (x: number) => Math.max(0, Math.min(1, x))
@@ -154,4 +194,5 @@ function setupControls(canvas: HTMLCanvasElement) {
     const mods = [e.ctrlKey && 'ctrl', e.shiftKey && 'shift', e.metaKey && 'cmd', e.altKey && 'alt'].filter(Boolean)
     send({ kind: 'key', key: e.key, mods })
   }
+  return () => { down = undefined }
 }

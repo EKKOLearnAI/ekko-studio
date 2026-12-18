@@ -2,6 +2,7 @@ import { BrowserWindow, desktopCapturer, powerMonitor, screen, systemPreferences
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { WebSocket } from 'ws'
+import { DesktopLogin, windowsLoginAvailable, type LoginState } from './desktop-rdp'
 import { DesktopInput } from './desktop-input'
 import { maxFrame } from './desktop-link'
 import { shareLabels } from './desktop-share-messages'
@@ -11,7 +12,8 @@ import { screenshotEnvironment } from './screenshot-platform'
 
 // Both sides load only our packaged document. No web page, including a peer's
 // Studio window, gets a desktop IPC bridge or the underlying socket.
-export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boolean, locale: NativeDeviceLocale = defaultNativeDeviceLocale()) {
+export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boolean, locale: NativeDeviceLocale = defaultNativeDeviceLocale(),
+  revalidate: () => Promise<boolean> = async () => false) {
   const labels = shareLabels(locale)
   const window = new BrowserWindow({
     title: labels.title + ' · ' + name, show: false, autoHideMenuBar: true,
@@ -36,13 +38,30 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
   let inFlight = 0
   let frameReceived = false
   let alive = true
-  const input = new DesktopInput(() => mode(false))
+  const windowsHost = host && process.platform === 'win32'
+  let lockAware = false
+  let locked = false
+  let generation = 0
+  let input: DesktopInput | undefined
+  let login: DesktopLogin | undefined
+  const isLocked = () => windowsHost && powerMonitor.getSystemIdleState(1) === 'locked'
+  let timeout: NodeJS.Timeout
+  function armTimeout() {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => end(true), 60_000)
+  }
+  armTimeout()
   const heartbeat = setInterval(() => {
     if (!alive || ws.readyState !== ws.OPEN) return end()
     alive = false
     ws.ping()
+    // Windows can deliver the unlock event before the input desktop changes.
+    // Reconcile missed notifications without resetting an active native login.
+    if (windowsHost && loaded && remoteReady && !login?.active) {
+      if (isLocked()) enterLock()
+      else if (locked) void onUnlock()
+    }
   }, 10_000)
-  const timeout = setTimeout(() => end(true), 60_000)
   ws.on('pong', () => { alive = true })
 
   function send(channel: string, value?: unknown) {
@@ -59,10 +78,13 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     closed = true
     clearTimeout(timeout)
     clearInterval(heartbeat)
-    input.stop()
-    screen.removeListener('display-removed', stop)
-    screen.removeListener('display-metrics-changed', stop)
-    powerMonitor.removeListener('lock-screen', stop)
+    generation++
+    input?.stop()
+    login?.close()
+    screen.removeListener('display-removed', displayChanged)
+    screen.removeListener('display-metrics-changed', displayChanged)
+    powerMonitor.removeListener('lock-screen', onLock)
+    powerMonitor.removeListener('unlock-screen', onUnlock)
     powerMonitor.removeListener('suspend', stop)
     if (denied && host && ws.readyState === ws.OPEN) ws.close(4003)
     else ws.terminate()
@@ -79,11 +101,62 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
   ws.once('close', code => end(code === 4003))
   ws.once('error', stop)
   powerMonitor.on('suspend', stop)
-  powerMonitor.on('lock-screen', stop)
+  powerMonitor.on('lock-screen', onLock)
+  if (windowsHost) powerMonitor.on('unlock-screen', onUnlock)
+
+  function enterLock() {
+    if (closed || locked || ws.readyState !== ws.OPEN) return
+    if (host && !lockAware) return end()
+    locked = true
+    generation++
+    clearTimeout(timeout)
+    started = frameReceived = canControl = false
+    inFlight = 0
+    input?.stop()
+    input = undefined
+    const show = (state: LoginState) => send('share:login', state)
+    login = new DesktopLogin(ws, host, show, stop, async () =>
+      isLocked() && await revalidate() && await windowsLoginAvailable() && isLocked())
+    if (host) {
+      send('share:pause')
+      ws.send('locked')
+    }
+    show('locked')
+  }
+  function onLock() {
+    if (!windowsHost) return stop()
+    if (loaded && remoteReady) enterLock()
+  }
+  function displayChanged() {
+    if (locked) return
+    if (isLocked()) return onLock()
+    stop()
+  }
+  function leaveLock() {
+    login?.close()
+    login = undefined
+    locked = false
+    generation++
+    armTimeout()
+    send('share:resume')
+  }
+  async function onUnlock() {
+    if (!locked || closed || login?.active || isLocked()) return
+    const attempt = generation
+    if (!await revalidate().catch(() => false)) return end()
+    if (closed || attempt !== generation || login?.active || isLocked()) return
+    leaveLock()
+    ws.send('resume')
+    void startCapture()
+  }
 
   async function startCapture() {
     if (closed || started || !host || !loaded || !remoteReady) return
+    if (isLocked()) return enterLock()
+    if (locked) return
     started = true
+    const attempt = ++generation
+    const current = () => !closed && generation === attempt
     try {
       const env = screenshotEnvironment()
       if (env.capture === 'unavailable') throw new Error('No display')
@@ -92,26 +165,34 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
       const source = sources.find(s => s.display_id === String(primary.id)) ||
         (sources.length === 1 && (portal || screen.getAllDisplays().length === 1) ? sources[0] : null)
-      if (closed) return
+      if (!current()) return
+      if (isLocked()) return enterLock()
       if (!source || (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted')) {
         throw new Error('No screen permission')
       }
       mode(false)
-      send('share:source', source.id)
+      send('share:source', { id: source.id, generation: attempt })
       if (!portal && (process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false))) {
+        const driver = input = new DesktopInput(() => { if (current()) mode(false) })
         try {
-          await input.start(defaultWebuiDir())
-          mode(true)
-        } catch { input.stop() }
+          await driver.start(defaultWebuiDir())
+          if (current() && !isLocked()) mode(true)
+        } catch { driver.stop() }
       }
-    } catch { end(true) }
+    } catch { if (current()) captureFailed() }
+  }
+
+  function captureFailed() {
+    if (isLocked()) enterLock()
+    else end(true)
   }
 
   if (host) {
-    screen.on('display-removed', stop)
-    screen.on('display-metrics-changed', stop)
-    wc.ipc.handle('share:frame', async (e, bytes: Uint8Array) => {
-      if (closed || !started || e.senderFrame !== wc.mainFrame || ws.readyState !== ws.OPEN) return false
+    screen.on('display-removed', displayChanged)
+    screen.on('display-metrics-changed', displayChanged)
+    wc.ipc.handle('share:frame', async (e, bytes: Uint8Array, attempt: number) => {
+      if (closed || locked || attempt !== generation || !started || e.senderFrame !== wc.mainFrame || ws.readyState !== ws.OPEN) return false
+      if (isLocked()) { enterLock(); return false }
       if (!(bytes instanceof Uint8Array) || bytes.length > maxFrame || inFlight >= 2 || ws.bufferedAmount > maxFrame) return false
       inFlight++
       frameReceived = true
@@ -119,38 +200,60 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
       ws.send(bytes, { binary: true })
       return true
     })
-    wc.ipc.on('share:failed', () => end(true))
+    wc.ipc.on('share:failed', (e, attempt) => {
+      if (!closed && attempt === generation && e.senderFrame === wc.mainFrame) captureFailed()
+    })
     ws.on('message', (data, binary) => {
-      if (closed || binary) return end()
+      if (closed) return
+      if (binary) return login?.active ? login.receive(data as Buffer) : end()
       const msg = data.toString()
-      if (msg === 'ready') {
+      if (locked) {
+        if (msg.startsWith('rdp-')) void login?.control(msg).catch(stop)
+        return
+      }
+      if (msg === 'lock-aware' && !remoteReady) {
+        lockAware = true
+      } else if (msg === 'ready') {
         remoteReady = true
         void startCapture()
       } else if (msg === 'ack') {
         inFlight = Math.max(0, inFlight - 1)
       } else if (frameReceived && canControl && window.isVisible()) {
-        try { input.enqueue(JSON.parse(msg)) } catch { end() }
+        if (isLocked()) return enterLock()
+        try { input?.enqueue(JSON.parse(msg)) } catch { end() }
       }
     })
   } else {
+    wc.ipc.on('share:login', e => {
+      if (!closed && locked && e.senderFrame === wc.mainFrame) login?.request()
+    })
     wc.ipc.on('share:full', () => window.setFullScreen(!window.isFullScreen()))
-    wc.ipc.on('share:ack', () => {
+    wc.ipc.on('share:ack', (_, attempt) => {
+      if (locked || generation !== attempt) return
       inFlight = Math.max(0, inFlight - 1)
       if (!closed && ws.readyState === ws.OPEN) ws.send('ack')
     })
-    wc.ipc.on('share:input', (e, event) => {
-      if (!closed && canControl && frameReceived && e.senderFrame === wc.mainFrame && ws.readyState === ws.OPEN) {
+    wc.ipc.on('share:input', (e, event, attempt) => {
+      if (!closed && !locked && generation === attempt && canControl && frameReceived && e.senderFrame === wc.mainFrame && ws.readyState === ws.OPEN) {
         ws.send(JSON.stringify(event))
       }
     })
     ws.on('message', (data, binary) => {
       if (closed) return
+      if (locked) {
+        if (binary) return login?.active ? login.receive(data as Buffer) : end()
+        const msg = data.toString()
+        if (msg === 'resume' && !login?.active) leaveLock()
+        else if (msg.startsWith('rdp-')) void login?.control(msg).catch(stop)
+        return
+      }
       if (binary) {
         if (++inFlight > 2) return end()
         clearTimeout(timeout)
         frameReceived = true
-        send('share:image', data)
-      } else mode(data.toString() === 'control')
+        send('share:image', { data, generation })
+      } else if (data.toString() === 'locked') enterLock()
+      else mode(data.toString() === 'control')
     })
   }
   wc.ipc.on('share:stop', () => window.destroy())
@@ -165,7 +268,11 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
       void startCapture()
     } else {
       window.show()
-      if (ws.readyState === ws.OPEN) ws.send('ready')
+      if (ws.readyState === ws.OPEN) {
+        // Legacy hosts ignore unknown messages before 'ready'.
+        ws.send('lock-aware')
+        ws.send('ready')
+      }
     }
   }).catch(() => end(true))
   return window

@@ -45,9 +45,38 @@ Select **Remote desktop** beside an online Tailscale device. Both computers
 must run a compatible desktop build with private networking active. Sign in
 to the remote Studio as a super administrator. That login grants access to
 the host's current desktop without another Studio approval prompt. The host
-shows the connection and a **Disconnect** button while sharing. Locking the
-screen on systems that report lock events, signing out of Studio or stopping
-the private network ends the connection.
+shows the connection and a **Disconnect** button while sharing. Signing out
+of Studio, stopping the private network, suspending either device or locking
+the viewer ends the connection. Locking a non-Windows host also ends sharing
+on systems that report lock events.
+
+### Locked Windows hosts
+
+Update both desktops. You can connect while Windows is locked or keep a
+connection open when it locks. Studio blanks the viewer, stops ordinary capture
+and input, and continues checking authorization. Unlocking the PC locally
+resumes sharing after a fresh authorization check. The **Disconnect** button
+remains available after unlock. Older viewers disconnect on lock.
+
+For unattended sign-in, select **Sign in to Windows** on the locked screen.
+The host must already have Windows Remote Desktop enabled on TCP 3389 with
+Network Level Authentication (recommended) or mandatory TLS. Windows Home
+cannot host Remote Desktop. The viewer needs Windows App on macOS, Remote
+Desktop Connection on Windows or FreeRDP (xfreerdp) on Linux. Windows verifies
+the account and controls its privileges. Verify the remote PC's certificate
+before entering credentials, especially if the client shows a name mismatch
+for the temporary loopback address. Studio never asks for a Windows password.
+
+Keep the Studio window open during native sign-in and use the native
+client for the rest of that connection. The client connects to a temporary
+single-use loopback listener. The existing authenticated Tailscale channel
+carries the connection to the Windows Remote Desktop service on that host.
+Studio does not change Windows policy or firewall settings. Closing the
+Studio connection also closes the native transport. A disconnected Windows
+session may remain signed in according to Windows policy.
+
+Studio and its network node must still be running. After a reboot or Windows
+sign-out, this feature is unavailable until Studio starts and reconnects.
 
 The desktop client remembers the remote Studio session for each local user
 and pair of node IDs. It stores the session encrypted with the operating
@@ -60,7 +89,7 @@ Windows, macOS and Linux X11 can receive keyboard and pointer input when
 system permissions allow it. On macOS, grant Studio Screen Recording for
 viewing and Accessibility for input. Wayland uses the system screen picker
 where available and supports viewing only. A desktop session is required.
-The app does not create a virtual display or unlock a locked desktop.
+Studio screen sharing uses the active desktop. Windows manages native RDP sessions separately.
 
 Control connections use the host routing table, including VPN and TUN routes.
 On each start, Studio also checks the system HTTP and HTTPS proxy rules for

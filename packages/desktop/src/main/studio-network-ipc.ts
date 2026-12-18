@@ -81,11 +81,14 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     if (host || !context().contents?.ipc) return
     const ready = () => {
       const current = context()
-      return powerMonitor.getSystemIdleState(1) !== 'locked' && current.localURL === origin && !!current.contents && !current.contents.isDestroyed()
+      // Windows can hold an authenticated connection at the lock screen.
+      // desktopWindow gates capture and input independently of transport readiness.
+      return (process.platform === 'win32' || powerMonitor.getSystemIdleState(1) !== 'locked')
+        && current.localURL === origin && !!current.contents && !current.contents.isDestroyed()
         && isTrustedDesktopAppUrl(current.contents.getURL(), origin)
     }
-    const instance = host = new DesktopHost(network, origin, ready, (ws, peer) => {
-      desktopWindow(ws, devices().peerName(peer), peer.ip, true)
+    const instance = host = new DesktopHost(network, origin, ready, (ws, peer, revalidate) => {
+      desktopWindow(ws, devices().peerName(peer), peer.ip, true, undefined, revalidate)
     })
     void instance.start(defaultWebuiDir()).catch(() => {
       instance.stop()

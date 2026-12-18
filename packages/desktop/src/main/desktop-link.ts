@@ -34,7 +34,7 @@ export class DesktopHost {
   private readonly key = randomBytes(32).toString('hex')
 
   constructor(private readonly network: StudioNetwork, private readonly origin: string,
-    private readonly available: () => boolean, private readonly incoming: (ws: WebSocket, peer: DesktopPeer) => void) {}
+    private readonly available: () => boolean, private readonly incoming: (ws: WebSocket, peer: DesktopPeer, revalidate: () => Promise<boolean>) => void) {}
 
   async start(root: string) {
     const { WebSocketServer } = sockets(root)
@@ -53,15 +53,18 @@ export class DesktopHost {
       if (socket.destroyed || this.server !== server || !this.available() || this.active) return deny()
       wss.handleUpgrade(req, socket, head, ws => {
         this.active = ws
+        const revalidate = async () => this.active === ws && this.available()
+          && await verifyDesktopLogin(this.origin, token).catch(() => false)
+          && this.active === ws && this.available()
         const timer = setInterval(async () => {
-          if (!this.available() || !await verifyDesktopLogin(this.origin, token).catch(() => false)) ws.terminate()
+          if (!await revalidate()) ws.terminate()
         }, 30_000)
         ws.once('close', () => {
           clearInterval(timer)
           if (this.active === ws) this.active = undefined
         })
         ws.on('error', () => ws.terminate())
-        try { this.incoming(ws, { id, ip, name }) } catch { ws.terminate() }
+        try { this.incoming(ws, { id, ip, name }, revalidate) } catch { ws.terminate() }
       })
     })
     await new Promise<void>((resolve, reject) => {

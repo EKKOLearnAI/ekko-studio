@@ -21,7 +21,11 @@ body.host header{height:100%;border:0}
 body.host #mode{color:light-dark(#b12339,#ff8494)}
 main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#101217;color:#e2e7f3}
 canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;touch-action:none;outline:0}
-p{padding:24px;max-width:36em;text-align:center}
+main:has(canvas:not([hidden])) section{display:none}
+section{text-align:center;max-width:36em;padding:24px}
+p{line-height:1.65;margin:0}
+#login{margin-top:20px;padding:9px 18px;border-color:transparent;background:#66e1bd;color:#10271f;font-weight:600}
+#login:disabled{opacity:.6}
 [hidden]{display:none}
 </style>
 </head>
@@ -31,5 +35,5 @@ p{padding:24px;max-width:36em;text-align:center}
   <span id="mode"></span>
   <button id="full" hidden></button><button id="stop"></button>
 </header>
-<main><p></p><canvas hidden tabindex="0"></canvas></main>
+<main><section><p role="status" aria-live="polite"></p><button id="login" hidden></button></section><canvas hidden tabindex="0"></canvas></main>
 </body></html>
