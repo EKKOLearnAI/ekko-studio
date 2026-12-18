@@ -169,3 +169,22 @@ test('switching frontend profile leaves the old chat and its explicit profile be
   await loaded
   await expect(page).not.toHaveURL(/default-session|profile=default/)
 })
+
+for (const path of ['group-chat', 'group-chat/room/room1', 'workflow']) {
+  test(`switching on ${path} removes only the old profile override`, async ({ page }) => {
+    await openHistory(page)
+    if (path.startsWith('group-chat')) {
+      const room = { id: 'room1', name: 'Room 1', agents: [] }
+      await page.route('**/api/studio/group-chat-link/v1/connections', route => route.fulfill({ json: { connections: [] } }))
+      await page.route(/\/api\/studio\/group-chat\/rooms(?:\?|$)/, route =>
+        route.fulfill({ json: { rooms: path.endsWith('/room1') ? [room] : [] } }))
+      await page.route('**/api/studio/group-chat/rooms/room1', route =>
+        route.fulfill({ json: { room, messages: [], agents: [], members: [] } }))
+    }
+    await page.evaluate(path => (window as any).historyNavigationFixture.router.push(
+      `/hermes/${path}?profile=default&keep=1#section`
+    ), path)
+    await switchWithSelector(page, 'coder')
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/hermes/${path}?keep=1#section`)
+  })
+}

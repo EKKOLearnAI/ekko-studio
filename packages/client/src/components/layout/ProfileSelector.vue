@@ -229,11 +229,15 @@ async function handleSwitchProfile(name: string) {
     useChatStore().setSessionProfileFilter(name)
     // Drop the previous session and any ?profile= override before the full reload.
     // Use the router's history so hash routes and deployment prefixes are preserved.
-    const route = router.currentRoute.value.name
-    if (route === 'hermes.session' || route === 'hermes.chat') {
+    const route = router.currentRoute.value
+    if (route.name === 'hermes.session' || route.name === 'hermes.chat') {
       router.options.history.replace(router.resolve({ name: 'hermes.chat' }).fullPath)
-    } else if (route === 'hermes.globalAgentSession' || route === 'hermes.globalAgent') {
+    } else if (route.name === 'hermes.globalAgentSession' || route.name === 'hermes.globalAgent') {
       router.options.history.replace(router.resolve({ name: 'hermes.globalAgent' }).fullPath)
+    } else if (route.name === 'hermes.groupChat' || route.name === 'hermes.groupChatRoom' || route.name === 'hermes.workflow') {
+      const query = { ...route.query }
+      delete query.profile
+      router.options.history.replace(router.resolve({ path: route.path, query, hash: route.hash }).fullPath)
     }
     window.location.reload()
   } catch (err: any) {

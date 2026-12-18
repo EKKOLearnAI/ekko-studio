@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 import ProfileCard from '../../packages/client/src/components/hermes/profiles/ProfileCard.vue'
 import { useProfilesStore } from '../../packages/client/src/stores/hermes/profiles'
 
+const setSessionProfileFilter = vi.fn()
 const switchHermesProfileApi = vi.fn<(name: string) => Promise<boolean>>()
 const switchProfileApi = vi.fn<(name: string) => Promise<boolean>>()
 const fetchProfilesApi = vi.fn<() => Promise<unknown>>()
@@ -21,6 +22,7 @@ vi.mock('@/api/hermes/profiles', () => ({
   deleteProfileAvatar: vi.fn(),
 }))
 vi.mock('@/api/agent-status', () => ({ fetchAgentStatusSnapshot: vi.fn().mockResolvedValue({ agents: [] }) }))
+vi.mock('@/stores/hermes/chat', () => ({ useChatStore: () => ({ setSessionProfileFilter }) }))
 vi.mock('@/stores/hermes/app', () => ({ useAppStore: () => ({ reloadModels: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -63,6 +65,7 @@ async function switchFromConfigPage() {
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage())
+  setSessionProfileFilter.mockClear()
   positiveClick = undefined
   hermesActive = 'default'
   switchHermesProfileApi.mockReset().mockImplementation(async name => { hermesActive = name; return true })
@@ -74,10 +77,17 @@ beforeEach(() => {
 })
 
 describe('config page Hermes profile switch', () => {
+  it('keeps the sidebar filter when the frontend switch fails', async () => {
+    switchProfileApi.mockResolvedValueOnce(false)
+    await switchFromConfigPage()
+    expect(setSessionProfileFilter).not.toHaveBeenCalled()
+  })
+
   it('updates the frontend profile context together with the backend switch', async () => {
     const store = await switchFromConfigPage()
 
     expect(switchHermesProfileApi).toHaveBeenCalledWith('security-auditor')
+    expect(setSessionProfileFilter).toHaveBeenCalledWith('security-auditor')
     expect(store.activeProfileName).toBe('security-auditor')
     expect(localStorage.getItem('hermes_active_profile_name')).toBe('security-auditor')
     expect(store.profiles.find(profile => profile.name === 'security-auditor')?.active).toBe(true)
