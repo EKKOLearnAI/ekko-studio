@@ -21,6 +21,7 @@ interface Settings {
   localName?: string
   peerNames?: Record<string, string>
   networkUserId?: number
+  vncUserId?: number
   serverUrl: string | null
   devices: DesktopRemoteDevice[]
 }
@@ -85,6 +86,7 @@ export class DesktopRemoteDevices {
       }
       const settings: Settings = { devices, serverUrl: normalizeRemoteServerUrl(data.serverUrl) }
       if (Number.isSafeInteger(data.networkUserId) && data.networkUserId > 0) settings.networkUserId = data.networkUserId
+      if (Number.isSafeInteger(data.vncUserId) && data.vncUserId > 0) settings.vncUserId = data.vncUserId
       if (data.localName !== undefined) settings.localName = deviceName(data.localName)
       if (data.peerNames !== undefined) {
         if (!data.peerNames || typeof data.peerNames !== 'object' || Array.isArray(data.peerNames)) return fail('LOAD_FAILED')
@@ -133,6 +135,12 @@ export class DesktopRemoteDevices {
   // Only the local main process can change the reconnect preference. A saved
   // tsnet identity alone also exists after a deliberate disconnect.
   get networkUserId() { return this.settings.networkUserId }
+
+  get vncUserId() { return this.settings.vncUserId }
+
+  set vncUserId(vncUserId: number | undefined) {
+    if (vncUserId !== this.settings.vncUserId) this.persist({ ...this.settings, vncUserId })
+  }
 
   set networkUserId(networkUserId: number | undefined) {
     if (networkUserId !== this.settings.networkUserId) this.persist({ ...this.settings, networkUserId })

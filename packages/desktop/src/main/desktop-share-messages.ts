@@ -31,9 +31,25 @@ const loginMessages: Record<NativeDeviceLocale, LoginMessages> = {
   tr: ['Windows kilitli', 'Windows oturumu aç', 'Uzak Masaüstü ile oturum açın veya paylaşımın devam etmesi için kilidin açılmasını bekleyin.', 'Uzak Masaüstüne bağlanılıyor…', 'Uzak bilgisayarda 3389 numaralı bağlantı noktasında Uzak Masaüstü ve NLA veya TLS ayarlarını kontrol edin. Kilit açılınca paylaşım devam eder.', 'Windows App, Uzak Masaüstü Bağlantısı veya FreeRDP kullanın.', 'Uzak Masaüstü istemcisinde devam edin. Bağlantı için bu pencereyi açık tutun.'],
 }
 
+const vncMessages: Record<NativeDeviceLocale, [string, string, string, string]> = {
+  zh: ['输入对方设备的 VNC 专用密码。系统登录密码只在远端登录画面输入。', '连接', 'VNC 连接已结束。请检查对方设备的屏幕共享、服务和 VNC 密码。', '重试'],
+  'zh-TW': ['輸入對方裝置的 VNC 專用密碼。系統登入密碼僅在遠端登入畫面輸入。', '連線', 'VNC 連線已結束。請檢查對方的螢幕共享、服務和 VNC 密碼。', '重試'],
+  en: ['Enter the VNC password for this device. Enter your system password only on the remote sign-in screen.', 'Connect', 'VNC disconnected. Check screen sharing, the service and the VNC password on the remote device.', 'Retry'],
+  ja: ['接続先の VNC 専用パスワードを入力してください。OS のパスワードはリモートのログイン画面でのみ入力します。', '接続', 'VNC が切断されました。接続先の画面共有、サービス、VNC パスワードを確認してください。', '再試行'],
+  ko: ['상대 기기의 VNC 전용 암호를 입력하세요. 시스템 암호는 원격 로그인 화면에서만 입력하세요.', '연결', 'VNC 연결이 종료되었습니다. 상대 기기의 화면 공유, 서비스와 VNC 암호를 확인하세요.', '다시 시도'],
+  de: ['VNC-Passwort des Geräts eingeben. Das Systempasswort nur auf dem entfernten Anmeldebildschirm eingeben.', 'Verbinden', 'VNC getrennt. Bildschirmfreigabe, Dienst und VNC-Passwort am Zielgerät prüfen.', 'Erneut versuchen'],
+  es: ['Introduce la contraseña VNC del dispositivo. Usa la del sistema solo en la pantalla de inicio de sesión remota.', 'Conectar', 'VNC desconectado. Revisa la pantalla compartida, el servicio y la contraseña VNC del equipo remoto.', 'Reintentar'],
+  fr: ['Saisissez le mot de passe VNC de l’appareil. Réservez le mot de passe système à l’écran de connexion distant.', 'Connexion', 'VNC déconnecté. Vérifiez le partage d’écran, le service et le mot de passe VNC de l’appareil distant.', 'Réessayer'],
+  pt: ['Digite a senha VNC do dispositivo. Use a senha do sistema somente na tela de login remota.', 'Conectar', 'VNC desconectado. Confira o compartilhamento da tela, o serviço e a senha VNC do dispositivo remoto.', 'Tentar novamente'],
+  ru: ['Введите пароль VNC устройства. Системный пароль вводите только на удалённом экране входа.', 'Подключиться', 'Связь VNC прервана. Проверьте общий экран, службу и пароль VNC на удалённом устройстве.', 'Повторить'],
+  ar: ['أدخل كلمة مرور VNC للجهاز. أدخل كلمة مرور النظام فقط على شاشة الدخول البعيدة.', 'اتصال', 'انقطع اتصال VNC. تحقق من مشاركة الشاشة والخدمة وكلمة مرور VNC على الجهاز البعيد.', 'إعادة المحاولة'],
+  tr: ['Cihazın VNC parolasını girin. Sistem parolasını yalnızca uzak oturum açma ekranına girin.', 'Bağlan', 'VNC bağlantısı kesildi. Uzak cihazın ekran paylaşımını, hizmeti ve VNC parolasını kontrol edin.', 'Yeniden dene'],
+}
+
 export function shareLabels(locale: NativeDeviceLocale) {
   const [title, waiting, control, view, sharing, stop, full, denied, ended] = labels[locale]
   const [locked, signIn, lockHint, connecting, unavailable, noClient, rdp] = loginMessages[locale]
-  return { title, waiting, control, view, sharing, stop, full, denied, ended,
+  const [vncPassword, vncConnect, vncFailed, vncRetry] = vncMessages[locale]
+  return { vncPassword, vncConnect, vncFailed, vncRetry, title, waiting, control, view, sharing, stop, full, denied, ended,
     locked, signIn, lockHint, connecting, unavailable, noClient, rdp, native: 'Windows RDP' }
 }

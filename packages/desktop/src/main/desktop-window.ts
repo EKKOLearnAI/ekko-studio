@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { WebSocket } from 'ws'
 import { DesktopLogin, windowsLoginAvailable, type LoginState } from './desktop-rdp'
+import { DesktopVnc } from './desktop-vnc'
 import { DesktopInput } from './desktop-input'
 import { maxFrame } from './desktop-link'
 import { shareLabels } from './desktop-share-messages'
@@ -13,7 +14,8 @@ import { screenshotEnvironment } from './screenshot-platform'
 // Both sides load only our packaged document. No web page, including a peer's
 // Studio window, gets a desktop IPC bridge or the underlying socket.
 export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boolean, locale: NativeDeviceLocale = defaultNativeDeviceLocale(),
-  revalidate: () => Promise<boolean> = async () => false) {
+  revalidate: () => Promise<boolean> = async () => false,
+  vncAccess?: (localPort: number | undefined, signal: AbortSignal) => Promise<boolean>) {
   const labels = shareLabels(locale)
   const window = new BrowserWindow({
     title: labels.title + ' · ' + name, show: false, autoHideMenuBar: true,
@@ -39,6 +41,8 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
   let frameReceived = false
   let alive = true
   const windowsHost = host && process.platform === 'win32'
+  let vncAware = false
+  let vnc: DesktopVnc | undefined
   let lockAware = false
   let locked = false
   let generation = 0
@@ -57,7 +61,7 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     ws.ping()
     // Windows can deliver the unlock event before the input desktop changes.
     // Reconcile missed notifications without resetting an active native login.
-    if (windowsHost && loaded && remoteReady && !login?.active) {
+    if (!vncAccess && windowsHost && loaded && remoteReady && !login?.active) {
       if (isLocked()) enterLock()
       else if (locked) void onUnlock()
     }
@@ -81,6 +85,7 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     generation++
     input?.stop()
     login?.close()
+    vnc?.close()
     screen.removeListener('display-removed', displayChanged)
     screen.removeListener('display-metrics-changed', displayChanged)
     powerMonitor.removeListener('lock-screen', onLock)
@@ -124,11 +129,12 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     show('locked')
   }
   function onLock() {
+    if (host && vncAccess) return
     if (!windowsHost) return stop()
     if (loaded && remoteReady) enterLock()
   }
   function displayChanged() {
-    if (locked) return
+    if (locked || vncAccess) return
     if (isLocked()) return onLock()
     stop()
   }
@@ -150,8 +156,27 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     void startCapture()
   }
 
+  // Select a single transport before starting capture. A configured VNC host
+  // never downgrades on an old peer or a failed password challenge.
+  function startVnc(windows: boolean) {
+    // Keep the offer bounded if the viewer module fails to load. Once the
+    // viewer requests a session, DesktopVnc owns the handshake timeout.
+    armTimeout()
+    vnc = new DesktopVnc(ws, host, send, state => {
+      clearTimeout(timeout)
+      send('share:vnc-state', state)
+    }, stop,
+      async (port, signal) => !!vncAccess && await revalidate() && !signal.aborted
+        && await vncAccess(port, signal) && !signal.aborted && await revalidate())
+    vnc.offer(windows)
+  }
   async function startCapture() {
     if (closed || started || !host || !loaded || !remoteReady) return
+    if (vncAccess) {
+      if (!vncAware) return end(true)
+      started = true
+      return startVnc(windowsHost)
+    }
     if (isLocked()) return enterLock()
     if (locked) return
     started = true
@@ -191,7 +216,7 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     screen.on('display-removed', displayChanged)
     screen.on('display-metrics-changed', displayChanged)
     wc.ipc.handle('share:frame', async (e, bytes: Uint8Array, attempt: number) => {
-      if (closed || locked || attempt !== generation || !started || e.senderFrame !== wc.mainFrame || ws.readyState !== ws.OPEN) return false
+      if (closed || vncAccess || locked || attempt !== generation || !started || e.senderFrame !== wc.mainFrame || ws.readyState !== ws.OPEN) return false
       if (isLocked()) { enterLock(); return false }
       if (!(bytes instanceof Uint8Array) || bytes.length > maxFrame || inFlight >= 2 || ws.bufferedAmount > maxFrame) return false
       inFlight++
@@ -205,13 +230,20 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     })
     ws.on('message', (data, binary) => {
       if (closed) return
+      if (vnc) {
+        if (binary) vnc.receive(data as Buffer)
+        else void vnc.control(data.toString()).catch(stop)
+        return
+      }
       if (binary) return login?.active ? login.receive(data as Buffer) : end()
       const msg = data.toString()
       if (locked) {
         if (msg.startsWith('rdp-')) void login?.control(msg).catch(stop)
         return
       }
-      if (msg === 'lock-aware' && !remoteReady) {
+      if (msg === 'vnc-aware' && !remoteReady) {
+        vncAware = true
+      } else if (msg === 'lock-aware' && !remoteReady) {
         lockAware = true
       } else if (msg === 'ready') {
         remoteReady = true
@@ -224,6 +256,12 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
       }
     })
   } else {
+    wc.ipc.on('share:vnc-start', e => {
+      if (!closed && e.senderFrame === wc.mainFrame) vnc?.request()
+    })
+    wc.ipc.on('share:vnc-reply', (e, id, bytes) => {
+      if (!closed && e.senderFrame === wc.mainFrame) vnc?.reply(id, bytes)
+    })
     wc.ipc.on('share:login', e => {
       if (!closed && locked && e.senderFrame === wc.mainFrame) login?.request()
     })
@@ -240,6 +278,14 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
     })
     ws.on('message', (data, binary) => {
       if (closed) return
+      if (vnc) {
+        if (binary) vnc.receive(data as Buffer)
+        else void vnc.control(data.toString()).catch(stop)
+        return
+      }
+      if (!binary && !frameReceived && !locked && generation === 0 && ['vnc-ready', 'vnc-windows'].includes(data.toString())) {
+        return startVnc(data.toString() === 'vnc-windows')
+      }
       if (locked) {
         if (binary) return login?.active ? login.receive(data as Buffer) : end()
         const msg = data.toString()
@@ -270,6 +316,7 @@ export function desktopWindow(ws: WebSocket, name: string, ip: string, host: boo
       window.show()
       if (ws.readyState === ws.OPEN) {
         // Legacy hosts ignore unknown messages before 'ready'.
+        ws.send('vnc-aware')
         ws.send('lock-aware')
         ws.send('ready')
       }

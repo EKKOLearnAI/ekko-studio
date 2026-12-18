@@ -2,7 +2,8 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; media-src blob:; img-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src blob: data:; form-action 'none'; base-uri 'none'">
+<script type="module" src="./remote-vnc.js"></script>
 <style>
 :root{color-scheme:light dark;font:14px system-ui,sans-serif;--line:light-dark(#d5dae3,#333845);--muted:light-dark(#566076,#acb4c7);--accent:light-dark(#08785e,#60daba)}
 *{box-sizing:border-box}
@@ -20,12 +21,17 @@ button:hover{filter:brightness(1.15);border-color:currentColor}
 body.host header{height:100%;border:0}
 body.host #mode{color:light-dark(#b12339,#ff8494)}
 main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#101217;color:#e2e7f3}
-canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;touch-action:none;outline:0}
-main:has(canvas:not([hidden])) section{display:none}
+main>canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;touch-action:none;outline:0}
+main:has(>canvas:not([hidden])) section,main:has(>#console:not([hidden])) section{display:none}
+#console{width:100%;height:100%;overflow:hidden;direction:ltr}
+#console canvas{outline:0}
 section{text-align:center;max-width:36em;padding:24px}
 p{line-height:1.65;margin:0}
-#login{margin-top:20px;padding:9px 18px;border-color:transparent;background:#66e1bd;color:#10271f;font-weight:600}
-#login:disabled{opacity:.6}
+section button{margin:18px 4px 0;padding:9px 18px}
+#vnc,#credential button,#vnc[hidden]+#login{border-color:transparent;background:#66e1bd;color:#10271f;font-weight:600}
+button:disabled{opacity:.6}
+#credential input{margin-top:16px;width:min(17em,100%);padding:9px 12px;background:#1c2028;color:#eef2fc;border:1px solid #677589;border-radius:7px;font:inherit}
+#credential input:focus-visible{outline:2px solid #66e1bd;outline-offset:2px}
 [hidden]{display:none}
 </style>
 </head>
@@ -33,7 +39,18 @@ p{line-height:1.65;margin:0}
 <header>
   <div id="peer"><strong dir="auto"></strong><small dir="ltr"></small></div>
   <span id="mode"></span>
-  <button id="full" hidden></button><button id="stop"></button>
+  <button id="sas" dir="ltr" hidden>Ctrl + Alt + Del</button><button id="full" hidden></button><button id="stop"></button>
 </header>
-<main><section><p role="status" aria-live="polite"></p><button id="login" hidden></button></section><canvas hidden tabindex="0"></canvas></main>
+<main>
+  <section>
+    <p id="hint" role="status" aria-live="polite"></p>
+    <button id="vnc" hidden></button><button id="login" hidden></button>
+    <form id="credential" autocomplete="off" hidden>
+      <input type="password" dir="ltr" maxlength="8" required autocomplete="off" aria-describedby="hint">
+      <button type="submit"></button>
+    </form>
+  </section>
+  <canvas hidden tabindex="0"></canvas>
+  <div id="console" hidden></div>
+</main>
 </body></html>

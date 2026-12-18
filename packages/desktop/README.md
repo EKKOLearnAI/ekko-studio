@@ -43,14 +43,50 @@ Sign in to the other Studio in the new window using that Studio's credentials.
 
 Select **Remote desktop** beside an online Tailscale device. Both computers
 must run a compatible desktop build with private networking active. Sign in
-to the remote Studio as a super administrator. That login grants access to
-the host's current desktop without another Studio approval prompt. The host
+to the remote Studio as a super administrator. Studio reuses the saved
+session. A host using VNC also requires its dedicated VNC password. The host
 shows the connection and a **Disconnect** button while sharing. Signing out
 of Studio, stopping the private network, suspending either device or locking
-the viewer ends the connection. Locking a non-Windows host also ends sharing
-on systems that report lock events.
+the viewer ends the connection.
 
-### Locked Windows hosts
+### Use the built-in VNC viewer
+
+On the computer you want to control, open **Device Connections → Studio →
+Remote control settings**. Set up a service for the current desktop, return
+to Studio, check the service status and select **Enable VNC**. Only the host
+needs this setup. Update both Studio apps before enabling it.
+
+- **macOS** — Open **System Settings → General → Sharing**. Turn on **Screen
+  Sharing**, click its info button and allow VNC viewers to control the
+  screen with a dedicated password. Other devices on the local network may
+  also reach this service. Use it only on a trusted network. The separate
+  Screen Recording and Accessibility controls apply to Studio's own capture
+  and input when VNC is off.
+- **Windows x64** — Select **Install TightVNC Server** to download the
+  verified installer and open its wizard. If downloads are blocked, use
+  **Select local MSI** with the official TightVNC 2.8.91 x64 installer.
+  Both paths check the file size and SHA-256 digest before launch.
+  Install the server as a service
+  outside the Studio directory. Set a full-control VNC password, allow only
+  loopback connections on port 5900 and leave firewall exceptions disabled.
+  Studio updates can interrupt the connection. The service has a separate
+  lifecycle and can be removed from Windows Settings.
+- **Linux** — Configure a server that shares the active desktop using RFB
+  3.8 and VNC password authentication. Bind it to 127.0.0.1 on port 5900.
+  Wayland support depends on the desktop environment and server.
+
+Studio connects to the host's local service over the authenticated Tailscale
+session. Service detection does not test the password. Enter the VNC password
+in the viewer. Never reuse an operating system password. If the server shows
+the system sign-in screen, enter the system password only there. Access to
+locked desktops depends on the service and system policy. Studio must be
+running and connected, including after a reboot.
+
+If the service or authentication fails, the viewer offers a retry. Changing
+the VNC setting disconnects the current session. Disabling VNC restores
+Studio's built-in capture. Turn off system sharing separately if needed.
+
+### Locked Windows hosts with VNC off
 
 Update both desktops. You can connect while Windows is locked or keep a
 connection open when it locks. Studio blanks the viewer, stops ordinary capture
@@ -84,7 +120,8 @@ system's credential service when available, otherwise only in memory. It
 never saves the password. Signing out of the remote window or using **Forget
 login** removes this computer's saved session. Expiry requires a new login.
 
-The first version streams one display at up to 1280 × 720 and 15 fps.
+With VNC off, Studio streams one display at up to 1280 × 720 and 15 fps.
+Locking a non-Windows host ends sharing on systems that report lock events.
 Windows, macOS and Linux X11 can receive keyboard and pointer input when
 system permissions allow it. On macOS, grant Studio Screen Recording for
 viewing and Accessibility for input. Wayland uses the system screen picker

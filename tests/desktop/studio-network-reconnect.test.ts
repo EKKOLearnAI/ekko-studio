@@ -9,6 +9,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 const handle = vi.fn()
 const openExternal = vi.fn()
+const available = vi.fn(async () => true)
+const install = vi.fn()
+vi.doMock('../../packages/desktop/src/main/vnc-service', () => ({
+  vncServiceAvailable: available, installVncService: install, macSharingSettings: 'test-sharing-settings',
+}))
 const requireFromDesktop = createRequire(new URL('../../packages/desktop/package.json', import.meta.url))
 let electronModule = 'electron'
 try { electronModule = requireFromDesktop.resolve('electron') } catch { /* Desktop dependencies are optional. */ }
@@ -59,6 +64,43 @@ function fixture(onTestFinished: (fn: () => void) => void) {
   }
   return { home, boot, request, resolveProxy, auth, report: (next: string) => { phase = next } }
 }
+
+it('enables VNC only for a local authorized admin with a configured service and never installs on detection', async ({ onTestFinished }) => {
+  const { boot, auth, request } = fixture(onTestFinished)
+  const desktop = boot()
+  expect(await desktop.call('vnc-state')).toMatchObject({ enabled: false, available: true })
+  expect(install).not.toHaveBeenCalled()
+  auth.user.role = 'admin'
+  await expect(desktop.call('vnc-enable')).rejects.toThrow('NETWORK_FORBIDDEN')
+  auth.user.role = 'super_admin'
+  auth.ready = false
+  await expect(desktop.call('vnc-install')).rejects.toThrow('NETWORK_PASSWORD')
+  await expect(desktop.call('vnc-install-local')).rejects.toThrow('NETWORK_PASSWORD')
+  await expect(desktop.call('vnc-enable')).rejects.toThrow('NETWORK_PASSWORD')
+  expect(install).not.toHaveBeenCalled()
+  auth.ready = true
+  available.mockResolvedValueOnce(false)
+  await expect(desktop.call('vnc-enable')).rejects.toThrow('VNC_UNAVAILABLE')
+  expect(desktop.devices.vncUserId).toBeUndefined()
+  expect(await desktop.call('vnc-enable')).toMatchObject({ enabled: true })
+  expect(request).toHaveBeenLastCalledWith('http://127.0.0.1:8748/api/auth/private-network', expect.anything())
+  auth.user.id = 2
+  expect(await desktop.call('vnc-state')).toMatchObject({ enabled: false })
+  auth.user.id = 1
+  auth.ready = false
+  expect(await desktop.call('vnc-disable')).toMatchObject({ enabled: false })
+  expect(boot().devices.vncUserId).toBeUndefined()
+  expect(spawn).not.toHaveBeenCalled()
+})
+
+it('rejects a late VNC enable after app shutdown and rejects unknown operations', async ({ onTestFinished }) => {
+  const { boot } = fixture(onTestFinished)
+  const desktop = boot()
+  await expect(desktop.call('vnc-other')).rejects.toThrow('NETWORK_FORBIDDEN')
+  available.mockImplementationOnce(async () => { desktop.stop(); return true })
+  await expect(desktop.call('vnc-enable')).rejects.toThrow('NETWORK_FORBIDDEN')
+  expect(desktop.devices.vncUserId).toBeUndefined()
+})
 
 it('restores a successful join on the new port, but never infers consent from a node directory or a manual stop', async ({ onTestFinished }) => {
   vi.useFakeTimers()

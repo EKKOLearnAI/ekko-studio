@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 
-async function setup(page: Page, password = false, role = 'super_admin') {
-  await page.addInitScript(({ blocked, role }) => {
+async function setup(page: Page, password = false, role = 'super_admin', platform = '') {
+  await page.addInitScript(({ blocked, role, platform }) => {
     localStorage.setItem('hermes_api_key', 'test.' + btoa(JSON.stringify({ role, sub: '1' })) + '.fixture')
     const devices = [{ id: 'desk', name: '工作室电脑', serverUrl: 'https://studio.example.com' }]
     let localName: string | undefined
@@ -23,7 +23,11 @@ async function setup(page: Page, password = false, role = 'super_admin') {
     Object.assign(window, {
       __APP_VERSION__: 'fixture', calls,
       hermesDesktop: {
-        isDesktop: true,
+        isDesktop: true, platform,
+        computerUsePermissions: platform === 'darwin' ? {
+          getStatus: () => ({ supported: true, accessibility: sessionStorage.accessibility || 'denied', screenRecording: 'granted' }),
+          request: (permission: string) => calls.push('permission:' + permission),
+        } : undefined,
         remoteDevices: {
           list,
           add: (device: any) => { devices.push({ ...device, id: 'new' }); return list() },
@@ -40,6 +44,15 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         },
         studioNetwork: {
           state,
+          vnc: platform ? (action: string) => {
+            calls.push('vnc:' + action)
+            if (action === 'install') throw Error('VNC_DOWNLOAD')
+            if (action === 'install-local') sessionStorage.available = 'yes'
+            if (action === 'enable') sessionStorage.enabled = 'yes'
+            if (action === 'disable') sessionStorage.enabled = ''
+            if (action === 'settings') return
+            return { enabled: !!sessionStorage.enabled, available: !!sessionStorage.available, canInstall: platform === 'win32' }
+          } : undefined,
           rename: (id: string, name: string, savedId?: string) => {
             aliases[id] = name
             if (savedId) devices.find(d => d.id === savedId)!.name = name
@@ -54,7 +67,7 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         },
       },
     })
-  }, { blocked: password, role })
+  }, { blocked: password, role, platform })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-devices.ts').replace(/^\//, '')
   await page.route('**/__studio_devices__', route => route.fulfill({
     contentType: 'text/html',
@@ -354,3 +367,64 @@ test('renaming a merged entry preserves the alias when its manual address is del
   await page.locator('.n-dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(page.getByTestId('peer-laptop')).toContainText('会议室')
 })
+
+test('Mac host guides VNC sharing separately from native input and rechecks on return', async ({ page }, testInfo) => {
+  await setup(page, false, 'super_admin', 'darwin')
+  await page.getByTestId('remote-control-setup').click()
+  const guide = page.getByTestId('remote-control-guide')
+  await expect(guide).toContainText('系统设置 → 通用 → 共享')
+  await expect(guide).toContainText('请勿复用 Mac 登录密码')
+  await expect(guide.getByTestId('permission-screenRecording')).toContainText('已开启')
+  await expect(guide.getByTestId('permission-accessibility')).toContainText('待授权')
+  await expect(guide.getByTestId('vnc-toggle')).toBeDisabled()
+  await page.locator('.n-card.n-modal').screenshot({ path: testInfo.outputPath('mac-remote-permissions.png'), animations: 'disabled' })
+  expect(await page.evaluate(() => (window as any).calls)).toEqual(['vnc:state'])
+  await guide.getByTestId('permission-accessibility').getByRole('button').click()
+  await guide.getByTestId('vnc-settings').click()
+  expect(await page.evaluate(() => (window as any).calls)).toContain('permission:accessibility')
+  expect(await page.evaluate(() => (window as any).calls)).toContain('vnc:settings')
+  await page.evaluate(() => {
+    sessionStorage.accessibility = 'granted'
+    sessionStorage.available = 'yes'
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(guide.getByTestId('permission-accessibility')).toContainText('已开启')
+  await expect(guide.getByTestId('vnc-toggle')).toBeEnabled()
+  await guide.getByTestId('vnc-toggle').click()
+  await page.locator('.n-dialog').getByText('取消').click()
+  expect(await page.evaluate(() => (window as any).calls)).not.toContain('vnc:enable')
+  await guide.getByTestId('vnc-toggle').click()
+  await page.locator('.n-dialog').getByRole('button', { name: '启用 VNC' }).click()
+  await expect(guide.getByTestId('vnc-toggle')).toContainText('禁用 VNC')
+  await page.setViewportSize({ width: 390, height: 740 })
+  await expect.poll(() => guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.evaluate(() => (window as any).deviceTheme.setBrightness('dark'))
+  await expect(page.locator('.n-dialog')).toHaveCount(0)
+  await page.locator('.n-card.n-modal').screenshot({ path: testInfo.outputPath('mac-remote-narrow.png'), animations: 'disabled' })
+})
+
+for (const platform of ['win32', 'linux']) {
+  test('only offers matching service setup for ' + platform, async ({ page }) => {
+    await setup(page, false, 'super_admin', platform)
+    await page.getByTestId('remote-control-setup').click()
+    const guide = page.getByTestId('remote-control-guide')
+    await expect(guide).toContainText(platform === 'win32' ? 'TightVNC Server' : 'Wayland')
+    await expect(guide.getByTestId('vnc-settings')).toHaveCount(0)
+    await expect(guide.getByTestId('vnc-install')).toHaveCount(platform === 'win32' ? 1 : 0)
+    await expect(guide.getByTestId('vnc-install-local')).toHaveCount(platform === 'win32' ? 1 : 0)
+    await expect(guide.getByTestId('computer-use-permissions')).toHaveCount(0)
+    expect(await page.evaluate(() => (window as any).calls)).toEqual(['vnc:state'])
+    if (platform === 'win32') {
+      await guide.getByTestId('vnc-install').click()
+      const dialog = page.locator('.n-dialog')
+      await dialog.getByRole('button', { name: '安装 TightVNC 服务' }).click()
+      await expect(guide).toContainText('TightVNC 2.8.91 x64')
+      await expect(dialog).toHaveCount(0)
+      await guide.getByTestId('vnc-install-local').click()
+      expect(await page.evaluate(() => (window as any).calls)).not.toContain('vnc:install-local')
+      await dialog.getByRole('button', { name: '选择本地 MSI' }).click()
+      await expect(guide.getByTestId('vnc-toggle')).toBeEnabled()
+      expect(await page.evaluate(() => (window as any).calls)).not.toContain('vnc:enable')
+    }
+  })
+}

@@ -24,6 +24,7 @@ afterPack: "./scripts/verify-packaged-webui.mjs"
 files:
   - "dist/**/*"
   - "remote-desktop.html"
+  - "remote-vnc.js"
   - "package.json"
   - "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme,LICENSE,LICENSE.txt,license,*.d.ts}"
   - "!**/node_modules/.bin"

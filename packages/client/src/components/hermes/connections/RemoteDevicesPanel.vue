@@ -6,6 +6,7 @@ import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { desktopBridge, type DesktopRemoteDevice, type DesktopRemoteDevicesState, type StudioNetworkState } from '@/utils/desktop-bridge'
 import { isStoredSuperAdmin } from '@/api/client'
 import { studioDevices, type StudioDeviceRow } from './studio-devices'
+import RemoteControlSetup from './RemoteControlSetup.vue'
 
 const { t } = useI18n()
 const dialog = useDialog()
@@ -254,6 +255,7 @@ onUnmounted(() => {
           <p v-else class="remote-hint">{{ t('remoteDevices.localHint') }}</p>
           <p v-if="openErrors.has('local')" role="alert" class="open-error">{{ openErrors.get('local') }}</p>
         </div>
+        <RemoteControlSetup v-if="network?.vnc && !state.activeServerUrl" />
         <NTag v-if="!state.activeServerUrl" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
         <NButton v-else-if="bridge.open" :loading="opening.has('local')" :disabled="disabled" @click="openWindow()">{{ t('studioNetwork.open') }}</NButton>
       </article>

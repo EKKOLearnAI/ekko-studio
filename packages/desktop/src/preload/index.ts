@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       'hermes-desktop:studio-network', 'rename', localStorage.getItem(API_KEY_LS), peer, name, savedId,
     ),
     desktop: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'desktop', localStorage.getItem(API_KEY_LS), peer),
+    vnc: (action: 'state' | 'enable' | 'disable' | 'install' | 'install-local' | 'settings') =>
+      ipcRenderer.invoke('hermes-desktop:studio-network', 'vnc-' + action, localStorage.getItem(API_KEY_LS)),
     forget: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'forget', localStorage.getItem(API_KEY_LS), peer),
     open: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'open', localStorage.getItem(API_KEY_LS), peer),
   } } : {}),

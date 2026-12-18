@@ -8,6 +8,7 @@ import { isTrustedDesktopAppUrl } from './window-open-policy'
 import { bindPeerLogin, peerIdentity, PeerLogins } from './peer-login'
 import { connectViewer, DesktopHost, type DesktopPeer } from './desktop-link'
 import { desktopWindow } from './desktop-window'
+import { installVncService, macSharingSettings, vncServiceAvailable } from './vnc-service'
 import { defaultWebuiDir } from './paths'
 import type { WebSocket } from 'ws'
 
@@ -77,18 +78,19 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     windows.clear()
   })
 
+  const vncEnabled = () => !!owner && devices().vncUserId === owner
   function publish(origin: string) {
     if (host || !context().contents?.ipc) return
     const ready = () => {
       const current = context()
-      // Windows can hold an authenticated connection at the lock screen.
-      // desktopWindow gates capture and input independently of transport readiness.
-      return (process.platform === 'win32' || powerMonitor.getSystemIdleState(1) !== 'locked')
+      // An opted-in system VNC service owns the desktop across lock changes.
+      return (vncEnabled() || process.platform === 'win32' || powerMonitor.getSystemIdleState(1) !== 'locked')
         && current.localURL === origin && !!current.contents && !current.contents.isDestroyed()
         && isTrustedDesktopAppUrl(current.contents.getURL(), origin)
     }
     const instance = host = new DesktopHost(network, origin, ready, (ws, peer, revalidate) => {
-      desktopWindow(ws, devices().peerName(peer), peer.ip, true, undefined, revalidate)
+      desktopWindow(ws, devices().peerName(peer), peer.ip, true, undefined, revalidate,
+        vncEnabled() ? async (port, signal) => vncEnabled() && await vncServiceAvailable(port, signal) && vncEnabled() : undefined)
     })
     void instance.start(defaultWebuiDir()).catch(() => {
       instance.stop()
@@ -158,7 +160,8 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     if (typeof token !== 'string' || !token || token.length > 8192) throw new Error('NETWORK_FORBIDDEN')
     if (op === 'resume' && (network.running || !devices().networkUserId)) return
     const starting = op === 'start' || op === 'resume'
-    const privateAccess = starting || op === 'desktop' || op === 'forget'
+    const installingVnc = op === 'vnc-install' || op === 'vnc-install-local'
+    const privateAccess = starting || op === 'desktop' || op === 'forget' || op === 'vnc-enable' || installingVnc
     const response = await fetch(origin + (privateAccess ? '/api/auth/private-network' : '/api/auth/me'), {
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
       headers: { Authorization: 'Bearer ' + token },
@@ -176,6 +179,33 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
       throw new Error('NETWORK_FORBIDDEN')
     }
     if (op === 'desktop' && !auth.ready) throw new Error('NETWORK_PASSWORD')
+    if (typeof op === 'string' && op.startsWith('vnc-')) {
+      if (!installingVnc && !['vnc-state', 'vnc-enable', 'vnc-disable', 'vnc-settings'].includes(op)) throw new Error('NETWORK_FORBIDDEN')
+      const userId = auth.user.id
+      if (!userId || !Number.isSafeInteger(userId)) throw new Error('NETWORK_FORBIDDEN')
+      if (privateAccess && !auth.ready) throw new Error('NETWORK_PASSWORD')
+      const valid = () => current === generation && origin === localOrigin(event) && (owner === undefined || owner === userId)
+      if (op === 'vnc-settings') {
+        if (process.platform !== 'darwin') throw new Error('VNC_UNAVAILABLE')
+        await shell.openExternal(macSharingSettings)
+        return
+      }
+      if (installingVnc) await installVncService(valid, op === 'vnc-install-local')
+      if (op === 'vnc-disable' && devices().vncUserId === userId) {
+        devices().vncUserId = undefined
+        host?.disconnectDesktop()
+      }
+      const available = await vncServiceAvailable()
+      if (!valid()) throw new Error('NETWORK_FORBIDDEN')
+      if (op === 'vnc-enable') {
+        if (!available) throw new Error('VNC_UNAVAILABLE')
+        if (devices().vncUserId !== userId) {
+          devices().vncUserId = userId
+          host?.disconnectDesktop()
+        }
+      }
+      return { enabled: devices().vncUserId === userId, available, canInstall: process.platform === 'win32' && process.arch === 'x64' }
+    }
     if (op === 'stop') disconnect()
     if (starting) {
       const userId = auth.user.id

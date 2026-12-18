@@ -4,6 +4,7 @@ import { NButton, NTag } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { desktopBridge, type DesktopComputerUsePermission, type DesktopComputerUsePermissions, type DesktopComputerUsePermissionStatus } from '@/utils/desktop-bridge'
 
+defineProps<{ remoteDesktop?: boolean }>()
 const { t } = useI18n()
 const desktop = desktopBridge()
 const bridge = desktop?.isDesktop && desktop.platform === 'darwin' && !desktop.remoteMode ? desktop.computerUsePermissions : undefined
@@ -70,11 +71,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="bridge && status?.supported !== false" class="permissions" data-theme-surface="card" data-testid="computer-use-permissions" :aria-label="t('computerUsePermissions.title')">
+  <section v-if="bridge && status?.supported !== false" class="permissions" :class="{ 'remote-permissions': remoteDesktop }"
+    data-theme-surface="card" data-testid="computer-use-permissions" :aria-label="t('computerUsePermissions.title')">
     <div class="permissions-header">
       <div>
-        <h3>{{ t('computerUsePermissions.title') }}</h3>
-        <p>{{ t(complete ? 'computerUsePermissions.complete' : 'computerUsePermissions.intro') }}</p>
+        <h3><template v-if="remoteDesktop">Studio · </template>{{ t('computerUsePermissions.title') }}</h3>
+        <p v-if="remoteDesktop">{{ t('studioNetwork.macNative') }}</p>
+        <p v-else>{{ t(complete ? 'computerUsePermissions.complete' : 'computerUsePermissions.intro') }}</p>
       </div>
       <NButton class="permission-action" size="small" quaternary :loading="checking" :disabled="!!opening" data-testid="permissions-refresh" @click="refresh">{{ t('computerUsePermissions.refresh') }}</NButton>
     </div>
@@ -84,7 +87,7 @@ onBeforeUnmount(() => {
           <span>{{ t(`computerUsePermissions.${key}`) }}</span>
           <NTag size="small" :bordered="false" :type="permissionStatus(key) === 'granted' ? 'success' : permissionStatus(key) === 'unknown' ? 'default' : 'warning'" role="status">{{ statusLabel(key) }}</NTag>
         </div>
-        <p>{{ t(`computerUsePermissions.${key}Hint`) }}</p>
+        <p v-if="!remoteDesktop">{{ t(`computerUsePermissions.${key}Hint`) }}</p>
       </div>
       <NButton v-if="permissionStatus(key) !== 'granted'" class="permission-action" size="small" secondary :loading="opening === key" :disabled="checking || !!opening" :aria-label="`${t('computerUsePermissions.authorize')} · ${t(`computerUsePermissions.${key}`)}`" @click="request(key)">{{ t('computerUsePermissions.authorize') }}</NButton>
     </div>
@@ -97,6 +100,7 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .permissions { margin: 12px 0; padding: 16px; border: var(--border-width, 1px) solid $border-light; border-radius: var(--radius-component, 8px); color: $text-primary; }
+.permissions.remote-permissions { margin-bottom: 0; background: $bg-card; }
 .permissions-header, .permission-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .permissions-header { align-items: flex-start; margin-bottom: 4px; }
 h3 { margin: 0; font-size: 14px; font-weight: 600; }

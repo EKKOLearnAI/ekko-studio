@@ -133,3 +133,16 @@ it('updates a running manual instance from its owner without sharing child edits
   child.manager.rename('slow', 'Local')
   expect(owner.reload().state().devices[0].name).toBe('Mac Pro')
 })
+
+it('does not infer VNC permission from a saved network user and clears it independently', ({ onTestFinished }) => {
+  const { manager, reload, file } = fixture(onTestFinished)
+  manager.networkUserId = 1
+  expect(reload().vncUserId).toBeUndefined()
+  manager.vncUserId = 1
+  expect(reload().vncUserId).toBe(1)
+  expect(manager.state()).not.toHaveProperty('vncUserId')
+  manager.vncUserId = undefined
+  expect(reload().networkUserId).toBe(1)
+  expect(reload().vncUserId).toBeUndefined()
+  expect(readFileSync(file, 'utf8')).not.toContain('vncUserId')
+})

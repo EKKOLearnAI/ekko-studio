@@ -1,4 +1,5 @@
-import { ipcRenderer as ipc } from 'electron'
+import type { VncState } from '../main/desktop-vnc'
+import { contextBridge, ipcRenderer as ipc } from 'electron'
 import type { LoginState } from '../main/desktop-rdp'
 import type { shareLabels } from '../main/desktop-share-messages'
 
@@ -7,6 +8,23 @@ const byId = (id: string) => document.getElementById(id)!
 let interactive = false
 let ended = false
 let generation = 0
+
+type Viewer = (id: string, data?: Uint8Array) => void
+let viewer: Viewer | undefined
+let offered = false
+let vncId = ''
+// Only the packaged file can subscribe. The endpoint and the Studio token
+// always remain in the main process.
+contextBridge.exposeInMainWorld('studioVnc', {
+  subscribe(callback: Viewer) {
+    if (viewer || typeof callback !== 'function') return
+    viewer = callback
+    if (offered && !ended) ipc.send('share:vnc-start')
+  },
+  reply(id: string, data: unknown) {
+    if (id && id === vncId && !ended) ipc.send('share:vnc-reply', id, data)
+  },
+})
 
 ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
   document.documentElement.lang = locale
@@ -74,6 +92,32 @@ ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
     })
     return
   }
+  const retry = byId('vnc') as HTMLButtonElement
+  const form = byId('credential') as HTMLFormElement
+  form.querySelector('button')!.textContent = labels.vncConnect
+  form.querySelector('input')!.setAttribute('aria-label', labels.vncPassword)
+  retry.textContent = labels.vncRetry
+  retry.onclick = () => { retry.hidden = true; ipc.send('share:vnc-start') }
+  ipc.on('share:vnc-ready', (_, windows: boolean) => {
+    document.body.classList.toggle('windows-peer', windows)
+    offered = true
+    if (viewer) ipc.send('share:vnc-start')
+  })
+  ipc.on('share:vnc-open', (_, id: string) => {
+    vncId = id
+    viewer?.(id)
+  })
+  ipc.on('share:vnc-data', (_, { id, data }: { id: string; data: Uint8Array }) => {
+    if (id === vncId && !ended) viewer?.(id, data)
+  })
+  ipc.on('share:vnc-state', (_, state: VncState) => {
+    if (ended) return
+    vncId = ''
+    viewer?.('')
+    mode.textContent = 'VNC'
+    retry.hidden = state !== 'vncFailed'
+    status.textContent = state === 'vncActive' ? labels.vncPassword : state === 'vncFailed' ? labels.vncFailed : labels.waiting
+  })
   let render = Promise.resolve()
   let frames = 0, last = performance.now()
   const ctx = canvas.getContext('2d', { alpha: false })!
@@ -105,6 +149,9 @@ ipc.once('share:init', (_, { host, labels, name, ip, locale }: Settings) => {
   })
   ipc.once('share:ended', (_, denied) => {
     ended = true
+    vncId = ''
+    viewer?.('')
+    retry.hidden = true
     login.hidden = true
     interactive = false
     canvas.width = 0

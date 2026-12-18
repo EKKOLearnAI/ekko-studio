@@ -210,6 +210,7 @@ export interface StudioNetworkState {
 
 export interface HermesDesktopBridge {
   studioNetwork?: {
+    vnc?: (action: 'state' | 'enable' | 'disable' | 'install' | 'install-local' | 'settings') => Promise<{ enabled: boolean; available: boolean; canInstall: boolean } | undefined>
     resume?: () => Promise<void>
     state: () => Promise<StudioNetworkState>
     start: () => Promise<StudioNetworkState>

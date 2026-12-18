@@ -49,19 +49,20 @@ afterEach(() => {
   screen.removeAllListeners()
 })
 
-async function open(host = true, locked = true, aware = true) {
-  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+async function open(host = true, locked = true, aware = true, access?: () => Promise<boolean>, os = 'win32') {
+  Object.defineProperty(process, 'platform', { value: os, configurable: true })
   vi.useFakeTimers()
   power.getSystemIdleState.mockReturnValue(locked ? 'locked' : 'active')
   const validate = vi.fn(async () => true)
   const ws = Object.assign(new EventEmitter(), {
     send: vi.fn(), ping: () => ws.emit('pong'), terminate: vi.fn(), close: vi.fn(), readyState: 1, OPEN: 1, bufferedAmount: 0,
   })
-  const window = desktopWindow(ws as any, 'peer', '100.88.0.1', host, 'en', validate) as unknown as Window
+  const window = desktopWindow(ws as any, 'peer', '100.88.0.1', host, 'en', validate, access) as unknown as Window
   const wc = window.webContents
   const message = (text: string) => ws.emit('message', Buffer.from(text), false)
   await vi.advanceTimersByTimeAsync(1)
   if (host) {
+    if (aware && access) message('vnc-aware')
     if (aware) message('lock-aware')
     message('ready')
     await vi.advanceTimersByTimeAsync(1)
@@ -138,7 +139,7 @@ it('clears the viewer on lock, rejects stale input and never starts a native cli
   expect(wc.send).toHaveBeenCalledWith('share:login', 'locked')
   wc.ipc.emit('share:input', event, { kind: 'click' }, 0)
   wc.ipc.emit('share:login', { senderFrame: {} })
-  expect(ws.send.mock.calls).toEqual([['lock-aware'], ['ready']])
+  expect(ws.send.mock.calls).toEqual([['vnc-aware'], ['lock-aware'], ['ready']])
   wc.ipc.emit('share:login', event)
   expect(ws.send).toHaveBeenLastCalledWith('rdp-request')
   message('resume')
@@ -164,5 +165,56 @@ it('reconciles a delayed Windows unlock and closes a waiting session on suspend'
   power.emit('lock-screen')
   power.emit('suspend')
   expect(ws.terminate).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['win32', 'darwin', 'linux'])('uses one VNC session across lock changes on %s and never downgrades', async os => {
+  const access = vi.fn(async () => false)
+  const { ws, message, frame, wc } = await open(true, true, true, access, os)
+  expect(ws.send).toHaveBeenCalledWith(os === 'win32' ? 'vnc-windows' : 'vnc-ready')
+  expect(ws.send).not.toHaveBeenCalledWith('locked')
+  expect(await frame(0)).toBe(false)
+  message('rdp-request')
+  expect(access).not.toHaveBeenCalled()
+  message('vnc-request')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(access).toHaveBeenCalledOnce()
+  expect(ws.send).toHaveBeenCalledWith('vnc-cancel')
+  expect(wc.send).toHaveBeenCalledWith('share:vnc-state', 'vncFailed')
+  power.getSystemIdleState.mockReturnValue('active')
+  power.emit('unlock-screen')
+  power.emit('lock-screen')
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(sources).not.toHaveBeenCalled()
+  expect(start).not.toHaveBeenCalled()
+  expect(ws.terminate).not.toHaveBeenCalled()
+  ws.emit('close')
+  expect(vi.getTimerCount()).toBe(0)
+  const legacy = await open(true, false, false, access, os)
+  expect(legacy.ws.close).toHaveBeenCalledWith(4003)
+  expect(sources).not.toHaveBeenCalled()
+})
+
+it('closes the connection if the viewer never starts after a VNC offer', async () => {
+  const { message, ws, wc } = await open(false, false)
+  message('vnc-ready')
+  await vi.advanceTimersByTimeAsync(60_001)
+  expect(ws.terminate).toHaveBeenCalledOnce()
+  expect(wc.send).toHaveBeenCalledWith('share:ended', true)
+  expect(ws.send).not.toHaveBeenCalledWith('vnc-request')
+})
+
+it('only accepts VNC IPC from the local main frame during an offer', async () => {
+  const { wc, ws, message } = await open(false, false)
+  const event = { senderFrame: wc.mainFrame }
+  wc.ipc.emit('share:vnc-start', event)
+  message('vnc-ready')
+  wc.ipc.emit('share:vnc-start', { senderFrame: {} })
+  expect(ws.send).not.toHaveBeenCalledWith('vnc-request')
+  wc.ipc.emit('share:vnc-start', event)
+  expect(ws.send).toHaveBeenCalledWith('vnc-request')
+  message('vnc-open')
+  expect(wc.send).toHaveBeenCalledWith('share:vnc-open', expect.any(String))
+  ws.emit('close')
   expect(vi.getTimerCount()).toBe(0)
 })

@@ -76,8 +76,12 @@ export class DesktopHost {
     await this.network.registerHost(address.port, this.key)
   }
 
-  stop() {
+  disconnectDesktop() {
     this.active?.terminate()
+  }
+
+  stop() {
+    this.disconnectDesktop()
     this.server?.close()
     this.server = undefined
   }
