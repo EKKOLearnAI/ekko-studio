@@ -104,6 +104,7 @@ it.each([
                 assert.equal(childEnv.profile, undefined);
                 assert.equal(childEnv.brokerPid, undefined);
                 assert.equal(childEnv.endpoint, DEFAULT_AGENT_BRIDGE_ENDPOINT);
+                assert.equal(childEnv.dontWriteBytecode, '1');
                 assert.equal((await new AgentBridgeClient({ connectRetryMs: 0 }).statusIfLoaded('synthetic-session')).exists, false);
               } finally { await manager.stop(); }
             }

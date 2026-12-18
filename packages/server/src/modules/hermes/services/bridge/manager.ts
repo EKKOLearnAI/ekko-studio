@@ -100,6 +100,8 @@ export function buildAgentBridgeProcessEnv(endpoint: string, hermesHome: string 
     ...process.env,
     HERMES_AGENT_BRIDGE_ENDPOINT: endpoint,
     HERMES_HOME: hermesHome,
+    // The broker and its workers can load modules from the signed app bundle.
+    PYTHONDONTWRITEBYTECODE: '1',
     // Shared Hermes YAML may have been rewritten by another Studio instance.
     // Carry the owner separately so each worker can scope managed MCP launches.
     HERMES_AGENT_BRIDGE_STUDIO_MCP_ENV: JSON.stringify({
