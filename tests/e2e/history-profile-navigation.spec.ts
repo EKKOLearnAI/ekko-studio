@@ -34,6 +34,8 @@ async function openHistory(page: Page, options: { active?: string; scoped?: bool
       profiles: ['default', 'coder'].map(name => ({ name, alias: name, model: '', active: name === hermesActive })),
     } })
     if (path === '/api/hermes/profiles/runtime-statuses') return route.fulfill({ json: { profiles: [], refreshing: false } })
+    if (path.endsWith('/session-categories')) return route.fulfill({ json: { categories: [] } })
+    if (path.endsWith('/agents/availability')) return route.fulfill({ json: { agents: [] } })
     const header = route.request().headers()['x-hermes-profile']
     const profile = header || url.searchParams.get('profile') || active
     if (path.startsWith('/api/studio/sessions/')) requests.push({ path, profile: url.searchParams.get('profile'), header })
@@ -42,6 +44,7 @@ async function openHistory(page: Page, options: { active?: string; scoped?: bool
       title: `${profile} fixture session`, started_at: 1000, ended_at: null,
       message_count: 1, input_tokens: 0, output_tokens: 0,
     }
+    if (path === '/api/studio/sessions') return route.fulfill({ json: { sessions: [session] } })
     const second = { ...session, id: `${profile}-second`, title: `${profile} second session` }
     if (path === '/api/studio/sessions/hermes/groups') return route.fulfill({ json: {
       groups: [{ source: 'coding_agent', sessions: [session, second], hasMore: false }], included: [],
@@ -149,4 +152,20 @@ test('explicit navigation to another profile uses the linked profile for list an
   await expect(page.getByText('coder second transcript', { exact: true })).toBeVisible()
   expect(requests.filter(request => request.path.endsWith('/groups')).map(request => request.profile)).toEqual(['default', 'coder'])
   expect(await page.evaluate(() => (window as any).historyNavigationFixture.profiles.activeProfileName)).toBe('default')
+})
+
+test('switching frontend profile leaves the old chat and its explicit profile behind', async ({ page }) => {
+  await openHistory(page)
+  await page.evaluate(async () => {
+    localStorage.setItem('hermes_session_profile_filter_v1', 'default')
+    await (window as any).historyNavigationFixture.router.push('/hermes/session/default-session?profile=default')
+  })
+  await expect(page).toHaveURL(/session\/default-session\?profile=default$/)
+  const loaded = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/studio/sessions' && url.searchParams.get('profile') === 'coder'
+  }, { timeout: 10000 })
+  await switchWithSelector(page, 'coder')
+  await loaded
+  await expect(page).not.toHaveURL(/default-session|profile=default/)
 })

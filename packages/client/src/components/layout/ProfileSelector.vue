@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { NSpin, NButton, NModal, useMessage } from 'naive-ui'
+import { useRouter } from 'vue-router'
+import { useChatStore } from '@/stores/hermes/chat'
 import { useProfilesStore } from '@/stores/hermes/profiles'
 import {
   fetchProfileRuntimeStatusesWithMeta,
@@ -21,6 +23,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const message = useMessage()
 const profilesStore = useProfilesStore()
+const router = useRouter()
 
 const activeName = computed(() => profilesStore.activeProfileName ?? '')
 const displayName = computed(() => activeName.value || 'default')
@@ -223,6 +226,15 @@ async function handleSwitchProfile(name: string) {
     const ok = await profilesStore.switchProfile(name)
     if (!ok) throw new Error(t('profiles.switchFailed'))
     message.success(t('profiles.switchSuccess', { name }))
+    useChatStore().setSessionProfileFilter(name)
+    // Drop the previous session and any ?profile= override before the full reload.
+    // Use the router's history so hash routes and deployment prefixes are preserved.
+    const route = router.currentRoute.value.name
+    if (route === 'hermes.session' || route === 'hermes.chat') {
+      router.options.history.replace(router.resolve({ name: 'hermes.chat' }).fullPath)
+    } else if (route === 'hermes.globalAgentSession' || route === 'hermes.globalAgent') {
+      router.options.history.replace(router.resolve({ name: 'hermes.globalAgent' }).fullPath)
+    }
     window.location.reload()
   } catch (err: any) {
     message.error(err?.message || t('profiles.switchFailed'))

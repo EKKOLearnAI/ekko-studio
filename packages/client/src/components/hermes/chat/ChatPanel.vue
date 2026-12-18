@@ -1441,7 +1441,10 @@ async function openNewChatPage(options: { preserveSidebar?: boolean } = {}) {
   isBatchMode.value = false;
   selectedSessionKeys.value.clear();
   showBatchDeleteConfirm.value = false;
-  const saved = loadNewChatFormPreferences(getStoredUserId());
+  const preferences = loadNewChatFormPreferences(getStoredUserId());
+  // A previous profile's provider, model and manual credentials belong together.
+  const saved = profilesStore.activeProfileName && preferences?.profile !== profilesStore.activeProfileName
+    ? null : preferences;
   restoringNewChatForm = true;
   newChatApiModeManual.value = saved?.apiModeManual ?? !!saved?.apiMode;
   preferredNewChatAgent = saved?.agent || loadNewChatAgent();
