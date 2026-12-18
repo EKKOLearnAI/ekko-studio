@@ -18,12 +18,16 @@ if (!localStorage.getItem('hermes_new_chat_form_v1:1')) saveNewChatFormPreferenc
 })
 const pinia = createPinia()
 const profiles = useProfilesStore(pinia)
-profiles.activeProfileName = 'default'
-profiles.profiles = [{ name: 'default', active: true }] as any
+profiles.activeProfileName ||= 'default'
+profiles.profiles = ['default', 'coder'].map(name => ({ name, active: name === profiles.activeProfileName })) as any
 const group = { provider: 'custom:fixture', label: 'Fixture', models: ['model-a'], base_url: 'https://fixture.invalid/v1', api_key: '', api_mode: 'chat_completions' as const, credential_configured: new URLSearchParams(location.search).has('configured') }
+const coderGroup = { ...group, provider: 'custom:coder', label: 'Coder', models: ['model-b'], base_url: 'https://coder.invalid/v1' }
 const store = useAppStore(pinia)
 store.modelGroups = [group]
-store.profileModelGroups = [{ profile: 'default', groups: [group], default: 'model-a', default_provider: group.provider }]
+store.profileModelGroups = [
+  { profile: 'default', groups: [group], default: 'model-a', default_provider: group.provider },
+  { profile: 'coder', groups: [coderGroup], default: 'model-b', default_provider: coderGroup.provider },
+]
 store.selectedProvider = group.provider; store.selectedModel = 'model-a'
 const chat = useChatStore(pinia)
 const created: unknown[] = []

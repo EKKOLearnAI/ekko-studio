@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NSpin, NButton, NTag, useMessage, useDialog } from 'naive-ui'
 import type { HermesProfile, HermesProfileDetail } from '@/api/hermes/profiles'
+import { useChatStore } from '@/stores/hermes/chat'
 import { useProfilesStore } from '@/stores/hermes/profiles'
 import { useI18n } from 'vue-i18n'
 import ProfileAvatar from './ProfileAvatar.vue'
@@ -54,7 +55,11 @@ async function performHermesSwitch() {
     const ok = await profilesStore.switchHermesProfile(props.profile.name)
     if (ok) {
       // The backend switch does not move the frontend profile scope; keep them together.
-      await profilesStore.switchProfile(props.profile.name)
+      if (!await profilesStore.switchProfile(props.profile.name)) {
+        message.error(t('profiles.switchFailed'))
+        return
+      }
+      useChatStore().setSessionProfileFilter(props.profile.name)
       message.success(t('profiles.switchSuccess', { name: props.profile.name }))
       // Reload to refresh all profile-dependent data
       setTimeout(() => window.location.reload(), 500)

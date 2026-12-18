@@ -175,3 +175,21 @@ test('changes permission in place using the current login and preserves the draf
   expect(writes).toEqual([`Bearer ${token}`])
   expect(signIns).toBe(0)
 })
+
+test('sends a new chat with the selected frontend profile despite a saved default form', async ({ page }) => {
+  await mountChat(page)
+  await page.goto('/__chat_credentials__')
+  await page.getByRole('button', { name: 'New Chat', exact: true }).click()
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click()
+  await page.locator('.new-chat-settings-panel input[type=password]').fill('default-only-key')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('hermes_new_chat_form_v1:1:credential'))).toContain('default-only-key')
+  await page.evaluate(() => localStorage.setItem('hermes_active_profile_name', 'coder'))
+  await page.goto('/__chat_credentials__?configured=1')
+  await page.getByRole('button', { name: 'New Chat', exact: true }).click()
+  await page.locator('.new-chat-compose textarea').fill('check profile')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).credentialFixture.created[0])).toMatchObject({
+    profile: 'coder', provider: 'custom:coder', model: 'model-b',
+  })
+  expect(await page.evaluate(() => (window as any).credentialFixture.created[0].apiKey)).toBeUndefined()
+})
