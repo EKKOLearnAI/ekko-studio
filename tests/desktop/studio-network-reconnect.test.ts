@@ -13,7 +13,7 @@ const requireFromDesktop = createRequire(new URL('../../packages/desktop/package
 let electronModule = 'electron'
 try { electronModule = requireFromDesktop.resolve('electron') } catch { /* Desktop dependencies are optional. */ }
 vi.doMock(electronModule, () => ({
-  app: { getAppPath: () => '/desktop' }, ipcMain: { handle }, shell: { openExternal },
+  safeStorage: {}, app: { getAppPath: () => '/desktop' }, ipcMain: { handle }, shell: { openExternal },
 }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 const { DesktopRemoteDevices } = await import('../../packages/desktop/src/main/remote-devices')
@@ -87,6 +87,23 @@ it('restores a successful join on the new port, but never infers consent from a 
   expect(openExternal).not.toHaveBeenCalled()
   expect(await updated.call('stop')).toMatchObject({ phase: 'off', reconnect: false })
   await boot().call('resume')
+  expect(spawn).toHaveBeenCalledTimes(2)
+})
+
+it('ends active connections on local logout and prevents another admin reusing the node', async ({ onTestFinished }) => {
+  const { boot, auth } = fixture(onTestFinished)
+  const desktop = boot()
+  await desktop.call('start')
+  const proc = vi.mocked(spawn).mock.results[0].value
+  await desktop.call('session-ended', '')
+  expect(proc.kill).toHaveBeenCalledOnce()
+  expect(desktop.devices.networkUserId).toBe(1)
+  await desktop.call('resume')
+  const resumed = vi.mocked(spawn).mock.results[1].value
+  auth.user.id = 2
+  await expect(desktop.call('desktop')).rejects.toThrow('NETWORK_FORBIDDEN')
+  expect(resumed.kill).toHaveBeenCalledOnce()
+  await desktop.call('resume')
   expect(spawn).toHaveBeenCalledTimes(2)
 })
 

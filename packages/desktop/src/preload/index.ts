@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     rename: (peer: string, name: string, savedId?: string) => ipcRenderer.invoke(
       'hermes-desktop:studio-network', 'rename', localStorage.getItem(API_KEY_LS), peer, name, savedId,
     ),
+    desktop: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'desktop', localStorage.getItem(API_KEY_LS), peer),
+    forget: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'forget', localStorage.getItem(API_KEY_LS), peer),
     open: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'open', localStorage.getItem(API_KEY_LS), peer),
   } } : {}),
   ...(desktopWindowKind() === 'main' ? { remoteDevices: {
@@ -180,6 +182,16 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
 const API_KEY_LS = 'hermes_api_key'
 
 if (!REMOTE_SERVER_MODE && desktopWindowKind() === 'main') {
+  const endIfLoggedOut = () => {
+    if (!localStorage.getItem(API_KEY_LS)) {
+      void ipcRenderer.invoke('hermes-desktop:studio-network', 'session-ended').catch(() => {})
+    }
+  }
+  window.addEventListener('ekko-account-changed', endIfLoggedOut)
+  window.addEventListener('pagehide', endIfLoggedOut)
+  window.addEventListener('storage', e => {
+    if (e.key === API_KEY_LS || e.key === null) endIfLoggedOut()
+  })
   ipcRenderer.on('hermes-desktop:studio-network-menu', async (event, { op, peer }) => {
     const port = event.ports[0]
     try {

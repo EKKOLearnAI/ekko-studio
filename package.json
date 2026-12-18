@@ -110,6 +110,7 @@
     "socket.io-client": "^4.8.3",
     "vue-draggable-plus": "0.6.1",
     "werift": "0.24.4",
+    "ws": "^8.20.0",
     "yaml": "^2.9.0"
   },
   "optionalDependencies": {
@@ -183,8 +184,7 @@
     "vue-i18n": "^11.3.2",
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.8",
-    "vue-virtual-scroller": "^3.0.4",
-    "ws": "^8.20.0"
+    "vue-virtual-scroller": "^3.0.4"
   },
   "overrides": {
     "sherpa-onnx-darwin-arm64": "1.13.3",

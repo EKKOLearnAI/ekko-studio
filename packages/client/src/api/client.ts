@@ -41,11 +41,13 @@ export function setServerUrl(url: string) {
 export function setApiKey(key: string) {
   const changed = getApiKey() !== key
   localStorage.setItem('hermes_api_key', key)
+  window.dispatchEvent(new Event('ekko-account-changed'))
   if (changed) invalidateAuth()
 }
 
 export function clearApiKey() {
   localStorage.removeItem('hermes_api_key')
+  window.dispatchEvent(new Event('ekko-account-changed'))
   invalidateAuth()
 }
 

@@ -115,8 +115,9 @@ func status(st *ipnstate.Status) snapshot {
 }
 
 type node struct {
-	ts     *tsnet.Server
-	status func(context.Context) (*ipnstate.Status, error)
+	ts      *tsnet.Server
+	desktop *hostSlot
+	status  func(context.Context) (*ipnstate.Status, error)
 }
 
 // PeerStatus.Online describes the control connection. Check the same Studio
@@ -233,6 +234,10 @@ func (n node) publish(port int) (*http.Server, error) {
 	handler := proxy(target, &http.Transport{IdleConnTimeout: 60 * time.Second}, true)
 	return serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.ToLower(r.URL.Path)
+		if path == desktopPath {
+			n.share(w, r)
+			return
+		}
 		if r.Method == http.MethodConnect || strings.HasPrefix(path, "/api/desktop/") ||
 			strings.HasPrefix(path, "/api/auth/private-network") {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -257,6 +262,10 @@ func (b *bridge) close() {
 // Each remote window gets its own temporary loopback origin. Its random
 // capability is installed by Electron and never sent across the tailnet.
 func (n node) open(ctx context.Context, id string) (*bridge, error) {
+	return n.openBridge(ctx, id, false)
+}
+
+func (n node) openBridge(ctx context.Context, id string, desktop bool) (*bridge, error) {
 	target, err := n.peerAddress(ctx, id)
 	if err != nil {
 		return nil, err
@@ -288,7 +297,7 @@ func (n node) open(ctx context.Context, id string) (*bridge, error) {
 	}
 	handler := proxy(target, b.transport, false)
 	b.server = serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != host || r.Method == http.MethodConnect || r.URL.IsAbs() ||
+		if (strings.EqualFold(r.URL.Path, desktopPath) != desktop) || (desktop && (r.Header.Get("Origin") != "" || !isUpgrade(r))) || r.Host != host || r.Method == http.MethodConnect || r.URL.IsAbs() ||
 			subtle.ConstantTimeCompare([]byte(r.Header.Get(bridgeHeader)), []byte(b.Key)) != 1 ||
 			(r.Header.Get("Origin") != "" && r.Header.Get("Origin") != b.URL) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -303,10 +312,18 @@ type command struct {
 	ID   int    `json:"id"`
 	Op   string `json:"op"`
 	Peer string `json:"peer"`
+	Port int    `json:"port"`
+	Key  string `json:"key"`
 }
 
 func (n node) run(in io.Reader, out io.Writer) {
 	bridges := map[string]*bridge{}
+	var control *bridge
+	defer func() {
+		if control != nil {
+			control.close()
+		}
+	}()
 	defer func() {
 		for _, b := range bridges {
 			b.close()
@@ -321,6 +338,21 @@ func (n node) run(in io.Reader, out io.Writer) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		var result any
 		switch req.Op {
+		case "host":
+			result = n.setHost(req.Port, req.Key)
+		case "view", "endView":
+			if control != nil {
+				control.close()
+				control = nil
+			}
+			if req.Op == "view" {
+				if b, err := n.openBridge(ctx, req.Peer, true); err == nil {
+					control = b
+					result = b
+				}
+			} else {
+				result = true
+			}
 		case "status":
 			if st, err := n.status(ctx); err == nil {
 				result = n.refresh(ctx, st, req.Peer)
@@ -389,7 +421,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer s.Close()
-	n := node{s, lc.Status}
+	n := node{ts: s, status: lc.Status, desktop: new(hostSlot)}
 	server, err := n.publish(port)
 	if err != nil {
 		return

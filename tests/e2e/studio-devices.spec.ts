@@ -49,6 +49,8 @@ async function setup(page: Page, password = false, role = 'super_admin') {
           login: () => { phase = 'online'; return state() },
           stop: () => { phase = 'off'; return state() },
           open: (id: string) => calls.push('network:' + id),
+          desktop: (id: string) => calls.push('desktop:' + id),
+          forget: (id: string) => calls.push('forget:' + id),
         },
       },
     })
@@ -100,6 +102,22 @@ test('the main app requests a background resume on sign-in and on relaunch witho
   await expect.poll(resumes).toBe(1)
   await page.reload()
   await expect.poll(resumes).toBe(2)
+})
+
+test('desktop control and forgetting a login are scoped to the selected tailnet peer', async ({ page }) => {
+  await setup(page)
+  await page.getByText('开启组网').click()
+  await page.getByText('登录 Tailscale').click()
+  const peer = page.getByTestId('peer-laptop')
+  await expect(page.getByTestId('remote-device-desk').getByText('远程桌面')).toHaveCount(0)
+  await expect(page.getByTestId('peer-linux').getByText('远程桌面')).toBeDisabled()
+  await peer.getByText('远程桌面').click()
+  await peer.getByText('忘记登录').click()
+  await page.locator('.n-dialog').getByText('取消').click()
+  expect(await page.evaluate(() => (window as any).calls)).toEqual(['desktop:laptop'])
+  await peer.getByText('忘记登录').click()
+  await page.locator('.n-dialog').getByRole('button', { name: '忘记登录' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).calls)).toEqual(['desktop:laptop', 'forget:laptop'])
 })
 
 test('a failed background connection can be cancelled without starting it again', async ({ page }) => {

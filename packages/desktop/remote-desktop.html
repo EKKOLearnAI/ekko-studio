@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; media-src blob:; img-src blob:">
+<style>
+:root{color-scheme:light dark;font:14px system-ui,sans-serif;--line:light-dark(#d5dae3,#333845);--muted:light-dark(#566076,#acb4c7);--accent:light-dark(#08785e,#60daba)}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:light-dark(#f8fafc,#1c2028);color:light-dark(#151b29,#eef2fc);user-select:none;overflow:hidden}
+header{display:flex;gap:14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);-webkit-app-region:drag}
+header>*{min-width:0}
+#peer{flex:1;overflow:hidden}
+strong,small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+small{font-size:12px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+#mode{color:var(--accent);font-weight:600;font-size:13px;flex-shrink:0}
+#mode:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-inline-end:7px;background:currentColor}
+button{color:inherit;font:inherit;border-radius:7px;border:1px solid var(--line);background:none;padding:6px 12px;cursor:pointer;-webkit-app-region:no-drag;flex-shrink:0}
+button:hover{filter:brightness(1.15);border-color:currentColor}
+#stop{color:white;background:#c4384a;border-color:transparent}
+body.host header{height:100%;border:0}
+body.host #mode{color:light-dark(#b12339,#ff8494)}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#101217;color:#e2e7f3}
+canvas{display:block;max-width:100%;max-height:100%;object-fit:contain;touch-action:none;outline:0}
+p{padding:24px;max-width:36em;text-align:center}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div id="peer"><strong dir="auto"></strong><small dir="ltr"></small></div>
+  <span id="mode"></span>
+  <button id="full" hidden></button><button id="stop"></button>
+</header>
+<main><p></p><canvas hidden tabindex="0"></canvas></main>
+</body></html>

@@ -216,6 +216,8 @@ export interface HermesDesktopBridge {
     login: () => Promise<StudioNetworkState>
     stop: () => Promise<StudioNetworkState>
     rename?: (peer: string, name: string, savedId?: string) => Promise<StudioNetworkState>
+    desktop?: (peer: string) => Promise<void>
+    forget?: (peer: string) => Promise<void>
     open: (peer: string) => Promise<void>
   }
   remoteDevices?: DesktopRemoteDevicesBridge

@@ -1,5 +1,10 @@
 export const studioNetworkMessages = {
   "zh": {
+    "desktop": "远程桌面",
+    "forget": "忘记登录",
+    "forgetHint": "将关闭该设备的连接并清除本机保存的登录状态。",
+    "desktopFailed": "连接失败。请确认两端已更新，并用对方的超级管理员账号登录。",
+    "desktopHint": "远程桌面会复用该设备的登录状态，超级管理员登录后可直接控制桌面。",
     "reconnectHint": "组网成功后，Studio 每次启动都会自动重连，直到你手动断开。",
     "cancelReconnect": "取消自动重连",
     "title": "Studio",
@@ -29,6 +34,11 @@ export const studioNetworkMessages = {
     "renameHint": "名称仅保存在这台电脑上，不会更改对方的设备名称。"
   },
   "zh-TW": {
+    "desktop": "遠端桌面",
+    "forget": "忘記登入",
+    "forgetHint": "將關閉此裝置的連線並清除本機儲存的登入狀態。",
+    "desktopFailed": "連線失敗。請確認兩端已更新，並以對方的超級管理員帳號登入。",
+    "desktopHint": "遠端桌面會沿用該裝置的登入狀態，超級管理員登入後可直接控制桌面。",
     "reconnectHint": "組網成功後，Studio 每次啟動都會自動重新連線，直到你手動中斷。",
     "cancelReconnect": "取消自動重新連線",
     "title": "Studio",
@@ -58,6 +68,11 @@ export const studioNetworkMessages = {
     "renameHint": "名稱僅儲存在這台電腦上，不會變更對方的裝置名稱。"
   },
   "en": {
+    "desktop": "Remote desktop",
+    "forget": "Forget login",
+    "forgetHint": "Close connections to this device and remove its saved login from this computer?",
+    "desktopFailed": "Can't connect. Update both desktops and sign in as a super admin on the other device.",
+    "desktopHint": "Remote desktop reuses saved logins. A signed-in super admin can control the desktop directly.",
     "reconnectHint": "After you connect, Studio reconnects at startup until you disconnect manually.",
     "cancelReconnect": "Cancel automatic reconnection",
     "title": "Studio",
@@ -87,6 +102,11 @@ export const studioNetworkMessages = {
     "renameHint": "This name is saved only on this computer."
   },
   "ja": {
+    "desktop": "リモートデスクトップ",
+    "forget": "ログイン情報を削除",
+    "forgetHint": "このデバイスへの接続を閉じ、保存されたログイン情報を削除しますか？",
+    "desktopFailed": "両方を更新し、接続先のスーパー管理者としてログインしてください。",
+    "desktopHint": "ログイン情報を再利用します。スーパー管理者はログイン後すぐにデスクトップを操作できます。",
     "reconnectHint": "接続に成功すると、手動で切断するまで Studio の起動時に自動で再接続します。",
     "cancelReconnect": "自動再接続を解除",
     "title": "Studio",
@@ -116,6 +136,11 @@ export const studioNetworkMessages = {
     "renameHint": "この名前はこのコンピューターにのみ保存されます。"
   },
   "ko": {
+    "desktop": "원격 데스크톱",
+    "forget": "로그인 삭제",
+    "forgetHint": "이 기기 연결을 닫고 저장된 로그인을 지울까요?",
+    "desktopFailed": "양쪽 앱을 업데이트하고 상대 기기의 최고 관리자 계정으로 로그인하세요.",
+    "desktopHint": "저장된 로그인을 다시 사용합니다. 최고 관리자는 로그인 후 데스크톱을 바로 제어할 수 있습니다.",
     "reconnectHint": "연결에 성공하면 직접 연결을 해제할 때까지 Studio를 시작할 때마다 자동으로 다시 연결됩니다.",
     "cancelReconnect": "자동 재연결 취소",
     "title": "Studio",
@@ -145,6 +170,11 @@ export const studioNetworkMessages = {
     "renameHint": "이 이름은 이 컴퓨터에만 저장됩니다."
   },
   "de": {
+    "desktop": "Remotedesktop",
+    "forget": "Anmeldung löschen",
+    "forgetHint": "Verbindungen zu diesem Gerät schließen und gespeicherte Anmeldung löschen?",
+    "desktopFailed": "Beide Apps aktualisieren und auf dem Zielgerät als Superadmin anmelden.",
+    "desktopHint": "Gespeicherte Anmeldungen werden wiederverwendet. Angemeldete Superadmins können den Desktop direkt steuern.",
     "reconnectHint": "Nach erfolgreicher Verbindung verbindet sich Studio bei jedem Start erneut, bis du die Verbindung manuell trennst.",
     "cancelReconnect": "Automatische Wiederverbindung deaktivieren",
     "title": "Studio",
@@ -174,6 +204,11 @@ export const studioNetworkMessages = {
     "renameHint": "Der Name wird nur auf diesem Computer gespeichert."
   },
   "es": {
+    "desktop": "Escritorio remoto",
+    "forget": "Olvidar sesión",
+    "forgetHint": "¿Cerrar las conexiones con este equipo y quitar su sesión guardada?",
+    "desktopFailed": "Actualiza ambos equipos e inicia sesión como superadministrador del equipo remoto.",
+    "desktopHint": "Se reutilizan las sesiones guardadas. Los superadministradores conectados pueden controlar el escritorio directamente.",
     "reconnectHint": "Tras la primera conexión, Studio volverá a conectarse al iniciarse hasta que te desconectes manualmente.",
     "cancelReconnect": "Cancelar la reconexión automática",
     "title": "Studio",
@@ -203,6 +238,11 @@ export const studioNetworkMessages = {
     "renameHint": "El nombre solo se guarda en este equipo."
   },
   "fr": {
+    "desktop": "Bureau distant",
+    "forget": "Oublier la session",
+    "forgetHint": "Fermer les connexions et supprimer la session enregistrée pour cet appareil ?",
+    "desktopFailed": "Mettez à jour les deux applications et connectez-vous comme superadministrateur distant.",
+    "desktopHint": "Les sessions sont mémorisées. Les superadministrateurs connectés peuvent contrôler directement le bureau.",
     "reconnectHint": "Une fois la connexion établie, Studio se reconnecte à chaque démarrage jusqu’à ce que vous vous déconnectiez manuellement.",
     "cancelReconnect": "Annuler la reconnexion automatique",
     "title": "Studio",
@@ -232,6 +272,11 @@ export const studioNetworkMessages = {
     "renameHint": "Ce nom est enregistré uniquement sur cet ordinateur."
   },
   "pt": {
+    "desktop": "Área de trabalho remota",
+    "forget": "Esquecer login",
+    "forgetHint": "Encerrar conexões e apagar o login salvo deste dispositivo?",
+    "desktopFailed": "Atualize os dois aplicativos e entre como superadministrador do dispositivo remoto.",
+    "desktopHint": "Logins salvos são reutilizados. Superadministradores conectados podem controlar a área de trabalho diretamente.",
     "reconnectHint": "Após a conexão, o Studio se reconecta ao iniciar até você se desconectar manualmente.",
     "cancelReconnect": "Cancelar reconexão automática",
     "title": "Studio",
@@ -261,6 +306,11 @@ export const studioNetworkMessages = {
     "renameHint": "O nome é salvo apenas neste computador."
   },
   "ru": {
+    "desktop": "Удалённый рабочий стол",
+    "forget": "Забыть вход",
+    "forgetHint": "Закрыть соединения с устройством и удалить сохранённый сеанс?",
+    "desktopFailed": "Обновите приложения и войдите как суперадминистратор удалённого устройства.",
+    "desktopHint": "Сохранённые сеансы используются повторно. После входа суперадминистратор может сразу управлять рабочим столом.",
     "reconnectHint": "После успешного подключения Studio будет подключаться при каждом запуске, пока вы не отключитесь вручную.",
     "cancelReconnect": "Отменить автоподключение",
     "title": "Studio",
@@ -290,6 +340,11 @@ export const studioNetworkMessages = {
     "renameHint": "Имя сохраняется только на этом компьютере."
   },
   "ar": {
+    "desktop": "سطح المكتب البعيد",
+    "forget": "نسيان الدخول",
+    "forgetHint": "هل تريد إنهاء الاتصالات بهذا الجهاز وإزالة تسجيل الدخول المحفوظ؟",
+    "desktopFailed": "حدّث التطبيقين وسجّل الدخول كمسؤول عام على الجهاز البعيد.",
+    "desktopHint": "يُستخدم تسجيل الدخول المحفوظ. يمكن للمسؤول العام التحكم بسطح المكتب مباشرة بعد تسجيل الدخول.",
     "reconnectHint": "بعد نجاح الاتصال، يعيد Studio الاتصال تلقائيًا عند كل تشغيل حتى تقطع الاتصال يدويًا.",
     "cancelReconnect": "إلغاء إعادة الاتصال التلقائي",
     "title": "Studio",
@@ -319,6 +374,11 @@ export const studioNetworkMessages = {
     "renameHint": "يُحفظ هذا الاسم على هذا الكمبيوتر فقط."
   },
   "tr": {
+    "desktop": "Uzak masaüstü",
+    "forget": "Oturumu unut",
+    "forgetHint": "Bu aygıtın bağlantılarını kapatıp kayıtlı oturumu silmek istiyor musunuz?",
+    "desktopFailed": "İki uygulamayı da güncelleyin ve uzak aygıtta süper yönetici olarak oturum açın.",
+    "desktopHint": "Kayıtlı oturumlar kullanılır. Süper yöneticiler oturum açtıktan sonra masaüstünü doğrudan denetleyebilir.",
     "reconnectHint": "Bağlantı kurulduktan sonra siz bağlantıyı kesene kadar Studio her açılışta otomatik olarak yeniden bağlanır.",
     "cancelReconnect": "Otomatik yeniden bağlanmayı iptal et",
     "title": "Studio",

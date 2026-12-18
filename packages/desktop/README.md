@@ -41,6 +41,27 @@ between the nodes. The Studio sign-in page is reachable on that port by
 any device allowed by those policies. Only Studio nodes appear in the list.
 Sign in to the other Studio in the new window using that Studio's credentials.
 
+Select **Remote desktop** beside an online Tailscale device. Both computers
+must run a compatible desktop build with private networking active. Sign in
+to the remote Studio as a super administrator. That login grants access to
+the host's current desktop without another Studio approval prompt. The host
+shows the connection and a **Disconnect** button while sharing. Locking the
+screen on systems that report lock events, signing out of Studio or stopping
+the private network ends the connection.
+
+The desktop client remembers the remote Studio session for each local user
+and pair of node IDs. It stores the session encrypted with the operating
+system's credential service when available, otherwise only in memory. It
+never saves the password. Signing out of the remote window or using **Forget
+login** removes this computer's saved session. Expiry requires a new login.
+
+The first version streams one display at up to 1280 × 720 and 15 fps.
+Windows, macOS and Linux X11 can receive keyboard and pointer input when
+system permissions allow it. On macOS, grant Studio Screen Recording for
+viewing and Accessibility for input. Wayland uses the system screen picker
+where available and supports viewing only. A desktop session is required.
+The app does not create a virtual display or unlock a locked desktop.
+
 Control connections use the host routing table, including VPN and TUN routes.
 On each start, Studio also checks the system HTTP and HTTPS proxy rules for
 the Tailscale control server. Only the first HTTP(S) proxy for that request

@@ -114,14 +114,14 @@ export class StudioNetwork {
     })
   }
 
-  private send<T>(op: 'status' | 'open' | 'close', peer?: string): Promise<T> {
+  private send<T>(op: 'status' | 'open' | 'close' | 'host' | 'view' | 'endView', peer?: string, host?: { port: number; key: string }): Promise<T> {
     const proc = this.child
     if (!proc) throw new Error('NETWORK_OFF')
     return new Promise((resolve, reject) => {
       const id = ++this.sequence
       const timer = setTimeout(() => { if (this.child === proc) this.stop('failed') }, 15_000)
       this.pending.set(id, { resolve, reject, timer })
-      proc.stdin.write(JSON.stringify({ id, op, peer }) + '\n')
+      proc.stdin.write(JSON.stringify({ id, op, peer, ...host }) + '\n')
     })
   }
 
@@ -163,8 +163,16 @@ export class StudioNetwork {
     return state
   }
 
-  async open(peer: string): Promise<WindowBridge> {
-    const bridge = await this.send<WindowBridge>('open', peer)
+  async registerHost(port: number, key: string) {
+    if (await this.send('host', undefined, { port, key }) !== true) throw new Error('NETWORK_UNAVAILABLE')
+  }
+
+  endView() {
+    if (this.child) void this.send('endView').catch(() => {})
+  }
+
+  async open(peer: string, purpose: 'open' | 'view' = 'open'): Promise<WindowBridge> {
+    const bridge = await this.send<WindowBridge>(purpose, peer)
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(bridge.url) || !/^[a-f0-9]{64}$/.test(bridge.key)) {
       throw new Error('NETWORK_BRIDGE')
     }

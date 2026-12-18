@@ -129,7 +129,7 @@ func TestTwoStudios(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n := node{s, lc.Status}
+		n := node{ts: s, status: lc.Status, desktop: new(hostSlot)}
 		server, err := n.publish(backend.Listener.Addr().(*net.TCPAddr).Port)
 		if err != nil {
 			t.Fatal(err)
@@ -227,6 +227,78 @@ func TestTwoStudios(t *testing.T) {
 	}
 	check(a, "work")
 	check(b, "home")
+
+	t.Run("desktop WebSocket is isolated from Studio pages", func(t *testing.T) {
+		st, err := a.status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := status(st)
+		peer := snapshot.Peers[0]
+		key := strings.Repeat("e", 64)
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Ekko-Host") != key || r.Header.Get("X-Ekko-Device") != snapshot.Self.ID ||
+				r.Header.Get("X-Ekko-Source") != snapshot.Self.IP || r.Header.Get("Authorization") != "Bearer fixture" ||
+				r.Header.Get(bridgeHeader) != "" || r.Header.Get("Cookie") != "" {
+				t.Error("untrusted viewer metadata")
+				w.WriteHeader(403)
+				return
+			}
+			ws, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer ws.CloseNow()
+			_, data, err := ws.Read(ctx)
+			if err != nil || string(data) != "ready" {
+				t.Error("viewer handshake")
+				return
+			}
+			ws.Write(ctx, websocket.MessageBinary, []byte("frame"))
+		}))
+		defer host.Close()
+		if b.setHost(1234, "") || !b.setHost(host.Listener.Addr().(*net.TCPAddr).Port, key) {
+			t.Fatal("host registration")
+		}
+		for _, test := range []struct{ desktop, browser, allowed bool }{
+			{false, false, false}, {false, true, false}, {true, true, false}, {true, false, true},
+		} {
+			link, err := a.openBridge(ctx, peer.ID, test.desktop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer link.close()
+			h := http.Header{}
+			h.Set(bridgeHeader, link.Key)
+			h.Set("Authorization", "Bearer fixture")
+			h.Set("Cookie", "test=private")
+			h.Set("X-Ekko-Device", "spoof")
+			h.Set("X-Ekko-Host", "spoof")
+			if test.browser {
+				h.Set("Origin", link.URL)
+			}
+			ws, _, err := websocket.Dial(ctx, strings.Replace(link.URL, "http:", "ws:", 1)+desktopPath, &websocket.DialOptions{HTTPHeader: h})
+			if !test.allowed {
+				if err == nil {
+					ws.CloseNow()
+					t.Fatal("web bridge or browser admitted")
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ws.CloseNow()
+			if err := ws.Write(ctx, websocket.MessageText, []byte("ready")); err != nil {
+				t.Fatal(err)
+			}
+			kind, data, err := ws.Read(ctx)
+			if err != nil || kind != websocket.MessageBinary || string(data) != "frame" {
+				t.Fatalf("desktop frame %v %v", kind, err)
+			}
+		}
+	})
 
 	// Keep the control plane's Online flag unchanged while the remote
 	// Studio stops serving requests, then recovers.

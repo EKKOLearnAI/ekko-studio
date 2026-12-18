@@ -96,17 +96,40 @@ function stopNetwork() {
   })
 }
 
-async function openWindow(row?: StudioDeviceRow) {
+const desktopOpening = ref('')
+function forgetLogin(row: StudioDeviceRow) {
+  const id = row.peer?.id
+  if (!network?.forget || !id) return
+  dialog.create({
+    title: t('studioNetwork.forget') + ' · ' + row.name, content: t('studioNetwork.forgetHint'),
+    negativeText: t('common.cancel'), positiveText: t('studioNetwork.forget'),
+    onPositiveClick: async () => {
+      try {
+        await network.forget!(id)
+        openErrors.value.delete(row.key)
+        message.success(t('studioNetwork.forget') + ' · ' + row.name)
+      } catch { openErrors.value.set(row.key, t('studioNetwork.failed')) }
+    },
+  })
+}
+
+async function openWindow(row?: StudioDeviceRow, desktop = false) {
   const key = row?.key ?? 'local'
   if (opening.value.has(key)) return
   opening.value.add(key)
   openErrors.value.delete(key)
   try {
-    if (row?.peer && network) await network.open(row.peer.id)
+    if (desktop && row?.peer && network?.desktop) {
+      desktopOpening.value = key
+      await network.desktop(row.peer.id)
+    } else if (row?.peer && network) await network.open(row.peer.id)
     else if (bridge.open) await bridge.open(row?.saved?.id ?? null)
   } catch (cause) {
-    openErrors.value.set(key, row?.peer ? t('remoteDevices.unreachable') : errorMessage(cause))
-  } finally { opening.value.delete(key) }
+    openErrors.value.set(key, desktop ? t('studioNetwork.desktopFailed') : row?.peer ? t('remoteDevices.unreachable') : errorMessage(cause))
+  } finally {
+    if (desktop) desktopOpening.value = ''
+    opening.value.delete(key)
+  }
 }
 
 function openRename(row?: StudioDeviceRow) {
@@ -199,6 +222,7 @@ onUnmounted(() => {
         <p v-if="net.phase === 'online'" class="remote-hint"><template v-if="net.network">{{ net.network }} · </template>{{ t('studioNetwork.onlineHint') }}</p>
         <p v-else-if="net.phase === 'timeout'" class="remote-hint">{{ t('studioNetwork.timeoutHint') }}</p>
         <p v-else-if="net.phase !== 'failed'" class="remote-hint">{{ t('studioNetwork.hint') }}</p>
+        <p v-if="network.desktop && net.phase === 'online'" class="remote-hint">{{ t('studioNetwork.desktopHint') }}</p>
         <p v-if="net.reconnect || (network.resume && !running)" class="remote-hint">{{ t('studioNetwork.reconnectHint') }}</p>
       </div>
       <div class="remote-actions">
@@ -256,8 +280,17 @@ onUnmounted(() => {
         </div>
         <div class="remote-actions">
           <NTag v-if="row.saved && state?.activeDeviceId === row.saved.id" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
-          <NButton v-else-if="row.peer || bridge.open" :loading="opening.has(row.key)" :disabled="disabled || row.peer?.online === false" @click="openWindow(row)">
+          <NButton v-else-if="row.peer || bridge.open" :loading="opening.has(row.key) && desktopOpening !== row.key" :disabled="disabled || opening.has(row.key) || row.peer?.online === false" @click="openWindow(row)">
             {{ t('studioNetwork.open') }}
+          </NButton>
+          <NButton v-if="row.peer && network?.desktop" type="primary" secondary
+            :disabled="disabled || !row.peer.online || !!desktopOpening || opening.has(row.key)"
+            :loading="desktopOpening === row.key" @click="openWindow(row, true)">
+            {{ t('studioNetwork.desktop') }}
+          </NButton>
+          <NButton v-if="row.peer && network?.forget" quaternary size="small" :disabled="disabled || opening.has(row.key)"
+            :aria-label="t('studioNetwork.forget') + ' ' + row.name" @click="forgetLogin(row)">
+            {{ t('studioNetwork.forget') }}
           </NButton>
           <NButton v-if="row.saved" secondary :disabled="disabled || opening.has(row.key) || state?.activeDeviceId === row.saved.id" :aria-label="t('remoteDevices.deleteTitle') + ' ' + row.name" @click="remove(row.saved)">{{ t('common.delete') }}</NButton>
         </div>

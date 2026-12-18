@@ -63,6 +63,7 @@ async function handleLogout() {
   for (const key of Object.keys(localStorage)) {
     if (key !== viewerStorageKey && !key.startsWith(cloudViewerPrefix)) localStorage.removeItem(key)
   }
+  window.dispatchEvent(new Event('ekko-account-changed'))
   window.location.reload();
 }
 
