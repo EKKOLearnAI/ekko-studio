@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildStudioNetwork } from './build-studio-network.mjs'
+import { bundleTightVnc } from './bundle-tightvnc.mjs'
 
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64', 'universal']
 const EKKO_BUILTIN_SKILLS = [
@@ -127,7 +128,8 @@ function sherpaRuntimeFiles(platform) {
 }
 
 export default async function verifyPackagedWebUi(context) {
-  const webUiRoot = join(packagedResourcesDirectory(context), 'webui')
+  const resources = packagedResourcesDirectory(context)
+  const webUiRoot = join(resources, 'webui')
   const nodePtyRoot = join(webUiRoot, 'node_modules', 'node-pty')
   const nodePtyTarget = `${context.electronPlatformName}-${targetArchName(context.arch)}`
   const nodePtyPrebuild = join(nodePtyRoot, 'prebuilds', nodePtyTarget)
@@ -180,6 +182,7 @@ export default async function verifyPackagedWebUi(context) {
     throw new Error(`Packaged Web UI is incomplete; missing: ${missing.join(', ')}`)
   }
 
-  buildStudioNetwork(packagedResourcesDirectory(context), context.electronPlatformName, targetArchName(context.arch))
+  bundleTightVnc(resources, context.electronPlatformName, targetArchName(context.arch))
+  buildStudioNetwork(resources, context.electronPlatformName, targetArchName(context.arch))
   console.log(`[package] verified bundled Web UI and production dependencies at ${webUiRoot}`)
 }

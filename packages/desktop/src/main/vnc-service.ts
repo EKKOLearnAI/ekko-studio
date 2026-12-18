@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { vncPort } from './desktop-vnc'
+import tightVnc from './tightvnc.json'
 
 const system32 = () => join(process.env.SystemRoot || 'C:\\Windows', 'System32')
 export const macSharingSettings = 'x-apple.systempreferences:com.apple.Sharing-Settings.extension'
@@ -62,9 +63,7 @@ export async function vncServiceAvailable(clientPort?: number, signal?: AbortSig
 
 // Separate, interactive vendor installation, never run from an update, app
 // launch or a peer. No credentials in process arguments or settings files.
-const installerUrl = 'https://www.tightvnc.com/download/2.8.91/tightvnc-2.8.91-gpl-setup-64bit.msi'
-const installerSize = 2465792
-const sha256 = '1e62d0c6a61ea0cbe8427c1ed4a926e84c53b0da85bf97056bd2261a88ac8bf8'
+const { name: installerName, size: installerSize, sha256 } = tightVnc.installer
 export function setupArguments(path: string) {
   return ['/i', path, '/norestart', 'ADDLOCAL=Server', 'REGISTER_AS_SERVICE=1',
     'ADD_FIREWALL_EXCEPTION=0', 'ALLOW_SAS=0',
@@ -74,22 +73,23 @@ export function setupArguments(path: string) {
     'SET_ACCEPTHTTPCONNECTIONS=1', 'VALUE_OF_ACCEPTHTTPCONNECTIONS=0']
 }
 
-// The picker stays in the main process. Neither a path nor a URL can be
-// supplied by a renderer. Always install a private copy of the checked bytes.
-async function installerSource(local: boolean) {
-  const { dialog, net } = await import('electron')
-  if (local) {
+// Both paths are chosen in the main process. Never fall back to a network
+// download if the bundled copy is missing or has been modified.
+async function installerBytes(selectFile: boolean) {
+  if (selectFile) {
+    const { dialog } = await import('electron')
     const result = await dialog.showOpenDialog({
-      properties: ['openFile'], filters: [{ name: 'TightVNC 2.8.91 x64', extensions: ['msi'] }],
+      properties: ['openFile'], filters: [{ name: `TightVNC ${tightVnc.version} x64`, extensions: ['msi'] }],
     })
     if (result.canceled || !result.filePaths.length) return
-    return createReadStream(result.filePaths[0], { end: installerSize })
+    return checkedInstaller(createReadStream(result.filePaths[0], { end: installerSize }))
   }
-  const response = await net.fetch(installerUrl, {
-    credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(60_000),
-  })
-  if (!response.ok || !response.body) throw new Error('VNC_DOWNLOAD')
-  return response.body
+  try {
+    const path = join(process.resourcesPath, 'tightvnc', installerName)
+    return await checkedInstaller(createReadStream(path, { end: installerSize }))
+  } catch (cause) {
+    throw new Error('VNC_BUNDLE_INVALID', { cause })
+  }
 }
 
 export async function checkedInstaller(source: AsyncIterable<Uint8Array>) {
@@ -105,16 +105,15 @@ export async function checkedInstaller(source: AsyncIterable<Uint8Array>) {
 }
 
 let installing = false
-export async function installVncService(stillAuthorized: () => boolean, local: boolean) {
+export async function installVncService(stillAuthorized: () => boolean, selectFile: boolean) {
   if (installing || process.platform !== 'win32' || process.arch !== 'x64') throw new Error('VNC_INSTALL_UNAVAILABLE')
   installing = true
   let dir: string | undefined
   try {
-    const source = await installerSource(local)
-    if (!source) return
-    const bytes = await checkedInstaller(source)
+    const bytes = await installerBytes(selectFile)
+    if (!bytes) return
     dir = await mkdtemp(join(tmpdir(), 'studio-vnc-'))
-    const path = join(dir, 'TightVNC-2.8.91-x64.msi')
+    const path = join(dir, installerName)
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
     if (!stillAuthorized()) throw new Error('NETWORK_FORBIDDEN')
     await promisify(execFile)(join(system32(), 'msiexec.exe'), setupArguments(path), { cwd: dir })

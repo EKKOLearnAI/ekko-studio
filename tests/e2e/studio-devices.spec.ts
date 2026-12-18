@@ -46,8 +46,8 @@ async function setup(page: Page, password = false, role = 'super_admin', platfor
           state,
           vnc: platform ? (action: string) => {
             calls.push('vnc:' + action)
-            if (action === 'install') throw Error('VNC_DOWNLOAD')
-            if (action === 'install-local') sessionStorage.available = 'yes'
+            if (action === 'install' && sessionStorage.damagedBundle) throw Error('VNC_BUNDLE_INVALID')
+            if (action === 'install' || action === 'install-local') sessionStorage.available = 'yes'
             if (action === 'enable') sessionStorage.enabled = 'yes'
             if (action === 'disable') sessionStorage.enabled = ''
             if (action === 'settings') return
@@ -403,6 +403,24 @@ test('Mac host guides VNC sharing separately from native input and rechecks on r
   await page.locator('.n-card.n-modal').screenshot({ path: testInfo.outputPath('mac-remote-narrow.png'), animations: 'disabled' })
 })
 
+test('Windows opens the offline wizard only after local confirmation and leaves VNC disabled', async ({ page }) => {
+  await setup(page, false, 'super_admin', 'win32')
+  await page.getByTestId('remote-control-setup').click()
+  const guide = page.getByTestId('remote-control-guide')
+  const install = guide.getByRole('button', { name: '离线安装 TightVNC 服务' })
+  const dialog = page.locator('.n-dialog')
+  await install.click()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => (window as any).calls)).not.toContain('vnc:install')
+  await install.click()
+  await dialog.getByRole('button', { name: '离线安装 TightVNC 服务' }).click()
+  await expect(guide.getByTestId('vnc-toggle')).toBeEnabled()
+  await expect(guide.getByTestId('vnc-toggle')).toHaveText('启用 VNC')
+  await expect(install).toHaveCount(0)
+  expect(await page.evaluate(() => (window as any).calls.filter((c: string) => c !== 'vnc:state'))).toEqual(['vnc:install'])
+})
+
 for (const platform of ['win32', 'linux']) {
   test('only offers matching service setup for ' + platform, async ({ page }) => {
     await setup(page, false, 'super_admin', platform)
@@ -415,10 +433,12 @@ for (const platform of ['win32', 'linux']) {
     await expect(guide.getByTestId('computer-use-permissions')).toHaveCount(0)
     expect(await page.evaluate(() => (window as any).calls)).toEqual(['vnc:state'])
     if (platform === 'win32') {
+      await page.evaluate(() => { sessionStorage.damagedBundle = 'yes' })
       await guide.getByTestId('vnc-install').click()
       const dialog = page.locator('.n-dialog')
-      await dialog.getByRole('button', { name: '安装 TightVNC 服务' }).click()
-      await expect(guide).toContainText('TightVNC 2.8.91 x64')
+      await dialog.getByRole('button', { name: '离线安装 TightVNC 服务' }).click()
+      await expect(guide).toContainText('内置安装包缺失或未通过校验')
+      await expect(guide.getByTestId('vnc-toggle')).toBeDisabled()
       await expect(dialog).toHaveCount(0)
       await guide.getByTestId('vnc-install-local').click()
       expect(await page.evaluate(() => (window as any).calls)).not.toContain('vnc:install-local')

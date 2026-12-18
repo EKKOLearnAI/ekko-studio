@@ -1,0 +1,13 @@
+{
+  "version": "2.8.91",
+  "installer": {
+    "name": "tightvnc-2.8.91-gpl-setup-64bit.msi",
+    "size": 2465792,
+    "sha256": "1e62d0c6a61ea0cbe8427c1ed4a926e84c53b0da85bf97056bd2261a88ac8bf8"
+  },
+  "source": {
+    "name": "tightvnc-2.8.91-src-gpl.zip",
+    "size": 3057791,
+    "sha256": "08aca9161675f081856a34dd4f217cf547e861c0865ca3560ec367c1b968932c"
+  }
+}

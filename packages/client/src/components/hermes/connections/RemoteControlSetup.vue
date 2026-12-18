@@ -28,8 +28,10 @@ async function run(action: Action) {
     if (result && !disposed) status.value = result
   } catch (cause) {
     if (action === 'state') status.value = undefined
-    const hint = action === 'install' || action === 'install-local' ? 'studioNetwork.installVncError' : 'studioNetwork.vncError'
-    error.value = t(String(cause).includes('NETWORK_PASSWORD') ? 'studioNetwork.password' : hint)
+    const message = String(cause)
+    if (message.includes('NETWORK_PASSWORD')) error.value = t('studioNetwork.password')
+    else if (message.includes('VNC_BUNDLE_INVALID')) error.value = t('studioNetwork.vncBundleError')
+    else error.value = t(action === 'install' || action === 'install-local' ? 'studioNetwork.installVncError' : 'studioNetwork.vncError')
   } finally {
     busy.value = undefined
   }
@@ -97,10 +99,10 @@ onBeforeUnmount(() => { disposed = true; detach() })
             {{ t('studioNetwork.macOpen') }}
           </NButton>
           <template v-if="status?.canInstall && !status.available">
+            <NButton size="small" type="primary" :disabled="!!busy" :loading="busy === 'install'"
+              data-testid="vnc-install" @click="confirm('install')">{{ t('studioNetwork.installVnc') }}</NButton>
             <NButton size="small" :disabled="!!busy" :loading="busy === 'install-local'"
               data-testid="vnc-install-local" @click="confirm('install-local')">{{ t('studioNetwork.localVnc') }}</NButton>
-            <NButton size="small" :disabled="!!busy" :loading="busy === 'install'"
-              data-testid="vnc-install" @click="confirm('install')">{{ t('studioNetwork.installVnc') }}</NButton>
           </template>
           <NButton size="small" :type="status?.enabled ? 'default' : 'primary'" :disabled="!!busy || (!status?.available && !status?.enabled)"
             data-testid="vnc-toggle" @click="confirm(status?.enabled ? 'disable' : 'enable')">{{ actionLabel }}</NButton>

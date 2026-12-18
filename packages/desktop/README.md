@@ -62,10 +62,12 @@ needs this setup. Update both Studio apps before enabling it.
   also reach this service. Use it only on a trusted network. The separate
   Screen Recording and Accessibility controls apply to Studio's own capture
   and input when VNC is off.
-- **Windows x64** — Select **Install TightVNC Server** to download the
-  verified installer and open its wizard. If downloads are blocked, use
-  **Select local MSI** with the official TightVNC 2.8.91 x64 installer.
-  Both paths check the file size and SHA-256 digest before launch.
+- **Windows x64** — Select **Install TightVNC Server offline** and confirm
+  to open the bundled installer. Studio checks the file size and SHA-256
+  before opening the wizard. If the bundled copy is missing or damaged,
+  **Select local MSI** accepts the same official TightVNC 2.8.91 x64 installer
+  after the same checks. Studio never starts this installer on launch or
+  update. Enabling VNC is a separate step on the host.
   Install the server as a service
   outside the Studio directory. Set a full-control VNC password, allow only
   loopback connections on port 5900 and leave firewall exceptions disabled.
@@ -85,6 +87,16 @@ running and connected, including after a reboot.
 If the service or authentication fails, the viewer offers a retry. Changing
 the VNC setting disconnects the current session. Disabling VNC restores
 Studio's built-in capture. Turn off system sharing separately if needed.
+
+### Packaging the optional Windows x64 installer
+
+The Windows x64 packaging hook places the original TightVNC MSI, matching
+GPL source ZIP (including `wix-installer/LICENSE.txt`) and notice together
+in `resources/tightvnc`. Other platforms and Windows ARM64 skip this step.
+Only the build host fetches the files from [TightVNC](https://www.tightvnc.com/download/).
+For offline builds, set `STUDIO_TIGHTVNC_DIR` to a directory containing
+both original files named in `src/main/tightvnc.json`. The build fails if
+either file is missing or differs from its pinned length or SHA-256.
 
 ### Locked Windows hosts with VNC off
 
