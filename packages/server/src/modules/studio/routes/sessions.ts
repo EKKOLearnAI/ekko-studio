@@ -48,6 +48,7 @@ sessionRoutes.get('/api/studio/sessions/:id/message-selection', ctrl.messageSele
 sessionRoutes.post('/api/studio/sessions/:id/messages/batch-delete', ctrl.deleteMessages)
 sessionRoutes.get('/api/studio/sessions/:id/export', ctrl.exportSession)
 sessionRoutes.get('/api/studio/sessions/:id/usage', ctrl.usageSingle)
+sessionRoutes.get('/api/studio/sessions/:id/replay', ctrl.getReplay)
 sessionRoutes.delete('/api/studio/sessions/:id', ctrl.remove)
 sessionRoutes.post('/api/studio/sessions/batch-delete', ctrl.batchRemove)
 sessionRoutes.post('/api/studio/sessions/batch-archive', ctrl.batchArchive)

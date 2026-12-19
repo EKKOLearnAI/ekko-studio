@@ -145,6 +145,7 @@ const activeSessionSupportsPersistence = computed(() =>
 );
 const showRealtimeVoice = ref(false);
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null);
+const replayLoading = ref(false);
 const messageSelectionActionsTarget = ref<HTMLElement | null>(null);
 const chatInputRef = ref<(InstanceType<typeof ChatInput> & {
   addFiles?: (files: File[]) => void;
@@ -1757,6 +1758,38 @@ function openRenameSession(sessionId: string) {
   });
 }
 
+const replayButtonDisabled = computed(() => {
+  if (chatStore.isReplaying) return false;
+  const sessionId = chatStore.activeSessionId;
+  if (!sessionId) return true;
+  return chatStore.isLoadingMessages || chatStore.isSessionWorking(sessionId);
+});
+
+async function handleReplayLatest() {
+  const sessionId = chatStore.activeSessionId;
+  if (!sessionId) return;
+  if (chatStore.isReplaying) {
+    chatStore.stopReplay();
+    return;
+  }
+  if (chatStore.isSessionWorking(sessionId)) {
+    message.warning(t("chat.replayBusy"));
+    return;
+  }
+  replayLoading.value = true;
+  try {
+    await chatStore.replayLatestTurn(sessionId);
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    const code = (err as { code?: string }).code;
+    if (status === 404) message.warning(t("chat.replayUnavailable"));
+    else if (code === "replay_busy") message.warning(t("chat.replayBusy"));
+    else message.error(t("chat.replayFailed"));
+  } finally {
+    replayLoading.value = false;
+  }
+}
+
 function handleActiveSessionMenuSelect(key: string) {
   const sessionId = chatStore.activeSessionId;
   if (!sessionId) return;
@@ -3189,6 +3222,18 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
           </NButton>
           <!-- chat/live mode toggle hidden -->
           <template v-if="currentMode === 'chat' && !showNewChatPage">
+            <NButton
+              class="header-replay-button"
+              quaternary
+              size="small"
+              :disabled="replayButtonDisabled"
+              :loading="replayLoading"
+              data-replay-button="1"
+              :data-replay-state="chatStore.isReplaying ? 'playing' : 'idle'"
+              @click="handleReplayLatest"
+            >
+              {{ chatStore.isReplaying ? t("chat.replayStop") : t("chat.replay") }}
+            </NButton>
             <HeaderToolPanelToggle v-if="isSuperAdmin" :expanded="showToolPanel" controls="chat-tool-panel"
               :tooltip="desktopBrowserAvailable ? `${t('drawer.files')} / ${t('drawer.terminal')} / ${t('browser.title')}` : `${t('drawer.files')} / ${t('drawer.terminal')}`"
               @toggle="toggleToolPanel" />
@@ -3237,6 +3282,7 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
       </PageHeader>
 
       <template v-if="currentMode === 'chat'">
+        <p v-if="chatStore.isReplaying" class="replay-banner" data-replay-banner="1">{{ t("chat.replaying") }}</p>
         <div
           ref="chatContentWrapperRef"
           class="chat-content-wrapper"
@@ -3854,6 +3900,19 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
   align-items: center;
   gap: calc(4px * var(--spacing-scale, 1));
   flex-shrink: 0;
+}
+
+.header-replay-button {
+  padding-inline: 10px;
+}
+
+.replay-banner {
+  margin: 0;
+  padding: calc(6px * var(--spacing-scale, 1)) calc(16px * var(--spacing-scale, 1));
+  text-align: center;
+  color: var(--accent-primary);
+  background: rgba(var(--accent-primary-rgb), 0.08);
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 }
 
 :global(#active-session-actions-menu [role="menuitem"]:focus-visible > .n-dropdown-option-body) {

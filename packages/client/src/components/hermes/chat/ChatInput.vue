@@ -1600,7 +1600,7 @@ function openAttachmentPreview(attachment: Attachment) {
             circle
             class="send-button"
             :class="{ 'send-button--stop': sendButtonIsStop }"
-            :disabled="sendButtonIsStop ? (stopDisabled || stopPending) : !canSend || sendDisabled || submitting"
+            :disabled="sendButtonIsStop ? (stopDisabled || stopPending) : !canSend || sendDisabled || submitting || chatStore.isReplaying"
             :aria-busy="sendButtonIsStop && stopPending"
             :aria-label="sendButtonIsStop ? t('chat.stop') : t('chat.send')"
             @click="sendButtonIsStop ? handleStop() : handleSend()"

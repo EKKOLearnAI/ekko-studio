@@ -9,7 +9,7 @@ import { mergeTaskPlanMessages, type TaskPlanSnapshot } from '@/utils/task-plan'
 import { applyPersonTimelinePage, applyPersonFlowUpdate, preservePersonTimelineWindow } from '@/utils/person-timeline'
 import type { PendingInboxEvent } from '@/api/studio/pending-inbox'
 import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessionHandlers, unregisterSessionHandlers, getChatRunSocket, respondToolApproval, onPeerUserMessage, onPersonUpdated, onSessionCommand, onSessionTitleUpdated, onSessionWorkspaceUpdated, onSessionSettingsUpdated, onRunUsageUpdated, respondClarify, type ChatRunTransport, type RunEvent, type ResumeSessionPayload, type StartRunRequest, type ContentBlock as ContentBlockImport } from '@/api/studio/chat'
-import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPermissionMode as persistSessionPermissionMode, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessionReplay, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPermissionMode as persistSessionPermissionMode, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionReplayRecord, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
 import type { AgentPermissionMode } from '@/api/studio/agents'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
@@ -1544,6 +1544,11 @@ function createChatState(scopedSessionId?: string) {
     return sid ? messageLoadRequests.value.has(sid) : false
   })
   const isRunActive = computed(() => isStreaming.value)
+  const replayingSessionId = ref<string | null>(null)
+  const isReplaying = computed(() => replayingSessionId.value !== null)
+  let replayToken = 0
+  let replayTimer: ReturnType<typeof setTimeout> | null = null
+  let restoreReplay: (() => void) | null = null
   let loadSessionsRequestSequence = 0
   let switchSessionRequestSequence = 0
   const olderMessageLoads = new WeakMap<Session, object>()
@@ -2173,6 +2178,7 @@ function createChatState(scopedSessionId?: string) {
   }
 
   async function switchSession(sessionId: string, focusId?: string | null) {
+    if (replayingSessionId.value) stopReplay()
     const generation = runtimeGeneration
     activeSelectionSequence++
     const requestSequence = ++switchSessionRequestSequence
@@ -3702,6 +3708,7 @@ function createChatState(scopedSessionId?: string) {
   }
 
   async function respondToClarifyFor(sessionId: string, clarifyId: string, response: string): Promise<PendingInteractionSubmitResult> {
+    if (replayingSessionId.value === sessionId) return 'missing'
     const pending = pendingClarifies.value.get(sessionId)
     if (!pending || pending.clarifyId !== clarifyId || pending.submitting) return 'missing'
     pending.submitting = true
@@ -3739,6 +3746,7 @@ function createChatState(scopedSessionId?: string) {
 
 
   async function respondApprovalFor(sessionId: string, approvalId: string, choice: PendingApproval['choices'][number]): Promise<PendingInteractionSubmitResult> {
+    if (replayingSessionId.value === sessionId) return 'missing'
     const pending = pendingApprovals.value.get(sessionId)
     if (!pending || pending.approvalId !== approvalId || pending.submitting) return 'missing'
     pending.submitting = true
@@ -3907,6 +3915,7 @@ function createChatState(scopedSessionId?: string) {
   }
 
   async function sendMessage(content: string, attachments?: Attachment[]) {
+    if (replayingSessionId.value) return
     const generation = runtimeGeneration
     if ((!content.trim() && !(attachments && attachments.length > 0))) return
 
@@ -5942,6 +5951,312 @@ function createChatState(scopedSessionId?: string) {
     thinkingObservation.clear()
   }
 
+  function cloneReplayMessages(messages: Message[]): Message[] {
+    return messages.map(message => ({
+      ...message,
+      attachments: message.attachments?.map(item => ({ ...item })),
+      toolMessages: message.toolMessages?.map(item => ({ ...item })),
+      workspaceChanges: message.workspaceChanges?.map(item => ({ ...item })),
+    }))
+  }
+
+  function replayGapMs(previous: number, next: number): number {
+    const gap = Math.max(0, next - previous)
+    if (gap <= 40) return 20
+    return Math.min(gap, 700)
+  }
+
+  function snapshotSubagentStreams(sessionId: string): Array<[string, SubagentStream]> {
+    return [...subagentStreams.value.entries()]
+      .filter(([, stream]) => stream.sessionId === sessionId)
+      .map(([key, stream]) => [key, {
+        ...stream,
+        entries: stream.entries.map(entry => ({ ...entry })),
+      }])
+  }
+
+  function restoreSubagentStreams(sessionId: string, snapshot: Array<[string, SubagentStream]>) {
+    const next = new Map(subagentStreams.value)
+    for (const [key, stream] of next) {
+      if (stream.sessionId === sessionId) next.delete(key)
+    }
+    for (const [key, stream] of snapshot) next.set(key, stream)
+    subagentStreams.value = next
+  }
+
+  function restorePendingMap<T>(map: { value: Map<string, T> }, sessionId: string, snapshot: T | undefined) {
+    const next = new Map(map.value)
+    if (snapshot) next.set(sessionId, snapshot)
+    else next.delete(sessionId)
+    map.value = next
+  }
+
+  function stopReplay() {
+    replayToken += 1
+    if (replayTimer) {
+      clearTimeout(replayTimer)
+      replayTimer = null
+    }
+    const restore = restoreReplay
+    restoreReplay = null
+    replayingSessionId.value = null
+    restore?.()
+  }
+
+  function applyReplayVisualEvent(
+    sessionId: string,
+    evt: RunEvent,
+    cursor: { assistantId: string | null; reasoningId: string | null },
+  ) {
+    switch (evt.event) {
+      case 'run.started':
+        cursor.assistantId = null
+        cursor.reasoningId = null
+        break
+      case 'reasoning.delta':
+      case 'thinking.delta': {
+        const text = evt.text || evt.delta || ''
+        if (!text) break
+        const msgs = getSessionMsgs(sessionId)
+        const reasoningTargetId = cursor.reasoningId || cursor.assistantId
+        const last = reasoningTargetId ? msgs.find(message => message.id === reasoningTargetId) : null
+        if (last?.role === 'assistant') {
+          last.reasoning = (last.reasoning || '') + text
+          cursor.reasoningId = last.id
+          noteReasoningStart(last.id)
+        } else {
+          const newId = uid()
+          addMessage(sessionId, {
+            id: newId,
+            role: 'assistant',
+            content: '',
+            timestamp: Date.now(),
+            isStreaming: true,
+            reasoning: text,
+          })
+          cursor.assistantId = newId
+          cursor.reasoningId = newId
+          noteReasoningStart(newId)
+        }
+        break
+      }
+      case 'reasoning.available': {
+        const msgs = getSessionMsgs(sessionId)
+        const last = msgs[msgs.length - 1]
+        if (last?.role === 'assistant' && last.isStreaming) noteReasoningEnd(last.id)
+        break
+      }
+      case 'message.delta': {
+        const msgs = getSessionMsgs(sessionId)
+        const last = cursor.assistantId ? msgs.find(message => message.id === cursor.assistantId) : null
+        if (last?.role === 'assistant' && last.isStreaming) {
+          const prev = last.content
+          const next = prev + (evt.delta || '')
+          noteThinkingDelta(last.id, prev, next)
+          if (last.reasoning) noteReasoningEnd(last.id)
+          last.content = next
+        } else if (evt.delta) {
+          const newId = uid()
+          noteThinkingDelta(newId, '', evt.delta)
+          addMessage(sessionId, {
+            id: newId,
+            role: 'assistant',
+            content: evt.delta,
+            timestamp: Date.now(),
+            isStreaming: true,
+          })
+          cursor.assistantId = newId
+        }
+        break
+      }
+      case 'message.interim': {
+        const text = String(evt.text || '')
+        if (!text.trim()) break
+        const msgs = getSessionMsgs(sessionId)
+        const active = cursor.assistantId ? msgs.find(message => message.id === cursor.assistantId) : null
+        if (active?.role === 'assistant') {
+          active.content = text
+          active.isStreaming = false
+          if (active.reasoning) noteReasoningEnd(active.id)
+        } else {
+          addMessage(sessionId, {
+            id: uid(),
+            role: 'assistant',
+            content: text,
+            timestamp: Date.now(),
+            isStreaming: false,
+          })
+        }
+        cursor.assistantId = null
+        cursor.reasoningId = null
+        break
+      }
+      case 'tool.started': {
+        const startedToolName = evt.tool || evt.name
+        if (isBackgroundDelegateToolPayload(startedToolName, evt.arguments)) break
+        const msgs = getSessionMsgs(sessionId)
+        const last = cursor.assistantId
+          ? msgs.find(message => message.id === cursor.assistantId)
+          : msgs[msgs.length - 1]
+        const toolReasoning = last?.role === 'assistant' && last.reasoning?.trim() ? last.reasoning : undefined
+        if (last?.isStreaming) updateMessage(sessionId, last.id, { isStreaming: false })
+        cursor.assistantId = null
+        cursor.reasoningId = null
+        handleToolStartedEvent(sessionId, evt, toolReasoning, false)
+        break
+      }
+      case 'tool.completed':
+      case 'tool.failed':
+        handleToolCompletedEvent(sessionId, evt)
+        break
+      case 'workspace.diff.completed':
+        cursor.assistantId = handleWorkspaceRunChangeEvent(sessionId, evt, cursor.assistantId)
+        break
+      case 'subagent.start':
+      case 'subagent.tool':
+      case 'subagent.progress':
+      case 'subagent.text':
+      case 'subagent.thinking':
+      case 'subagent.complete':
+      case 'delegation.updated':
+        handleSubagentEvent(sessionId, evt)
+        break
+      case 'moa.reference':
+      case 'moa.aggregating':
+        handleMoaEvent(sessionId, evt)
+        break
+      case 'plan.updated':
+      case 'agent.event':
+        handleAgentEvent(evt)
+        break
+      case 'approval.requested':
+        setPendingApproval({ ...evt, durable: true, session_id: sessionId } as RunEvent)
+        break
+      case 'approval.resolved':
+        clearPendingApproval({ ...evt, session_id: sessionId })
+        break
+      case 'clarify.requested':
+        setPendingClarify({ ...evt, durable: true, session_id: sessionId } as RunEvent)
+        break
+      case 'clarify.resolved':
+        clearPendingClarify({ ...evt, session_id: sessionId })
+        break
+      case 'run.failed':
+        settleRunningTools(sessionId, 'error')
+        addAgentErrorMessage(sessionId, evt.error)
+        break
+      case 'run.completed': {
+        settleRunningTools(sessionId, 'done')
+        const msgs = getSessionMsgs(sessionId)
+        for (const message of msgs) {
+          if (message.isStreaming) message.isStreaming = false
+        }
+        const parsed = (evt as { parsed_content?: unknown }).parsed_content
+        const output = typeof evt.output === 'string' ? evt.output : ''
+        const hasAssistant = msgs.some(message => message.role === 'assistant' && message.content.trim())
+        if (!hasAssistant && (typeof parsed === 'string' ? parsed.trim() : output.trim())) {
+          addMessage(sessionId, {
+            id: uid(),
+            role: 'assistant',
+            content: typeof parsed === 'string' ? parsed : output,
+            timestamp: Date.now(),
+          })
+        }
+        break
+      }
+      default:
+        break
+    }
+  }
+
+  function startReplayPlayback(sessionId: string, replay: SessionReplayRecord) {
+    const session = sessions.value.find(item => item.id === sessionId)
+    if (!session) return
+    const messageSnapshot = cloneReplayMessages(session.messages)
+    const subagentSnapshot = snapshotSubagentStreams(sessionId)
+    const approvalSnapshot = pendingApprovals.value.get(sessionId)
+    const clarifySnapshot = pendingClarifies.value.get(sessionId)
+    let lastUser = -1
+    for (let index = session.messages.length - 1; index >= 0; index -= 1) {
+      const role = session.messages[index]?.role
+      if (role === 'user' || role === 'command') {
+        lastUser = index
+        break
+      }
+    }
+    const prefix = cloneReplayMessages(session.messages.slice(0, lastUser + 1))
+    session.messages.splice(0, session.messages.length, ...prefix)
+    restorePendingMap(pendingApprovals, sessionId, undefined)
+    restorePendingMap(pendingClarifies, sessionId, undefined)
+    restoreReplay = () => {
+      const current = sessions.value.find(item => item.id === sessionId)
+      if (current) current.messages.splice(0, current.messages.length, ...messageSnapshot)
+      restoreSubagentStreams(sessionId, subagentSnapshot)
+      restorePendingMap(pendingApprovals, sessionId, approvalSnapshot)
+      restorePendingMap(pendingClarifies, sessionId, clarifySnapshot)
+      clearThinkingObservationFor(sessionId)
+    }
+    replayingSessionId.value = sessionId
+    const token = ++replayToken
+    const cursor = { assistantId: null as string | null, reasoningId: null as string | null }
+    let index = 0
+    const finishLater = () => {
+      replayTimer = setTimeout(() => {
+        replayTimer = null
+        if (token === replayToken) stopReplay()
+      }, 600)
+    }
+    const pump = () => {
+      if (token !== replayToken) return
+      if (activeSessionId.value !== sessionId) {
+        stopReplay()
+        return
+      }
+      if (index >= replay.events.length) {
+        finishLater()
+        return
+      }
+      const current = replay.events[index]
+      index += 1
+      const evt = {
+        ...current.data,
+        event: current.event || String(current.data.event || ''),
+        session_id: sessionId,
+      } as RunEvent
+      try {
+        applyReplayVisualEvent(sessionId, evt, cursor)
+      } catch (err) {
+        console.error('[session-replay] failed to apply event', err)
+        stopReplay()
+        return
+      }
+      if (token !== replayToken) return
+      if (index >= replay.events.length) {
+        finishLater()
+        return
+      }
+      replayTimer = setTimeout(() => {
+        replayTimer = null
+        pump()
+      }, replayGapMs(current.t, replay.events[index].t))
+    }
+    pump()
+  }
+
+  async function replayLatestTurn(sessionId: string) {
+    if (!sessionId) return
+    if (isSessionWorking(sessionId)) {
+      throw Object.assign(new Error('busy'), { code: 'replay_busy' })
+    }
+    const replay = await fetchSessionReplay(sessionId)
+    if (activeSessionId.value !== sessionId || isSessionWorking(sessionId)) return
+    if (!replay.events.length) {
+      throw Object.assign(new Error('empty'), { status: 404 })
+    }
+    if (replayingSessionId.value) stopReplay()
+    startReplayPlayback(sessionId, replay)
+  }
+
   // 播放消息语音
   function playMessageSpeech(messageId: string, content: string) {
     // 触发自定义事件，让 MessageItem 组件处理播放
@@ -5961,6 +6276,9 @@ function createChatState(scopedSessionId?: string) {
     isStreaming,
     isForkPending,
     isRunActive,
+    isReplaying,
+    replayLatestTurn,
+    stopReplay,
     isSessionLive,
     isSessionWorking,
     runStartedAt,
