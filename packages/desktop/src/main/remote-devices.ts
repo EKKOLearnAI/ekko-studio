@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import type { DeviceLogins } from './device-login'
 import { peerServerUrl } from './studio-network'
 import { normalizeRemoteServerUrl, requireRemoteServerRootUrl, REMOTE_SERVER_SETTINGS_NAME } from './remote-server'
 
@@ -8,6 +9,7 @@ export interface DesktopRemoteDevice {
   id: string
   name: string
   serverUrl: string
+  hasLogin?: boolean
 }
 
 export interface DesktopRemoteDevicesState {
@@ -26,6 +28,7 @@ interface Settings {
 }
 
 interface Options {
+  logins?: DeviceLogins
   home: string
   onNamesChanged?: () => void
   activeServerUrl: string | null
@@ -140,7 +143,8 @@ export class DesktopRemoteDevices {
 
   state(): DesktopRemoteDevicesState {
     return {
-      devices: this.settings.devices.map(device => ({ ...device })),
+      devices: this.settings.devices.map(device => this.options.logins?.has(device)
+        ? { ...device, hasLogin: true } : { ...device }),
       localName: this.settings.localName,
       activeDeviceId: this.settings.devices.find(device => device.serverUrl === this.options.activeServerUrl)?.id ?? null,
       activeServerUrl: this.options.activeServerUrl,
@@ -148,7 +152,7 @@ export class DesktopRemoteDevices {
   }
 
   add(input: unknown): DesktopRemoteDevicesState {
-    const value = input as Partial<DesktopRemoteDevice> | null
+    const value = input as (Partial<DesktopRemoteDevice> & { login?: unknown }) | null
     const name = deviceName(value?.name)
     const serverUrl = normalizeRemoteServerUrl(value?.serverUrl)
     if (!serverUrl || serverUrl.length > 2048) return fail('INVALID_URL')
@@ -157,7 +161,25 @@ export class DesktopRemoteDevices {
     requireRemoteServerRootUrl(serverUrl)
     if (this.settings.devices.some(device => device.serverUrl === serverUrl)) return fail('DUPLICATE')
     if (this.settings.devices.length >= 50) return fail('LIMIT')
-    this.persist({ ...this.settings, devices: [...this.settings.devices, { id: randomUUID(), name, serverUrl }] })
+    const device = { id: randomUUID(), name, serverUrl }
+    if (value?.login !== undefined) {
+      if (!this.options.logins) return fail('FORBIDDEN')
+      this.options.logins.save(device, value.login)
+    }
+    try { this.persist({ ...this.settings, devices: [...this.settings.devices, device] }) }
+    catch (error) {
+      if (value?.login !== undefined) this.options.logins?.save(device, null)
+      throw error
+    }
+    return this.state()
+  }
+
+  saveLogin(id: unknown, login: unknown): DesktopRemoteDevicesState {
+    const device = this.settings.devices.find(row => row.id === id)
+    if (!device) return fail('NOT_FOUND')
+    if (!this.options.logins) return fail('FORBIDDEN')
+    if (this.pending.has(device.id)) return fail('BUSY')
+    this.options.logins.save(device, login)
     return this.state()
   }
 
@@ -204,6 +226,7 @@ export class DesktopRemoteDevices {
     if (!device) return fail('NOT_FOUND')
     if (device.serverUrl === this.options.activeServerUrl) return fail('ACTIVE')
     if (this.pending.has(device.id)) return fail('BUSY')
+    if (this.options.logins?.has(device)) this.options.logins.save(device, null)
     const devices = this.settings.devices.filter(row => row !== device)
     this.persist({ ...this.settings, devices, serverUrl: this.settings.serverUrl === device.serverUrl ? null : this.settings.serverUrl })
     return this.state()
@@ -234,7 +257,7 @@ export class DesktopRemoteDevices {
       requireRemoteServerRootUrl(url)
       try { await this.options.checkReady(url) } catch { return fail('UNREACHABLE') }
     }
-    try { await this.options.openInstance(url, this.state().devices) }
+    try { await this.options.openInstance(url, this.settings.devices.map(device => ({ ...device }))) }
     catch { return fail('OPEN_FAILED') }
   }
 }

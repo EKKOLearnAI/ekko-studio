@@ -53,6 +53,12 @@ let serverProc: ChildProcess | null = null
 let cachedToken: string | null = null
 let currentServerPort = DEFAULT_PORT
 let unexpectedExitHandler: ((details: { code: number | null; signal: NodeJS.Signals | null }) => void) | null = null
+type DeviceQuery = import('./device-sessions').DeviceQuery
+let deviceQueryHandler: ((query: DeviceQuery) => Promise<unknown>) | undefined
+export function setDeviceQueryHandler(handler: typeof deviceQueryHandler) {
+  deviceQueryHandler = handler
+}
+
 let restartRequestHandler: (() => void) | null = null
 
 export function setWebUiUnexpectedExitHandler(
@@ -799,7 +805,18 @@ async function launchWebUiServer(webUiDirectory: string, entry: string, env: Nod
   launchedProc.on('message', message => {
     const selected = desktopListeningPort(message)
     if (serverProc === launchedProc && port === 0 && selected) { resolveListening(selected); return }
-    if (serverProc !== launchedProc || !isDesktopRestartRequest(message)) return
+    if (serverProc !== launchedProc) return
+    const request = message as { type?: string; id?: string; query?: DeviceQuery }
+    if (request?.type === 'studio-device-query' && request.id && request.query && deviceQueryHandler) {
+      const respond = (result: unknown) => {
+        if (serverProc === launchedProc && launchedProc.connected) {
+          launchedProc.send({ type: 'studio-device-result', id: request.id, result }, () => {})
+        }
+      }
+      void deviceQueryHandler(request.query).then(respond, () => respond(null))
+      return
+    }
+    if (!isDesktopRestartRequest(message)) return
     if (!restartRequestHandler) {
       console.warn('[desktop] Web UI requested an App restart before a handler was registered')
       return

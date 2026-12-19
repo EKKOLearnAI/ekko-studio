@@ -97,6 +97,28 @@ describe('Studio devices', () => {
     network.stop()
   })
 
+  it('keeps the shared peer bridge until the last window or MCP reader releases it', async () => {
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      exitCode: null, signalCode: null, kill: vi.fn(),
+    })
+    vi.mocked(spawn).mockReturnValue(proc as any)
+    const network = new StudioNetwork('helper', '/test', vi.fn())
+    network.start(8748)
+    const first = network.acquire('peer')
+    const second = network.acquire('peer')
+    const { id, op } = JSON.parse(proc.stdin.read().toString())
+    expect(op).toBe('open')
+    proc.stdout.write(JSON.stringify({ id, result: { url: 'http://127.0.0.1:8888', key: 'a'.repeat(64) } }) + '\n')
+    const [window, reader] = await Promise.all([first, second])
+    reader.release()
+    reader.release()
+    expect(proc.stdin.read()).toBeNull()
+    window.release()
+    expect(JSON.parse(proc.stdin.read().toString())).toMatchObject({ op: 'close', peer: 'peer' })
+    network.stop()
+  })
+
   it('starts only once, handles sign-in outside the renderer, and releases pending calls on exit', async () => {
     const proc = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),

@@ -32,6 +32,10 @@ export function registerRemoteDevicesIpc(
     context().onChanged?.()
     return state
   })
+  ipcMain.handle('hermes-desktop:remote-devices-login', (event, id: unknown, login: unknown) => {
+    authorize(event)
+    return devices().saveLogin(id, login)
+  })
   ipcMain.handle('hermes-desktop:remote-devices-rename', (event, id: unknown, name: unknown) => {
     authorize(event)
     return devices().rename(id, name)

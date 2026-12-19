@@ -65,6 +65,7 @@ it('injects a separate managed service for Hermes, Ekko and supported coding age
       await manager.install(who,source,0);
       const {injectBundledMcpServer} = require('./packages/server/src/modules/hermes/services/mcp/studio-autoinject');
       await injectBundledMcpServer(); check(hermes.mcp_servers['ekko-studio-plugins']);
+      assert.equal(hermes.mcp_servers['ekko-studio-devices'].env.HERMES_MCP_TOOLSET,'devices');
       check(hermes.mcp_servers['greeting-tools']);
       assert.equal(hermes.mcp_servers['greeting-tools'].env.HERMES_MCP_SERVER_NAME,'greeting-tools');
       hermes.mcp_servers['greeting-tools'].enabled=false;
@@ -75,6 +76,7 @@ it('injects a separate managed service for Hermes, Ekko and supported coding age
       let value = {mcp:{profiles:{default:{servers:{}},work:{servers:{external:{command:'custom'}}}}}};
       const setup = {profiles:()=>[{profile:'work'}],config:{read:()=>value,replace:next=>{value=next}}};
       injectManagedEkkoMcpServers(setup);
+      for(const profile of ['default','work']) assert.equal(value.mcp.profiles[profile].servers['ekko-studio-devices'].env.HERMES_MCP_TOOLSET,'devices');
       for(const profile of ['default','work']) check(value.mcp.profiles[profile].servers['ekko-studio-plugins']);
       for(const profile of ['default','work']) check(value.mcp.profiles[profile].servers['greeting-tools']);
       value.mcp.profiles.work.servers['greeting-tools'].enabled=false;
@@ -85,6 +87,10 @@ it('injects a separate managed service for Hermes, Ekko and supported coding age
       assert.equal(value.mcp.profiles.work.servers.external.command,'custom');
       const {getCodingAgentManagedMcpServerConfigs:configs} = require('./packages/server/src/modules/coding-agents/services');
       for(const agent of ['claude-code','codex','pi','grok','opencode','dsh','cursor','antigravity','qwen','kimi','codebuddy','qoder','copilot']) {
+        const device=configs(agent,'work','/test/auth.json')['ekko-studio-devices'];
+        const deviceEnv=device.env||device.environment;
+        assert.equal(deviceEnv.HERMES_MCP_TOOLSET,'devices');
+        assert.equal(deviceEnv.HERMES_WEB_UI_RUN_TOKEN_FILE,'/test/auth.json');
         const server=configs(agent,'work','/test/auth.json')['ekko-studio-plugins'];
         const env=server.env||server.environment;
         check({env}); assert.equal(env.HERMES_WEB_UI_RUN_TOKEN_FILE,'/test/auth.json'); assert.equal(env.HERMES_WEB_UI_PROFILE,'work');

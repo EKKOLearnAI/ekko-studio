@@ -305,6 +305,34 @@ export function createSession(data: {
   return getSession(data.id)!
 }
 
+// A remote transcript is a fresh local conversation. It must never inherit a
+// remote workspace, execution handle, permissions, or parent session.
+export interface TranscriptMessage {
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: number
+}
+
+export function createSessionFromTranscript(data: { id: string; profile: string; user_id: number; title: string },
+  messages: TranscriptMessage[]) {
+  if (!isSqliteAvailable() || !messages.length) throw new Error('Cannot store transcript')
+  const db = getDb()!
+  db.exec('BEGIN')
+  try {
+    createSession({ ...data, source: 'builtin_agent', agent: 'ekko-agent', agent_mode: 'scoped' })
+    for (const { role, content, timestamp } of messages) {
+      addMessage({ session_id: data.id, role, content, timestamp: timestamp || undefined })
+    }
+    updateSession(data.id, { message_count: messages.length })
+    const session = getSession(data.id)!
+    db.exec('COMMIT')
+    return session
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
 export function createBranchedSession(data: {
   parent_session_id: string
   id: string

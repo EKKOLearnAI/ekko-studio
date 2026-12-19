@@ -163,6 +163,33 @@ export class StudioNetwork {
     return state
   }
 
+  // tsnet owns one bridge per peer. A short-lived read and a window can
+  // overlap, including while the first open request is still in flight.
+  private readonly bridges = new Map<string, { opening: Promise<WindowBridge>; users: number }>()
+
+  async acquire(peer: string) {
+    const entry = this.bridges.get(peer) ?? { opening: this.open(peer), users: 0 }
+    this.bridges.set(peer, entry)
+    entry.users++
+    let released = false
+    const release = () => {
+      if (released || this.bridges.get(peer) !== entry) return
+      released = true
+      if (--entry.users === 0) {
+        this.bridges.delete(peer)
+        this.release(peer)
+      }
+    }
+    try {
+      const bridge = await entry.opening
+      if (this.bridges.get(peer) !== entry) throw new Error('NETWORK_OFF')
+      return { ...bridge, release }
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+
   async open(peer: string): Promise<WindowBridge> {
     const bridge = await this.send<WindowBridge>('open', peer)
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(bridge.url) || !/^[a-f0-9]{64}$/.test(bridge.key)) {
@@ -181,6 +208,7 @@ export class StudioNetwork {
     this.inactive = reason
     const proc = this.child
     this.child = undefined
+    this.bridges.clear()
     for (const { reject, timer } of this.pending.values()) {
       clearTimeout(timer)
       reject(new Error('NETWORK_OFF'))
