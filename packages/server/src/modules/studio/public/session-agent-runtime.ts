@@ -10,6 +10,7 @@ export interface SessionAgentRuntimeDependencies {
   getHermesUsageStats: (...args: any[]) => Promise<any>
   listHermesSessionSummaries: (...args: any[]) => Promise<any[]>
   listHermesSessionSummaryGroups: (...args: any[]) => Promise<any>
+  listHermesSessionTitles: (...args: any[]) => Promise<Record<string, string>>
   notifyHermesSessionModelChanged: (...args: any[]) => Promise<void>
   stopCodingAgentSessionRun: (...args: any[]) => any
   invalidateCodingAgentSessionRuntime: (...args: any[]) => any
@@ -37,6 +38,7 @@ export const getExactHermesSessionDetailForProfile = (...args: any[]): Promise<a
 export const getHermesUsageStats = (...args: any[]): Promise<any> => configured().getHermesUsageStats(...args)
 export const listHermesSessionSummaries = (...args: any[]): Promise<any[]> => configured().listHermesSessionSummaries(...args)
 export const listHermesSessionSummaryGroups = (...args: any[]): Promise<any> => configured().listHermesSessionSummaryGroups(...args)
+export const listHermesSessionTitles = (...args: any[]): Promise<Record<string, string>> => configured().listHermesSessionTitles(...args)
 export const notifyHermesSessionModelChanged = (...args: any[]): Promise<void> => configured().notifyHermesSessionModelChanged(...args)
 export const stopCodingAgentSessionRun = (...args: any[]) => configured().stopCodingAgentSessionRun(...args)
 export const invalidateCodingAgentSessionRuntime = (...args: any[]) => configured().invalidateCodingAgentSessionRuntime(...args)
