@@ -2,11 +2,12 @@ import { app, BrowserWindow, ipcMain, MessageChannelMain, shell, type IpcMainInv
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
+import { DeviceTerminals, type TerminalQuery } from './device-terminals'
 import { readDeviceSessions, type DeviceQuery } from './device-sessions'
 import type { DeviceLogins } from './device-login'
 import { prepareDeviceLogin } from './device-login-handoff'
 import type { DesktopRemoteDevices } from './remote-devices'
-import { controlProxies, StudioNetwork, type StudioNetworkState } from './studio-network'
+import { controlProxies, peerServerUrl, StudioNetwork, type StudioNetworkState } from './studio-network'
 import { isTrustedDesktopAppUrl } from './window-open-policy'
 
 interface Context {
@@ -66,6 +67,13 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     windows.clear()
   })
 
+  const terminals = logins && new DeviceTerminals(logins, network)
+  let permissionVersion = 0
+  function resetTerminals() {
+    permissionVersion++
+    terminals?.reset()
+  }
+
   function disconnect() {
     network.stop()
     devices().networkUserId = undefined
@@ -82,6 +90,12 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
   ipcMain.handle('hermes-desktop:studio-network', async (event, op: unknown, token: unknown, peer: unknown, value: unknown, savedId: unknown) => {
     const origin = localOrigin(event)
     const current = generation
+    if (op === 'reset-terminals') return resetTerminals()
+    const version = permissionVersion
+    if (op === 'terminal' && value === false && typeof peer === 'string') {
+      permissionVersion++
+      terminals?.revoke(peer)
+    }
     if (typeof token !== 'string' || !token || token.length > 8192) throw new Error('NETWORK_FORBIDDEN')
     if (op === 'resume' && (network.running || !devices().networkUserId)) return
     const starting = op === 'start' || op === 'resume'
@@ -113,6 +127,14 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     }
     if (op !== 'open') {
       const state = await network.state(op === 'login' ? url => shell.openExternal(url) : undefined)
+      // A discovered peer replaces its manual alias in the device list. Never
+      // leave a hidden grant in effect or transfer it to a different identity.
+      const peerUrls = new Set(state.peers.map(device => peerServerUrl(device.ip)))
+      if (peerUrls.size && terminals && current === generation) {
+        for (const device of devices().state().devices) {
+          if (peerUrls.has(device.serverUrl)) terminals.revoke('manual:' + device.id)
+        }
+      }
       if (op === 'rename' || op === 'save-login') {
         const device = state.peers.find(item => item.id === peer)
         if (!device || generation !== current || origin !== localOrigin(event)) throw new Error('REMOTE_DEVICE_NOT_FOUND')
@@ -122,8 +144,19 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
           logins.save({ peerId: device.id }, value)
         }
       }
+      if (op === 'terminal' && value === true) {
+        if (!auth.user.id || !terminals || version !== permissionVersion || generation !== current
+          || typeof peer !== 'string' || origin !== localOrigin(event)) throw new Error('NETWORK_FORBIDDEN')
+        const saved = devices().state().devices.find(d => 'manual:' + d.id === peer)
+        const node = state.peers.find(d => 'peer:' + d.id === peer && d.online && !d.unreachable)
+        if (saved?.hasLogin && !peerUrls.has(saved.serverUrl) && saved.serverUrl !== origin && new URL(saved.serverUrl).origin === saved.serverUrl) {
+          terminals.allow(peer, auth.user.id, saved)
+        } else if (node) {
+          terminals.allow(peer, auth.user.id, { peerId: node.id }, lifetime.signal)
+        } else throw new Error('REMOTE_DEVICE_NOT_FOUND')
+      }
       const reconnect = !!auth.user.id && auth.user.id === devices().networkUserId
-      return { ...state, reconnect, peers: state.peers.map(item => ({
+      return { ...state, reconnect, terminalDevices: auth.user.id ? terminals?.enabled(auth.user.id) : [], peers: state.peers.map(item => ({
         ...item, name: devices().peerAlias(item), hasLogin: logins?.has({ peerId: item.id }),
       })) }
     }
@@ -204,10 +237,13 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
   }
 
   return {
-    async queryDevices(query: DeviceQuery) {
+    resetTerminals,
+    async queryDevices(query: DeviceQuery | TerminalQuery, signal: AbortSignal) {
       const { localURL } = context()
       if (!localURL || !logins) throw new Error('DEVICE_UNAVAILABLE')
-      const result = await readDeviceSessions(query, devices(), logins, network, lifetime.signal, localURL)
+      if ('scope' in query) return terminals?.request(query, signal)
+      const enabled = query.action === 'list' && query.userId ? terminals?.enabled(query.userId) : undefined
+      const result = await readDeviceSessions(query, devices(), logins, network, lifetime.signal, localURL, enabled)
       if (context().localURL !== localURL) throw new Error('DEVICE_UNAVAILABLE')
       return result
     },
@@ -215,7 +251,7 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
       state: () => menuRequest('state'),
       open: async (peer: string) => { await menuRequest('open', peer) },
     },
-    stop: () => network.stop(),
+    stop: () => { resetTerminals(); network.stop() },
     disconnect,
     refreshNames() {
       for (const { window, peer } of windows.values()) {

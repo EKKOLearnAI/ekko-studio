@@ -339,7 +339,7 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
         { name: 'ekko-studio-api', toolset: 'api' },
         { name: 'ekko-studio-plugins', toolset: 'plugins' },
         { name: 'ekko-studio-browser', toolset: 'browser' },
-        { name: 'ekko-studio-devices', toolset: 'devices' },
+        { name: 'ekko-studio-devices', toolset: 'devices', timeout: 660 },
         { name: 'ekko-studio-use', toolset: 'use', timeout: 1860 },
         { name: 'ekko-studio-interaction', toolset: 'plan' },
       ]

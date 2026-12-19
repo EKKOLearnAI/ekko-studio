@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     rename: (peer: string, name: string, savedId?: string) => ipcRenderer.invoke(
       'hermes-desktop:studio-network', 'rename', localStorage.getItem(API_KEY_LS), peer, name, savedId,
     ),
+    setTerminal: (id: string, enabled: boolean) => ipcRenderer.invoke(
+      'hermes-desktop:studio-network', 'terminal', localStorage.getItem(API_KEY_LS), id, enabled,
+    ),
+    resetTerminals: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'reset-terminals'),
     saveLogin: (peer: string, login: DeviceCredentials | null) => ipcRenderer.invoke(
       'hermes-desktop:studio-network', 'save-login', localStorage.getItem(API_KEY_LS), peer, login,
     ),

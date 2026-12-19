@@ -502,6 +502,7 @@ async function handleResetDefaultLogin() {
   showMainWindow()
 
   try {
+    studioNetwork.resetTerminals()
     studioNetwork.disconnect()
     await clearWebLoginSession()
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1276,7 +1277,7 @@ const studioNetwork = registerStudioNetwork(webUiHome(), () => ({
   contents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   localURL: activeRemoteServerUrl || isResettingLogin || appLifecycle.isQuitting ? null : serverUrl,
 }), desktopRemoteDevices, deviceLogins)
-setDeviceQueryHandler(studioNetwork.queryDevices)
+setDeviceQueryHandler(studioNetwork.queryDevices, studioNetwork.resetTerminals)
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,

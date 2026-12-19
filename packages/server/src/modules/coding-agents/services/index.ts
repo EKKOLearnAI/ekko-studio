@@ -1159,6 +1159,12 @@ function managedHermesMcpServerConfig(
     delete server.type
     delete server.transport
   }
+  if (toolset === 'devices') {
+    // Ten-minute command timeout plus sign-in and transport headroom.
+    if (agentId === 'codex' || agentId === 'grok') server.tool_timeout_sec = Math.max(660, Number(server.tool_timeout_sec) || 0)
+    if (agentId === 'dsh') server.toolCallTimeoutMs = Math.max(660_000, Number(server.toolCallTimeoutMs) || 0)
+    if (['claude-code', 'opencode', 'cursor', 'antigravity'].includes(agentId)) server.timeout = Math.max(660_000, Number(server.timeout) || 0)
+  }
   if (toolset === 'plan') {
     const env = server.env as Record<string, string> | undefined
     if (env?.[HERMES_MCP_MANAGED_ENV_KEY] === '1') {
@@ -1460,7 +1466,7 @@ function codexMcpConfigToml(
     if (Array.isArray(server.args) && server.args.length) lines.push(`args = ${tomlStringArray(server.args.map(String))}`)
     if (disabledManaged.has(item.name)) lines.push('enabled = false')
     lines.push(`startup_timeout_sec = ${typeof server.startup_timeout_sec === 'number' ? server.startup_timeout_sec : 120}`)
-    if (item.toolset === 'use' || item.toolset === 'plan') lines.push(`tool_timeout_sec = ${Math.max(360, Number(server.tool_timeout_sec) || 0)}`)
+    if (item.toolset === 'devices' || item.toolset === 'use' || item.toolset === 'plan') lines.push(`tool_timeout_sec = ${Math.max(360, Number(server.tool_timeout_sec) || 0)}`)
     if (server.env && typeof server.env === 'object' && !Array.isArray(server.env)) {
       lines.push(`env = ${tomlInlineStringTable(server.env as Record<string, string>)}`)
     }

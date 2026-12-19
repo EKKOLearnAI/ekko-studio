@@ -209,6 +209,7 @@ export interface StudioNetworkDevice {
 }
 
 export interface StudioNetworkState {
+  terminalDevices?: string[]
   phase: 'off' | 'starting' | 'login' | 'approval' | 'online' | 'failed' | 'timeout'
   reconnect?: boolean
   network?: string
@@ -223,6 +224,8 @@ export interface HermesDesktopBridge {
     start: () => Promise<StudioNetworkState>
     login: () => Promise<StudioNetworkState>
     stop: () => Promise<StudioNetworkState>
+    setTerminal?: (id: string, enabled: boolean) => Promise<StudioNetworkState>
+    resetTerminals?: () => Promise<void>
     saveLogin?: (peer: string, login: DeviceCredentials | null) => Promise<StudioNetworkState>
     rename?: (peer: string, name: string, savedId?: string) => Promise<StudioNetworkState>
     open: (peer: string) => Promise<void>

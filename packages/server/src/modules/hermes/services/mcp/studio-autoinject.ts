@@ -193,6 +193,7 @@ function managedConfig(
 
   return {
     ...managedCommandConfig(toolset, bundledScript),
+    ...(toolset === 'devices' ? { timeout: 660 } : {}),
     ...(toolset === 'use' ? { timeout: MANAGED_USE_MCP_TIMEOUT_SECONDS } : {}),
     env,
     enabled: true,

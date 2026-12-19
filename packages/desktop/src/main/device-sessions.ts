@@ -3,7 +3,7 @@ import type { DesktopRemoteDevices } from './remote-devices'
 import { peerServerUrl, type StudioNetwork } from './studio-network'
 
 export type DeviceQuery =
-  | { action: 'list' }
+  | { action: 'list'; userId?: number }
   | { action: 'sessions'; device_id: string; offset: number; limit: number; remote_profile?: string }
   | { action: 'context'; device_id: string; remote_session_id: string }
 
@@ -109,7 +109,7 @@ async function read(target: Target, query: DeviceQuery, logins: DeviceLogins, ne
 }
 
 export async function readDeviceSessions(query: DeviceQuery, devices: Pick<DesktopRemoteDevices, 'state' | 'peerName'>,
-  logins: DeviceLogins, network: Pick<StudioNetwork, 'state' | 'acquire'>, lifetime: AbortSignal, localURL: string) {
+  logins: DeviceLogins, network: Pick<StudioNetwork, 'state' | 'acquire'>, lifetime: AbortSignal, localURL: string, terminalDevices?: string[]) {
   const id = query.action === 'list' ? undefined : query.device_id
   const targets: Target[] = []
   const peerId = id?.startsWith('peer:') ? id.slice('peer:'.length) : undefined
@@ -141,5 +141,8 @@ export async function readDeviceSessions(query: DeviceQuery, devices: Pick<Deskt
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker))
-  return { count: results.size, devices: targets.map(t => results.get(t.device_id)).filter(Boolean) }
+  const visible = targets.map(t => results.get(t.device_id)).filter(Boolean)
+  return { count: results.size, devices: terminalDevices ? visible.map(device => ({
+    ...device, terminal_enabled: terminalDevices.includes(device!.device_id),
+  })) : visible }
 }

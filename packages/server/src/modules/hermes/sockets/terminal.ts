@@ -1,4 +1,5 @@
 import { pty, findShell, canOpenTerminal, resolveTerminalCwd } from '../services/terminal/runtime'
+import { attachDeviceTerminal, DEVICE_TERMINAL_PROTOCOL, DEVICE_TERMINAL_LIMIT } from '../services/terminal/device-terminal'
 import { WebSocketServer } from 'ws'
 import type { IncomingMessage, Server as HttpServer } from 'http'
 import type { Duplex } from 'stream'
@@ -95,10 +96,12 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
       return
     }
 
-    // Auth check
-    if (await isAuthEnabled()) {
-      const token = url.searchParams.get('token') || ''
-      const user = await authenticateUserToken(token)
+    // Device clients never send credentials in a URL. Require a real
+    // interactive administrator even on installations with optional auth.
+    const managed = req.headers['sec-websocket-protocol'] === DEVICE_TERMINAL_PROTOCOL
+    const token = managed ? /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || '' : url.searchParams.get('token') || ''
+    if (managed || await isAuthEnabled()) {
+      const user = await authenticateUserToken(token, managed)
       if (!user) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
         socket.destroy()
@@ -112,6 +115,17 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
+      if (managed) {
+        // One cap across all callers and aliases of this Studio server.
+        if ([...wss.clients].filter(client => client.protocol === DEVICE_TERMINAL_PROTOCOL).length > DEVICE_TERMINAL_LIMIT) {
+          ws.close(1000, 'limit')
+          return
+        }
+        try {
+          attachDeviceTerminal(ws, async () => canOpenTerminal(await authenticateUserToken(token, true)))
+        } catch { ws.close(1011, 'unavailable') }
+        return
+      }
       wss.emit('connection', ws, req)
     })
   }

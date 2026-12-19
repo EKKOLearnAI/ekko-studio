@@ -7,11 +7,13 @@ async function setup(page: Page, password = false, role = 'super_admin') {
     const devices = [{ id: 'desk', name: '工作室电脑', serverUrl: 'https://studio.example.com' }]
     let localName: string | undefined
     const automatic = new Set<string>()
+    const terminals = new Set<string>()
     const aliases: Record<string, string> = {}
     const list = () => ({ localName, activeDeviceId: null, activeServerUrl: null,
       devices: devices.map(device => ({ ...device, hasLogin: automatic.has(device.id) })) })
     let phase = sessionStorage.getItem('networkPhase') || 'off'
-    const state = () => phase !== 'online' ? { phase, peers: [] } : {
+    const state = () => phase !== 'online' ? { phase, peers: [], terminalDevices: [...terminals] } : {
+      terminalDevices: [...terminals],
       phase, network: 'Ekko Lab', self: { id: 'local', name: 'mac-mini', ip: '100.86.32.18', online: true },
       peers: [
         {
@@ -51,6 +53,12 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         },
         studioNetwork: {
           state,
+          setTerminal: (id: string, enabled: boolean) => {
+            if (enabled) terminals.add(id)
+            else terminals.delete(id)
+            calls.push('terminal:' + id + ':' + enabled)
+            return state()
+          },
           saveLogin: (id: string, login: any) => {
             if (login) automatic.add(id)
             else automatic.delete(id)
@@ -210,6 +218,36 @@ test('automatic sign-in is opt-in, editable and forgettable per manual device an
     await page.getByRole('button', { name: '清除登录信息' }).click()
     await expect(row.getByText('自动登录', { exact: true })).toBeVisible()
   }
+})
+
+test('AI terminal access is opt-in per device, requires confirmation and can be revoked immediately', async ({ page }, testInfo) => {
+  await setup(page)
+  const row = page.getByTestId('remote-device-desk')
+  const toggle = row.getByRole('checkbox', { name: '允许 AI 使用远程终端' })
+  await expect(toggle).toHaveCount(0)
+  await row.getByText('自动登录', { exact: true }).click()
+  await page.locator('#device-login-username').fill('tester')
+  await page.locator('#device-login-password').fill('example')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  const dialog = page.locator('.n-dialog')
+  await expect(dialog).toContainText('执行系统命令')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.n-dialog__icon')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '允许使用' })).toHaveClass(/n-button--primary-type/)
+  await expect(page.getByText('已保存登录信息')).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('terminal-confirm.png'), animations: 'disabled' })
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await dialog.getByText('允许使用').click()
+  await expect(toggle).toBeChecked()
+  await expect(dialog).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('terminal-enabled.png'), animations: 'disabled' })
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => (window as any).calls)).toEqual(['terminal:manual:desk:true', 'terminal:manual:desk:false'])
 })
 
 test('refresh and page reload update Tailscale availability and the open action', async ({ page }) => {

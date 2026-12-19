@@ -1982,14 +1982,18 @@ themeZipImport.responses = {
 
 const deviceSessions = openapi.paths['/api/desktop/device-sessions']?.post
 if (deviceSessions) {
-  deviceSessions.summary = 'Discover connected Studio devices, browse conversations or import a local copy'
-  deviceSessions.description = 'Requires a local Desktop super administrator or their authenticated run. list returns count and devices with working automatic login. sessions uses device_id and returns a page. context and import require device_id and remote_session_id. Only explicitly requested imports create a new session in the local Profile, using the full visible transcript without tools or attachments.'
+  deviceSessions.summary = 'Discover Studio devices, browse and import sessions or use an authorized terminal'
+  deviceSessions.description = 'Requires a local Desktop super administrator or their authenticated run. list returns count and devices with working automatic login. sessions uses device_id and returns a page. context and import require device_id and remote_session_id. Only explicitly requested imports create a new session in the local Profile, using the full visible transcript without tools or attachments. Terminal operations require a chat-bound run or the current private context_id, separate Desktop consent for device_id and a remote administrator. One terminal per chat and device, closed after five idle minutes. terminal_exec opens on demand and requires command.'
   deviceSessions.requestBody = { required: true, content: { 'application/json': { schema: {
     type: 'object', additionalProperties: false, required: ['action'],
     properties: {
-      action: { type: 'string', enum: ['list', 'sessions', 'context', 'import'] },
+      action: { type: 'string', enum: ['list', 'sessions', 'context', 'import', 'terminal_open', 'terminal_exec', 'terminal_close'] },
       device_id: { type: 'string', description: 'Opaque identifier returned by list.' },
       remote_session_id: { type: 'string', description: 'Identifier returned by sessions.' },
+      context_id: { type: 'string', description: 'Current turn identity for shared-profile terminal calls.' },
+      terminal_id: { type: 'string', description: 'Optional terminal identity guard for exec or close.' },
+      command: { type: 'string', minLength: 1, maxLength: 8192 },
+      timeout_ms: { type: 'integer', minimum: 1000, maximum: 600000, default: 30000 },
       remote_profile: { type: 'string', description: 'Optional Profile filter for sessions.' },
       offset: { type: 'integer', minimum: 0, maximum: 1000000, default: 0 },
       limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
@@ -1997,6 +2001,8 @@ if (deviceSessions) {
     },
   } } } }
   deviceSessions.responses['403'] = { description: 'Local Desktop administrator required' }
+  deviceSessions.responses['409'] = { description: 'Terminal busy, closed, cancelled or at capacity' }
+  deviceSessions.responses['504'] = { description: 'Command timed out and the terminal closed' }
   deviceSessions.responses['422'] = { description: 'The session has no visible conversation to import' }
   deviceSessions.responses['502'] = { description: 'Remote device, login or session unavailable' }
   deviceSessions.responses['503'] = { description: 'Desktop device service unavailable' }

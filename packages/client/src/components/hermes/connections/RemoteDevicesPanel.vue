@@ -151,6 +151,44 @@ function hasLogin(row: StudioDeviceRow) {
   return (row.peer ?? row.saved)?.hasLogin
 }
 
+function terminalDevice(row: StudioDeviceRow) {
+  return row.peer ? 'peer:' + row.peer.id : 'manual:' + row.saved?.id
+}
+
+function terminalEnabled(row: StudioDeviceRow) {
+  return !!net.value.terminalDevices?.includes(terminalDevice(row))
+}
+
+function toggleTerminal(row: StudioDeviceRow) {
+  const id = terminalDevice(row)
+  const enabled = !terminalEnabled(row)
+  const update = async () => {
+    if (!network?.setTerminal) return
+    clearTimeout(poll)
+    const request = ++revision
+    busy.value = true
+    openErrors.value.delete(row.key)
+    try {
+      const result = await network.setTerminal(id, enabled)
+      if (request === revision) net.value = result
+    } catch (cause) {
+      openErrors.value.set(row.key, errorMessage(cause))
+    } finally {
+      busy.value = false
+      if (request === revision) scheduleNetworkPoll()
+    }
+  }
+  if (!enabled) return update()
+  dialog.create({
+    showIcon: false,
+    title: t('studioNetwork.terminal') + ' · ' + row.name,
+    content: t('studioNetwork.terminalHint') + (row.saved?.serverUrl.startsWith('http:') && !row.peer
+      ? ' ' + t('studioNetwork.httpWarning') : ''),
+    positiveText: t('studioNetwork.allowTerminal'), negativeText: t('common.cancel'),
+    onPositiveClick: update,
+  })
+}
+
 async function save(forget = false) {
   formError.value = ''
   const row = loginRow.value
@@ -173,6 +211,7 @@ async function save(forget = false) {
       }
     } else if (row?.saved && !row.peer && bridge.saveLogin) {
       state.value = await bridge.saveLogin(row.saved.id, login)
+      net.value.terminalDevices = net.value.terminalDevices?.filter(id => id !== terminalDevice(row))
     } else if (row) {
       throw new Error('REMOTE_DEVICE_NOT_FOUND')
     } else if (target?.peerId && network?.rename) {
@@ -297,6 +336,11 @@ onUnmounted(() => {
             </NTag>
           </div>
           <p class="remote-url" dir="ltr">{{ row.address }}</p>
+          <NCheckbox
+            v-if="network?.setTerminal && hasLogin(row)"
+            :checked="terminalEnabled(row)" :disabled="disabled || netBusy || (!terminalEnabled(row) && row.peer?.online === false)"
+            @update:checked="toggleTerminal(row)"
+          >{{ t('studioNetwork.terminal') }}</NCheckbox>
           <p v-if="openErrors.has(row.key)" role="alert" class="open-error">{{ openErrors.get(row.key) }}</p>
           <p v-if="row.saved && state?.activeDeviceId === row.saved.id" class="remote-hint">{{ t('remoteDevices.activeHint') }}</p>
         </div>

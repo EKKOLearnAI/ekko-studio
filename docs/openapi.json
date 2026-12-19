@@ -4420,8 +4420,8 @@
         "tags": [
           "Studio Devices"
         ],
-        "summary": "Discover connected Studio devices, browse conversations or import a local copy",
-        "description": "Requires a local Desktop super administrator or their authenticated run. list returns count and devices with working automatic login. sessions uses device_id and returns a page. context and import require device_id and remote_session_id. Only explicitly requested imports create a new session in the local Profile, using the full visible transcript without tools or attachments.",
+        "summary": "Discover Studio devices, browse and import sessions or use an authorized terminal",
+        "description": "Requires a local Desktop super administrator or their authenticated run. list returns count and devices with working automatic login. sessions uses device_id and returns a page. context and import require device_id and remote_session_id. Only explicitly requested imports create a new session in the local Profile, using the full visible transcript without tools or attachments. Terminal operations require a chat-bound run or the current private context_id, separate Desktop consent for device_id and a remote administrator. One terminal per chat and device, closed after five idle minutes. terminal_exec opens on demand and requires command.",
         "operationId": "requestDeviceSessions",
         "security": [
           {
@@ -4441,6 +4441,9 @@
           "403": {
             "description": "Local Desktop administrator required"
           },
+          "409": {
+            "description": "Terminal busy, closed, cancelled or at capacity"
+          },
           "422": {
             "description": "The session has no visible conversation to import"
           },
@@ -4449,6 +4452,9 @@
           },
           "503": {
             "description": "Desktop device service unavailable"
+          },
+          "504": {
+            "description": "Command timed out and the terminal closed"
           }
         },
         "requestBody": {
@@ -4468,7 +4474,10 @@
                       "list",
                       "sessions",
                       "context",
-                      "import"
+                      "import",
+                      "terminal_open",
+                      "terminal_exec",
+                      "terminal_close"
                     ]
                   },
                   "device_id": {
@@ -4478,6 +4487,25 @@
                   "remote_session_id": {
                     "type": "string",
                     "description": "Identifier returned by sessions."
+                  },
+                  "context_id": {
+                    "type": "string",
+                    "description": "Current turn identity for shared-profile terminal calls."
+                  },
+                  "terminal_id": {
+                    "type": "string",
+                    "description": "Optional terminal identity guard for exec or close."
+                  },
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000,
+                    "default": 30000
                   },
                   "remote_profile": {
                     "type": "string",

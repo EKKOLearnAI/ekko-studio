@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
+import { DeviceLogins } from '../../packages/desktop/src/main/device-login'
 
 const handle = vi.fn()
 const openExternal = vi.fn()
@@ -33,6 +34,7 @@ function fixture(onTestFinished: (fn: () => void) => void) {
   vi.stubGlobal('fetch', request)
   const resolveProxy = vi.fn(async () => 'DIRECT')
   let phase = 'online'
+  const peers: { id: string; name: string; ip: string; online: boolean }[] = []
   const helper = () => {
     const proc = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
@@ -40,25 +42,49 @@ function fixture(onTestFinished: (fn: () => void) => void) {
     })
     proc.stdin.on('data', chunk => {
       const { id } = JSON.parse(chunk.toString())
-      const result = { phase, peers: [], authURL: 'https://login.tailscale.com/a/fixture' }
+      const result = { phase, peers, authURL: 'https://login.tailscale.com/a/fixture' }
       proc.stdout.write(JSON.stringify({ id, result }) + '\n')
     })
     return proc
   }
   vi.mocked(spawn).mockImplementation(helper as any)
-  function boot(port = 8748) {
+  function boot(port = 8748, logins?: DeviceLogins) {
     const devices = new DesktopRemoteDevices({
-      home, activeServerUrl: null, checkReady: vi.fn(), focusInstance: vi.fn(), openInstance: vi.fn(),
+      home, logins, activeServerUrl: null, checkReady: vi.fn(), focusInstance: vi.fn(), openInstance: vi.fn(),
     })
     const localURL = 'http://127.0.0.1:' + port
     const contents = { mainFrame: { url: localURL + '/#/home' }, session: { resolveProxy } }
-    const desktop = registerStudioNetwork(home, () => ({ localURL, contents: contents as any }), () => devices)
+    const desktop = registerStudioNetwork(home, () => ({ localURL, contents: contents as any }), () => devices, logins)
     const invoke = handle.mock.lastCall![1]
-    const call = (op: string, token = 'fixture') => invoke({ sender: contents, senderFrame: contents.mainFrame }, op, token)
+    const call = (op: string, token = 'fixture', ...args: unknown[]) => invoke({ sender: contents, senderFrame: contents.mainFrame }, op, token, ...args)
     return { ...desktop, call, devices }
   }
-  return { home, boot, request, resolveProxy, auth, report: (next: string) => { phase = next } }
+  return { home, boot, request, resolveProxy, auth, peers, report: (next: string) => { phase = next } }
 }
+
+it('checks the local admin and drops terminal grants on logout or when a manual device merges into a peer', async ({ onTestFinished }) => {
+  const { boot, home, auth, peers } = fixture(onTestFinished)
+  const logins = new DeviceLogins(home, home)
+  const { call, devices, stop } = boot(8748, logins)
+  onTestFinished(stop)
+  const login = { username: 'tester', password: 'fixture' }
+  const [device] = devices.add({ name: 'remote', serverUrl: 'http://100.86.32.19:8748', login }).devices
+  const id = 'manual:' + device.id
+  const allow = () => call('terminal', 'fixture', id, true)
+  auth.user.role = 'admin'
+  await expect(allow()).rejects.toThrow('NETWORK_FORBIDDEN')
+  auth.user.role = 'super_admin'
+  expect((await allow()).terminalDevices).toEqual([id])
+  await call('reset-terminals')
+  expect((await call('state')).terminalDevices).toEqual([])
+  await allow()
+  peers.push({ id: 'peer', ip: '100.86.32.19', name: 'laptop', online: true })
+  logins.save({ peerId: 'peer' }, login)
+  expect((await call('start')).terminalDevices).toEqual([])
+  await expect(allow()).rejects.toThrow('REMOTE_DEVICE_NOT_FOUND')
+  expect((await call('terminal', 'fixture', 'peer:peer', true)).terminalDevices).toEqual(['peer:peer'])
+  expect((await call('stop')).terminalDevices).toEqual([])
+})
 
 it('restores a successful join on the new port, but never infers consent from a node directory or a manual stop', async ({ onTestFinished }) => {
   vi.useFakeTimers()
