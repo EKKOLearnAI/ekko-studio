@@ -3660,6 +3660,13 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_47_1: "Un clic droit sur une image en aperçu dans une discussion, une pièce jointe, un workflow ou le panneau de fichiers permet de la télécharger. L’aperçu reste ouvert. (#4062)",
+    new_0_8_47_2: "Lorsque Hermes s’exécute sur ordinateur, Python n’écrit plus de cache de bytecode dans les ressources signées de l’application. (#4070)",
+    new_0_8_47_3: "Après un changement de profil dans la barre latérale, les nouvelles discussions et la liste des sessions utilisent le profil choisi. Les anciens liens et formulaires enregistrés ne reprennent plus le modèle ni les identifiants saisis dans le profil précédent. (#4073)",
+    new_0_8_47_4: "Sur ordinateur, la connexion automatique se configure par appareil Studio. Les superadministrateurs locaux peuvent demander à l’IA de parcourir les sessions des appareils connectés et de copier le texte de l’utilisateur et de l’assistant dans le profil actif. (#4082)",
+    new_0_8_47_5: "Les terminaux distants sont désactivés par défaut. Après mise à jour et connexion en superadministrateur des deux côtés, l’accès de l’IA au terminal peut être accordé par appareil en connexion automatique. Il vaut pour la connexion en cours et sa révocation ferme les terminaux. (#4082)",
+    new_0_8_47_6: "L’application de bureau et le Web partagent la liste des modèles des agents de codage intégrés enregistrée sur le serveur. Elle est conservée après un redémarrage ou un échec d’actualisation. Actualisez-la après avoir changé de compte CLI. (#4083)",
+    new_0_8_47_7: "Lors de la création d’un profil Hermes, Studio attend désormais jusqu’à 3 minutes au lieu de 15 secondes. Les extensions par défaut ont davantage de temps pour s’installer, ce qui réduit les expirations de délai pouvant laisser le nom du profil déjà pris au prochain essai. (#4085)",
     new_0_8_46_1: "Dans les discussions individuelles, la file peut insérer du texte en toute sécurité après les outils des agents compatibles, ou interrompre et insérer immédiatement. Les icônes et états sont améliorés ; AGY exige la version 1.5.31 et un Hook prêt. (#4055, #4056, #4058)",
     new_0_8_46_2: "Les suggestions de tâche Bot essaient d’abord une insertion sûre, également disponible manuellement dans les détails. Les messages non pris en charge ou refusés restent en attente ; une livraison incertaine ne déclenche pas de renvoi automatique. (#4059)",
     new_0_8_46_3: "Le propriétaire d’un appareil appairé peut accéder depuis le navigateur de l’App à tout port TCP valide de l’adresse de boucle locale de l’ordinateur, y compris aux services locaux sans authentification distincte. (#4054)",
