@@ -3660,6 +3660,12 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_47_1: "Bildvorschauen in Chats, Anhängen, Workflows und im Dateibereich lassen sich per Rechtsklick herunterladen. Die Vorschau bleibt danach geöffnet. (#4062)",
+    new_0_8_47_2: "Beim Ausführen von Hermes schreibt Python keine Bytecode-Caches mehr in die signierten Ressourcen der Desktop-App. (#4070)",
+    new_0_8_47_3: "Nach einem Profilwechsel in der Seitenleiste verwenden neue Chats und die Sitzungsliste das gewählte Profil. Alte Links und gespeicherte Formulare übernehmen weder das vorherige Modell noch manuell eingegebene Zugangsdaten. (#4073)",
+    new_0_8_47_4: "Auf dem Desktop lässt sich die automatische Anmeldung für jedes Studio-Gerät einrichten. Lokale Superadmins können die KI Sitzungen verbundener Geräte durchsuchen und den Text von Nutzer und Assistent ins aktuelle Profil kopieren lassen. (#4082)",
+    new_0_8_47_5: "Remote-Terminals sind standardmäßig deaktiviert. Nach Update und Superadmin-Anmeldung auf beiden Geräten kann der KI pro Gerät mit automatischer Anmeldung Terminalzugriff gewährt werden. Die Freigabe gilt für die aktuelle Anmeldung. Ein Widerruf schließt die Terminals. (#4082)",
+    new_0_8_47_6: "Desktop und Web nutzen dieselbe serverseitig gespeicherte Modellliste der integrierten Coding Agents. Neustarts und fehlgeschlagene Aktualisierungen lassen die Liste intakt. Nach einem CLI-Kontowechsel kann sie manuell aktualisiert werden. (#4083)",
     new_0_8_46_1: "In Einzelchats kann die Nachrichtenwarteschlange reinen Text bei kompatiblen Agents nach Abschluss der Tools sicher einfügen oder sofort unterbrechen und einfügen. Symbole und Statusmeldungen wurden verbessert; AGY benötigt Version 1.5.31 und einen bereiten Laufzeit-Hook. (#4055, #4056, #4058)",
     new_0_8_46_2: "Bot-Aufgabenvorschläge versuchen zuerst das sichere Einfügen; in den Aufgabendetails ist es auch manuell möglich. Nicht unterstützte oder ausdrücklich abgelehnte Nachrichten bleiben in der Warteschlange; bei unklarer Zustellung erfolgt kein automatischer Neuversand. (#4059)",
     new_0_8_46_3: "Besitzer gekoppelter Geräte können im App-Browser jeden gültigen TCP-Port der Loopback-Adresse des Computers aufrufen, auch lokale Dienste ohne eigene Anmeldung. (#4054)",

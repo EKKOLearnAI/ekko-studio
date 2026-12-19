@@ -3660,6 +3660,12 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_47_1: "Haz clic derecho en una imagen en la vista previa de chats, adjuntos, flujos de trabajo o el panel de archivos para descargarla sin cerrar la vista previa. (#4062)",
+    new_0_8_47_2: "Al ejecutar Hermes en el escritorio, Python ya no escribe cachés de bytecode en los recursos firmados de la aplicación. (#4070)",
+    new_0_8_47_3: "Al cambiar de perfil en la barra lateral, los chats nuevos y la lista de sesiones usan el perfil seleccionado. Los enlaces antiguos y los formularios guardados ya no recuperan el modelo ni las credenciales manuales del perfil anterior. (#4073)",
+    new_0_8_47_4: "Configura el inicio de sesión automático por dispositivo Studio en el escritorio. Los superadministradores locales pueden pedir a la IA que explore las sesiones de dispositivos conectados y copie el texto del usuario y del asistente al perfil actual. (#4082)",
+    new_0_8_47_5: "Los terminales remotos están desactivados por defecto. Tras actualizar e iniciar sesión como superadministrador en ambos equipos, puedes autorizar a la IA por dispositivo con inicio automático. El permiso dura hasta el fin de la sesión y al revocarlo se cierran los terminales. (#4082)",
+    new_0_8_47_6: "El escritorio y la web comparten la lista de modelos de los agentes de programación integrados guardada en el servidor. Se conserva tras reinicios o fallos de actualización. Puedes actualizarla manualmente al cambiar de cuenta de la CLI. (#4083)",
     new_0_8_46_1: "En chats individuales, la cola puede insertar texto de forma segura cuando terminan las herramientas de agentes compatibles, o interrumpir e insertar de inmediato. Se mejoraron los iconos y estados; AGY requiere la versión 1.5.31 y el Hook de ejecución preparado. (#4055, #4056, #4058)",
     new_0_8_46_2: "Las sugerencias para tareas Bot intentan primero la inserción segura; también se puede solicitar desde los detalles. Los mensajes no admitidos o rechazados siguen en cola y no se reenvían automáticamente si la entrega es incierta. (#4059)",
     new_0_8_46_3: "El propietario de un dispositivo emparejado puede acceder desde el navegador de la App a cualquier puerto TCP válido de la dirección de bucle local del ordenador, incluidos servicios locales sin inicio de sesión propio. (#4054)",

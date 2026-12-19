@@ -175,6 +175,12 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_47_1: "Sohbetlerde, eklerde, iş akışlarında veya dosya panelinde önizlenen bir görseli sağ tıklayarak indirebilirsiniz. Kaydettikten sonra önizleme açık kalır. (#4062)",
+    new_0_8_47_2: "Masaüstünde Hermes çalışırken Python artık imzalı uygulama kaynaklarına bayt kodu önbelleği yazmaz. (#4070)",
+    new_0_8_47_3: "Kenar çubuğundan profil değiştirdiğinizde yeni sohbetler ve oturum listesi seçilen profili kullanır. Eski bağlantılar ve kayıtlı formlar önceki model veya elle girilmiş kimlik bilgilerini taşımaz. (#4073)",
+    new_0_8_47_4: "Masaüstünde her Studio cihazı için otomatik oturum açmayı ayarlayabilirsiniz. Yerel süper yöneticiler yapay zekâdan bağlı cihazlardaki oturumlara göz atmasını ve kullanıcı ile asistanın metnini geçerli profile kopyalamasını isteyebilir. (#4082)",
+    new_0_8_47_5: "Uzak terminaller varsayılan olarak kapalıdır. İki cihazı güncelleyip ikisinde de süper yönetici olarak oturum açtıktan sonra otomatik girişli her cihaz için yapay zekâya terminal izni verebilirsiniz. İzin geçerli oturum boyunca sürer ve geri alındığında terminaller kapanır. (#4082)",
+    new_0_8_47_6: "Masaüstü ve web, yerleşik kodlama ajanlarının sunucuda kayıtlı model listesini paylaşır. Liste yeniden başlatmalar ve başarısız yenilemeler sonrasında korunur. CLI hesabını değiştirince elle yenileyebilirsiniz. (#4083)",
     new_0_8_46_1: "Bire bir sohbetlerde mesaj kuyruğu, uyumlu Agent araçları tamamlandıktan sonra düz metni güvenle ekleyebilir veya yanıtı hemen kesip ekleyebilir. Kuyruk simgeleri ve durumları iyileştirildi; AGY için 1.5.31 ve hazır çalışma zamanı Hook gerekir. (#4055, #4056, #4058)",
     new_0_8_46_2: "Bot görev önerileri önce güvenli eklemeyi dener; görev ayrıntılarından elle de seçilebilir. Desteklenmeyen veya açıkça reddedilen mesajlar kuyrukta kalır; teslimi belirsiz mesajlar otomatik yeniden gönderilmez. (#4059)",
     new_0_8_46_3: "Eşleştirilmiş cihazın sahibi, App tarayıcısından bilgisayarın geri döngü adresindeki geçerli TCP bağlantı noktalarına erişebilir; ayrı oturum koruması olmayan yalnızca yerel hizmetler de dahildir. (#4054)",

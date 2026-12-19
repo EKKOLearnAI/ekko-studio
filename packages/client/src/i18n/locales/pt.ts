@@ -3660,6 +3660,12 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_47_1: "Clique com o botão direito na prévia de uma imagem em conversas, anexos, fluxos de trabalho ou no painel de arquivos para baixá-la. A prévia continua aberta. (#4062)",
+    new_0_8_47_2: "Ao executar o Hermes no desktop, o Python não grava mais caches de bytecode nos recursos assinados do aplicativo. (#4070)",
+    new_0_8_47_3: "Ao trocar de perfil na barra lateral, novas conversas e a lista de sessões usam o perfil selecionado. Links antigos e formulários salvos não reutilizam o modelo nem as credenciais manuais do perfil anterior. (#4073)",
+    new_0_8_47_4: "Configure o login automático por dispositivo Studio no desktop. Superadministradores locais podem pedir à IA que consulte sessões de dispositivos conectados e copie o texto do usuário e do assistente para o perfil atual. (#4082)",
+    new_0_8_47_5: "Os terminais remotos vêm desativados. Após atualizar e entrar como superadministrador nos dois dispositivos, é possível autorizar a IA a usar o terminal de cada dispositivo com login automático. A permissão vale para o login atual e revogá-la fecha os terminais. (#4082)",
+    new_0_8_47_6: "O desktop e a web compartilham a lista de modelos dos agentes de programação integrados salva no servidor. A lista é mantida após reinicializações e falhas de atualização. Atualize-a manualmente ao trocar de conta na CLI. (#4083)",
     new_0_8_46_1: "Em conversas individuais, a fila pode inserir texto com segurança após as ferramentas de agentes compatíveis terminarem ou interromper e inserir imediatamente. Ícones e estados foram melhorados; o AGY exige a versão 1.5.31 e o Hook de execução pronto. (#4055, #4056, #4058)",
     new_0_8_46_2: "Sugestões de tarefas Bot tentam primeiro a inserção segura, também disponível manualmente nos detalhes. Mensagens não suportadas ou recusadas permanecem na fila; entregas incertas não são reenviadas automaticamente. (#4059)",
     new_0_8_46_3: "O proprietário de um dispositivo pareado pode acessar pelo navegador do App qualquer porta TCP válida do endereço de loopback do computador, inclusive serviços locais sem login separado. (#4054)",

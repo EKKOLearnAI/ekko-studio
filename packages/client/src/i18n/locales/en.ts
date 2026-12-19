@@ -4077,6 +4077,12 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_47_1: "Right-click an image preview in chats, attachments, workflows, or the file panel to download it. The preview stays open after saving. (#4062)",
+    new_0_8_47_2: "When the desktop app runs Hermes, Python no longer writes bytecode caches into the signed app’s resources. (#4070)",
+    new_0_8_47_3: "After switching profiles in the sidebar, new chats and the session list use the selected profile. Old links and saved forms no longer carry over the previous model or manually entered credentials. (#4073)",
+    new_0_8_47_4: "Set up automatic sign-in per Studio device on desktop. Local superadmins can ask AI to browse sessions on connected devices and copy the user and assistant text from a conversation into the current profile. (#4082)",
+    new_0_8_47_5: "Remote terminals are off by default. After updating and signing in as a superadmin on both devices, grant AI terminal access per device with automatic sign-in. Access lasts for the current login and revoking it closes the terminals. (#4082)",
+    new_0_8_47_6: "Desktop and web share the server’s saved list of built-in coding agent models. The list survives restarts and failed refreshes. Refresh manually after switching CLI accounts. (#4083)",
     new_0_8_46_1: "In one-to-one chats, the message queue can safely insert plain text after tools finish for compatible agents, or interrupt immediately. Queue icons and status messages are clearer; AGY requires version 1.5.31 and a ready runtime Hook. (#4055, #4056, #4058)",
     new_0_8_46_2: "Bot task suggestions try safe insertion first, and task details offer manual safe insertion. Unsupported or explicitly rejected messages remain queued; uncertain deliveries are not resent automatically. (#4059)",
     new_0_8_46_3: "A paired device owner can use the App browser to access any valid TCP port on the computer’s loopback address, including local-only services without separate login protection. (#4054)",
