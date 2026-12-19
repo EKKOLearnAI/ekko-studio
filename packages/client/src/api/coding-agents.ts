@@ -96,6 +96,7 @@ export interface CodingAgentModelCatalog {
   models: CodingAgentModel[]
   checkedAt: string
   cached: boolean
+  refreshStatus?: Exclude<CodingAgentModelCatalog['status'], 'ready'>
 }
 
 export async function fetchCodingAgentModels(options: { agent?: CodingAgentId; refresh?: boolean; profile?: string } = {}) {

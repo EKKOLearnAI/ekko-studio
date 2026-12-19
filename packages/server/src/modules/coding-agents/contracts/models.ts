@@ -32,6 +32,8 @@ export interface CodingAgentModelCatalog {
   models: CodingAgentModel[]
   checkedAt: string
   cached: boolean
+  /** A picker refresh failed and the server returned the last usable directory. */
+  refreshStatus?: Exclude<CodingAgentModelStatus, 'ready'>
 }
 
 export interface CodingAgentModelsResponse {

@@ -39,8 +39,8 @@ Query parameters:
 
 | Parameter | Meaning |
 | --- | --- |
-| `agent` | Optional Coding Agent ID, such as `codex` or `claude-code`. Omit to discover all agents. Unknown IDs return HTTP 400. |
-| `refresh` | `true` bypasses the result cache; `false` is the default. Concurrent requests for the same agent still share an in-flight discovery. |
+| `agent` | Optional Coding Agent ID, such as `codex` or `claude-code`. Omit to read all directories. Unknown IDs return HTTP 400. |
+| `refresh` | `true` requests live discovery. The default `false` reads Studio's saved directory and discovers missing lists. Concurrent refreshes share a discovery. |
 
 For example, `GET /api/coding-agents/models?agent=codex&refresh=true` returns:
 
@@ -65,6 +65,10 @@ The array preserves the agent registry order. Each entry has its own status:
 other agents' results. An empty list is not evidence that the account is logged
 out; `auth_required` means the native command explicitly rejected authentication.
 An older CLI that does not expose the required protocol returns `unsupported`.
+If a refresh fails or returns no models and Studio has a previous directory,
+the response keeps `status: ready`, `cached: true`, the saved models and their
+original `checkedAt`. The optional `refreshStatus` reports the failure or `empty`.
+Without a saved directory, the response reports the discovery status directly.
 
 `scope` distinguishes an account's `available` directory, the native
 `configured` directory, and a shipped `builtin` directory. Neither a configured
@@ -137,12 +141,19 @@ resolution, Windows command shims and ZCode desktop resources. Runtime scratch
 directories are created under the Studio data home and removed after discovery.
 
 At most three discoveries run concurrently. Each child process has a 20-second
-total deadline and a 4 MiB output limit; cleanup kills its process tree. Successful
-results cache for 60 seconds, failures for 5 seconds, with a bounded in-memory
-cache. Native home/environment changes use different cache identities. Refresh
-after editing credentials or model files to bypass the TTL. No credentials,
+total deadline and a 4 MiB output limit. Cleanup kills its process tree.
+Studio saves the picker directory under `coding-agent/model-catalog` in its
+state directory, keyed by the native runtime and CLI home/configuration paths.
+It survives restarts and has no time limit. Explicit refresh atomically replaces
+the file only when the nonempty list or its public metadata changes. Refresh
+after changing login or configuration in the same CLI home.
+
+Runtime and preset checks never use the file. Live discovery retains its
+bounded in-memory cache for 60 seconds on success or empty results and 5 seconds
+on failure, scoped to the native environment and known local file metadata.
+Neither the saved directory nor the response includes credentials,
 account objects, raw native configuration, CLI diagnostics, prompts or upstream
-provider error bodies are returned by the endpoint.
+provider error bodies.
 
 ### Bot preset saves
 
@@ -181,10 +192,9 @@ the native CLI; an explicit selection applies to this conversation. Choices are
 remembered per agent, separately from scoped-mode settings. Discovery failures
 leave the native default available, and the picker offers a refresh action.
 
-Successful client discoveries are cached per server, Studio account and agent,
-including local storage for page reloads (up to 24 hours). Reopening shows the
-cached directory immediately and revalidates it in the background. Concurrent
-consumers share one request, and failed refreshes retain the last usable list.
+Desktop, Web and App read the same directory when the picker opens. They share
+in-flight reads and keep visible controls populated during a refresh. No native
+directory is restored from client storage. Plugin catalogs remain Profile-scoped.
 Discovery does not block starting a conversation with native defaults or a
 remembered selection. The picker uses one loading indicator on its refresh button.
 

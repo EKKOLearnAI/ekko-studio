@@ -1772,7 +1772,7 @@ openapi.paths['/api/hermes/provider-models'].get = {
 }
 openapi.paths['/api/coding-agents/models'] = { get: {
   tags: ['Coding Agents'], operationId: 'getCodingAgentModels', summary: 'Discover native models for one or all Coding Agents',
-  description: 'Reads native CLI/account/config model directories on this Studio server, independently of Hermes Profiles. No chat prompts are sent. Each agent has its own discovery status; an individual failure does not fail the aggregate request. Successful results cache for 60 seconds and failures for 5 seconds. Refresh bypasses the cache while sharing in-flight requests. Builtin/configured entries do not prove account access. Raw native errors and credentials are never returned.',
+  description: 'Reads the native model directory shared by clients of this Studio server, independently of Hermes Profiles. Each agent and CLI home retains its last nonempty list across restarts without expiry. A missing list or explicit refresh triggers discovery. Empty or failed refreshes keep the saved list and report refreshStatus. Individual failures do not fail the aggregate request. A listed model does not prove account access. No chat prompts are sent. Raw native errors and credentials are never returned.',
   security: [{ BearerAuth: [] }],
   parameters: [
     { name: 'agent', in: 'query', required: false, schema: { type: 'string', enum: codingAgentIds }, description: 'Omit to discover all fourteen agents.' },
@@ -1784,6 +1784,7 @@ openapi.paths['/api/coding-agents/models'] = { get: {
         type: 'object', required: ['agentId', 'name', 'status', 'source', 'scope', 'models', 'checkedAt', 'cached'], properties: {
           agentId: { type: 'string', enum: codingAgentIds }, name: { type: 'string' },
           status: { type: 'string', enum: ['ready', 'empty', 'not_installed', 'auth_required', 'unsupported', 'timeout', 'error'] },
+          refreshStatus: { type: 'string', enum: ['empty', 'not_installed', 'auth_required', 'unsupported', 'timeout', 'error'], description: 'Reason a refresh kept the previous directory. Absent on normal reads and successful refreshes.' },
           source: { type: 'string', enum: ['cli', 'app-server', 'control-protocol', 'sdk', 'acp', 'config'] },
           scope: { type: 'string', enum: ['available', 'configured', 'builtin'] },
           models: { type: 'array', items: nativeModelSchema }, checkedAt: { type: 'string', format: 'date-time' }, cached: { type: 'boolean' },
