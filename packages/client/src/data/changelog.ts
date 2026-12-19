@@ -15,6 +15,7 @@ export const changelog: ChangelogEntry[] = [
       'changelog.new_0_8_47_4',
       'changelog.new_0_8_47_5',
       'changelog.new_0_8_47_6',
+      'changelog.new_0_8_47_7',
     ],
   },
   {

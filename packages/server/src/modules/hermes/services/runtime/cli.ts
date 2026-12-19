@@ -641,7 +641,8 @@ export async function createProfile(name: string, clone?: boolean): Promise<stri
 
   try {
     const { stdout, stderr } = await execHermesWithBin(resolveHermesBin(), args, {
-      timeout: 15000,
+      // Hermes can wait up to 120s for default plugins before finishing profile setup.
+      timeout: 180000,
       ...execOpts,
     })
     return stdout || stderr
