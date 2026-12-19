@@ -4,7 +4,7 @@ import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtim
 
 // In addition to the CLI environment, separate known on-disk login and model changes.
 // Use file metadata only. External keychains and remote account changes are not observable here.
-function catalogFiles(agent: CodingAgentRuntime, env: NodeJS.ProcessEnv): string[] {
+export function catalogFiles(agent: CodingAgentRuntime, env: NodeJS.ProcessEnv): string[] {
   const home = env.HOME!
   const files = (dir: string, ...names: string[]) => names.map(name => join(dir, name))
   const grok = () => [env.GROK_AUTH_PATH || join(env.GROK_HOME!, 'auth.json'), join(env.GROK_HOME!, 'config.toml')]

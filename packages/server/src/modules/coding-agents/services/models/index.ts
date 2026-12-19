@@ -6,6 +6,7 @@ import type { CodingAgentModelCatalog, CodingAgentModelsResponse } from '../../c
 import type { CodingAgentRuntime } from '../../../studio/contracts/agents/runtime'
 import { catalogForPreset, confirmsPreset, type NativeModelSelection } from '../../../studio/public/native-preset-models'
 import { catalogIdentity } from './identity'
+import { createModelDirectory } from './directory'
 import { codexModels } from '../codex/models'
 import { claudeCodeModels } from '../claude-code/models'
 import { piModels } from '../pi/models'
@@ -43,6 +44,7 @@ export interface CodingAgentModelsHost {
 
 /** Native model discovery is global to this server's CLI homes, not Hermes Profiles. */
 export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
+  const directory = createModelDirectory()
   const cache = new Map<string, { result: CodingAgentModelCatalog; expires: number; recent?: CodingAgentModelCatalog }>()
   const pending = new Map<string, { work: Promise<CodingAgentModelCatalog>; startedAt: number }>()
   const queue: Array<() => void> = []
@@ -118,7 +120,7 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
     return { ...structuredClone(result), cached: result === fallback }
   }
 
-  return async function getModels(options: { agent?: string; refresh?: boolean; selection?: NativeModelSelection } = {}): Promise<CodingAgentModelsResponse> {
+  return async function getModels(options: { agent?: string; refresh?: boolean; selection?: NativeModelSelection; forPicker?: boolean } = {}): Promise<CodingAgentModelsResponse> {
     if (options.agent !== undefined && !host.definitions.some(definition => definition.id === options.agent)) {
       throw Object.assign(new Error('Unknown coding agent'), { status: 400 })
     }
@@ -132,6 +134,12 @@ export function createCodingAgentModelDiscovery(host: CodingAgentModelsHost) {
       DSH_HOME: inheritedEnv.DSH_HOME || join(home, '.dsh'),
     }
     const definitions = host.definitions.filter(definition => !options.agent || definition.id === options.agent)
-    return { agents: await Promise.all(definitions.map(definition => catalog(definition, env, options.refresh === true, options.selection))) }
+    const agents = await Promise.all(definitions.map(definition => {
+      if (options.forPicker && !options.selection) {
+        return directory(host.dataHome(), definition, env, options.refresh === true, () => catalog(definition, env, true))
+      }
+      return catalog(definition, env, options.refresh === true, options.selection)
+    }))
+    return { agents }
   }
 }

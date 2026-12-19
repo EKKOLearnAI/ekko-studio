@@ -12,7 +12,7 @@ export async function models(ctx: Context) {
   }
   try {
     ctx.set('Cache-Control', 'no-store')
-    ctx.body = await getCodingAgentModels({ agent, refresh: refresh === 'true' })
+    ctx.body = await getCodingAgentModels({ agent, refresh: refresh === 'true', forPicker: true })
   } catch (error: any) {
     ctx.status = error.status === 400 ? 400 : 500
     ctx.body = { error: error.status === 400 ? 'Unknown coding agent' : 'Unable to discover coding agent models' }

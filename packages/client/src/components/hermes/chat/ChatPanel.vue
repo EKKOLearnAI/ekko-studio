@@ -2471,6 +2471,7 @@ async function openSessionModelPicker(sessionId: string | null, event?: MouseEve
     sessionModelValue.value = nativeModelPickerId(newChatNativeCatalog.value?.models, newChatNativeSelection.value.model);
     sessionModelProvider.value = `native:${newChatAgent.value}`;
     showSessionModelPicker.value = true;
+    if (!newChatAgent.value.startsWith("plugin:")) void reloadNewChatNativeModels();
     return;
   }
   const requestedSession =

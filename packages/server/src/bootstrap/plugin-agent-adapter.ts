@@ -20,7 +20,7 @@ configureBuiltinAgents({
     actions: { settings: Boolean(metadata(agent.id)?.config.settings || metadata(agent.id)?.config.mcp), checkUpdate: Boolean(metadata(agent.id)?.installation.updates), upgrade: Boolean(metadata(agent.id)?.installation.updates), remove: Boolean(metadata(agent.id)?.installation.remove), autoUpdate: Boolean(agent.packageName) } })),
   status: async id => { const agent = getCodingAgentDefinition(id); if (!agent) throw new Error('Unknown Agent'); return getCodingAgentStatus(agent) },
   settings: id => ({ name: 'codingAgent.config', params: { agentId: id, section: metadata(id)?.config.settings || metadata(id)?.config.memory ? 'settings' : 'mcp' } }),
-  models: async (id, refresh) => (await getCodingAgentModels({ agent: id, refresh })).agents[0],
+  models: async (id, refresh) => (await getCodingAgentModels({ agent: id, refresh, forPicker: true })).agents[0],
   checkUpdate: async id => {
     const result = await checkAgentUpdateAndPublish(id)
     if (!result.success) throw new Error(result.message || 'Agent update check failed')

@@ -51,7 +51,8 @@ function selectEffort(value: string) {
 <template>
   <div class="native-coding-agent-model-fields">
     <ModelCascader v-if="field !== 'reasoning-effort'" :groups="groups" :provider="`native:${agent}`" :model="nativeModelPickerId(models, model)"
-      :custom-models="{}" :display-name="displayName" :disabled="disabled" @select="selectModel">
+      :custom-models="{}" :display-name="displayName" :disabled="disabled" @select="selectModel"
+      @update:show="shown => shown && !agent.startsWith('plugin:') && reload()">
       <template #trigger="{ show, open, openWithKeyboard }">
         <button type="button" class="native-model-trigger" :disabled="disabled" aria-haspopup="dialog"
           :aria-expanded="show" @click="open" @keydown.down="openWithKeyboard">

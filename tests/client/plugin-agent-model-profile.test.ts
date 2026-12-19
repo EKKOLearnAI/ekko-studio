@@ -27,3 +27,54 @@ it('keeps plugin model catalogs separated by Profile even when the earlier reque
     expect(mocks.fetch).toHaveBeenCalledWith({ agent: 'plugin:omp/omp', refresh: false, profile: 'second' })
   } finally { finishFirst(); scope.stop() }
 })
+
+it('shares active native controls, reads Studio on reopen and shows server fallback without browser storage', async () => {
+  const storage = { getItem: vi.fn(), setItem: vi.fn() }
+  vi.stubGlobal('localStorage', storage)
+  const directory = (id: string, refreshStatus?: string) => ({ agents: [
+    { agentId: 'codex', status: 'ready', models: [{ id, name: id }], refreshStatus },
+  ] })
+  mocks.fetch.mockResolvedValueOnce(directory('first'))
+    .mockResolvedValueOnce(directory('second', 'empty'))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(directory('another-client'))
+  const enabled = ref(true), scope = effectScope()
+  try {
+    const [model, effort] = scope.run(() => ['one', 'two'].map(profile =>
+      useCodingAgentModels(() => 'codex', () => enabled.value, () => profile)))!
+    await nextTick()
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(model.catalog.value?.models[0].id).toBe('first')
+    await model.reload(true)
+    expect(mocks.fetch).toHaveBeenLastCalledWith({ agent: 'codex', refresh: true, profile: undefined })
+    expect(effort.catalog.value?.models[0].id).toBe('second')
+    expect(model.refreshFailed.value).toBe(true)
+    await model.reload(true)
+    expect(model.catalog.value?.models[0].id).toBe('second')
+    enabled.value = false
+    await nextTick()
+    enabled.value = true
+    await nextTick()
+    await nextTick()
+    expect(mocks.fetch).toHaveBeenLastCalledWith({ agent: 'codex', refresh: false, profile: undefined })
+    expect(model.catalog.value?.models[0].id).toBe('another-client')
+    expect(storage.getItem).not.toHaveBeenCalled()
+    expect(storage.setItem).not.toHaveBeenCalled()
+  } finally { scope.stop() }
+})
+
+it('does not lose a manual refresh while an ordinary server read is pending', async () => {
+  const scope = effectScope()
+  const first = Promise.withResolvers<{ agents: unknown[] }>()
+  mocks.fetch.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ agents: [
+    { agentId: 'pi', status: 'ready', models: [{ id: 'updated', name: 'Updated' }] },
+  ] })
+  try {
+    const models = scope.run(() => useCodingAgentModels(() => 'pi', () => true))!
+    const refresh = models.reload(true)
+    first.resolve({ agents: [] })
+    await refresh
+    expect(mocks.fetch).toHaveBeenLastCalledWith({ agent: 'pi', refresh: true, profile: undefined })
+    expect(models.catalog.value?.models[0].id).toBe('updated')
+  } finally { scope.stop() }
+})
