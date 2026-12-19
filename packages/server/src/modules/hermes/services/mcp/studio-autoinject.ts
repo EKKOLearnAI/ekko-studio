@@ -13,6 +13,7 @@ const MANAGED_SERVERS: ReadonlyArray<{ name: string; toolset: string }> = [
   { name: 'ekko-studio-api', toolset: 'api' },
   { name: 'ekko-studio-plugins', toolset: 'plugins' },
   { name: 'ekko-studio-browser', toolset: 'browser' },
+  { name: 'ekko-studio-devices', toolset: 'devices' },
   { name: 'ekko-studio-use', toolset: 'use' },
   { name: 'ekko-studio-interaction', toolset: 'plan' },
 ]
@@ -25,7 +26,6 @@ const LEGACY_SERVER_NAMES = new Set([
   'hermes-studio-api',
   'hermes-studio-browser',
   'hermes-studio-devices',
-  'ekko-studio-devices',
   'hermes-studio-use',
   'hermes-studio-mcp',
   LEGACY_SERVER_NAME,
@@ -193,6 +193,7 @@ function managedConfig(
 
   return {
     ...managedCommandConfig(toolset, bundledScript),
+    ...(toolset === 'devices' ? { timeout: 660 } : {}),
     ...(toolset === 'use' ? { timeout: MANAGED_USE_MCP_TIMEOUT_SECONDS } : {}),
     env,
     enabled: true,

@@ -6,14 +6,18 @@ async function setup(page: Page, password = false, role = 'super_admin') {
     localStorage.setItem('hermes_api_key', 'test.' + btoa(JSON.stringify({ role, sub: '1' })) + '.fixture')
     const devices = [{ id: 'desk', name: '工作室电脑', serverUrl: 'https://studio.example.com' }]
     let localName: string | undefined
+    const automatic = new Set<string>()
+    const terminals = new Set<string>()
     const aliases: Record<string, string> = {}
-    const list = () => ({ localName, activeDeviceId: null, activeServerUrl: null, devices: devices.slice() })
+    const list = () => ({ localName, activeDeviceId: null, activeServerUrl: null,
+      devices: devices.map(device => ({ ...device, hasLogin: automatic.has(device.id) })) })
     let phase = sessionStorage.getItem('networkPhase') || 'off'
-    const state = () => phase !== 'online' ? { phase, peers: [] } : {
+    const state = () => phase !== 'online' ? { phase, peers: [], terminalDevices: [...terminals] } : {
+      terminalDevices: [...terminals],
       phase, network: 'Ekko Lab', self: { id: 'local', name: 'mac-mini', ip: '100.86.32.18', online: true },
       peers: [
         {
-          id: 'laptop', name: aliases.laptop || 'MacBook Pro', ip: '100.86.32.19',
+          id: 'laptop', name: aliases.laptop || 'MacBook Pro', ip: '100.86.32.19', hasLogin: automatic.has('laptop'),
           online: !sessionStorage.laptopStatus, unreachable: sessionStorage.laptopStatus === 'unreachable',
         },
         { id: 'linux', name: aliases.linux || 'Linux', ip: '100.86.32.20', online: false },
@@ -26,7 +30,16 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         isDesktop: true,
         remoteDevices: {
           list,
-          add: (device: any) => { devices.push({ ...device, id: 'new' }); return list() },
+          add: ({ name, serverUrl, login }: any) => {
+            if (login?.username && login?.password) automatic.add('new')
+            devices.push({ name, serverUrl, id: 'new' })
+            return list()
+          },
+          saveLogin: (id: string, login: any) => {
+            if (login) automatic.add(id)
+            else automatic.delete(id)
+            return list()
+          },
           rename: (id: string | null, name: string) => {
             if (id === null) localName = name
             else devices.find(d => d.id === id)!.name = name
@@ -40,6 +53,17 @@ async function setup(page: Page, password = false, role = 'super_admin') {
         },
         studioNetwork: {
           state,
+          setTerminal: (id: string, enabled: boolean) => {
+            if (enabled) terminals.add(id)
+            else terminals.delete(id)
+            calls.push('terminal:' + id + ':' + enabled)
+            return state()
+          },
+          saveLogin: (id: string, login: any) => {
+            if (login) automatic.add(id)
+            else automatic.delete(id)
+            return state()
+          },
           rename: (id: string, name: string, savedId?: string) => {
             aliases[id] = name
             if (savedId) devices.find(d => d.id === savedId)!.name = name
@@ -149,6 +173,81 @@ test('one Studio tab retains saved devices alongside discovered peers and opens 
   await manual.getByRole('button', { name: /删除/ }).click()
   await page.locator('.n-dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(manual).toHaveCount(0)
+})
+
+test('automatic sign-in is opt-in, editable and forgettable per manual device and peer', async ({ page }) => {
+  await setup(page)
+  const username = page.locator('#device-login-username')
+  const password = page.locator('#device-login-password')
+  const eye = page.locator('.n-input').filter({ has: password }).locator('.n-input__eye')
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  await page.getByText('手动添加').click()
+  await page.locator('#remote-device-name').fill('家里电脑')
+  await page.locator('#remote-device-url').fill('http://192.168.1.25:8748')
+  await expect(password).toHaveCount(0)
+  await page.getByRole('checkbox', { name: '自动登录' }).click()
+  await expect(page.getByText(/HTTP 会明文传输密码/)).toBeVisible()
+  await username.fill('tester')
+  await save.click()
+  await expect(page.getByText('请输入用户名和密码')).toBeVisible()
+  await password.fill('example')
+  await expect(password).toHaveAttribute('type', 'password')
+  await eye.click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await eye.click()
+  await expect(password).toHaveAttribute('type', 'password')
+  await expect(password).toHaveValue('example')
+  await save.click()
+  const manual = page.getByTestId('remote-device-new')
+  await expect(manual.getByText('已启用自动登录')).toBeVisible()
+  await page.getByText('开启组网').click()
+  await page.getByText('登录 Tailscale').click()
+  const peer = page.getByTestId('peer-laptop')
+  await peer.getByText('自动登录', { exact: true }).click()
+  await expect(password).toHaveValue('')
+  await expect(page.getByText(/HTTP 会明文传输密码/)).toHaveCount(0)
+  await username.fill('tester')
+  await password.fill('example')
+  await eye.click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await save.click()
+  for (const row of [peer, manual]) {
+    await row.getByText('已启用自动登录').click()
+    await expect(password).toHaveAttribute('type', 'password')
+    await expect(password).toHaveValue('')
+    await page.getByRole('button', { name: '清除登录信息' }).click()
+    await expect(row.getByText('自动登录', { exact: true })).toBeVisible()
+  }
+})
+
+test('AI terminal access is opt-in per device, requires confirmation and can be revoked immediately', async ({ page }, testInfo) => {
+  await setup(page)
+  const row = page.getByTestId('remote-device-desk')
+  const toggle = row.getByRole('checkbox', { name: '允许 AI 使用远程终端' })
+  await expect(toggle).toHaveCount(0)
+  await row.getByText('自动登录', { exact: true }).click()
+  await page.locator('#device-login-username').fill('tester')
+  await page.locator('#device-login-password').fill('example')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  const dialog = page.locator('.n-dialog')
+  await expect(dialog).toContainText('执行系统命令')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.n-dialog__icon')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '允许使用' })).toHaveClass(/n-button--primary-type/)
+  await expect(page.getByText('已保存登录信息')).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('terminal-confirm.png'), animations: 'disabled' })
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await dialog.getByText('允许使用').click()
+  await expect(toggle).toBeChecked()
+  await expect(dialog).toBeHidden()
+  await page.screenshot({ path: testInfo.outputPath('terminal-enabled.png'), animations: 'disabled' })
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => (window as any).calls)).toEqual(['terminal:manual:desk:true', 'terminal:manual:desk:false'])
 })
 
 test('refresh and page reload update Tailscale availability and the open action', async ({ page }) => {

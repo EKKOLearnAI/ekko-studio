@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NAlert, NButton, NEmpty, NForm, NFormItem, NInput, NModal, NTag, useDialog, useMessage } from 'naive-ui'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { NAlert, NButton, NCheckbox, NEmpty, NForm, NFormItem, NInput, NModal, NTag, useDialog, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { desktopBridge, type DesktopRemoteDevice, type DesktopRemoteDevicesState, type StudioNetworkState } from '@/utils/desktop-bridge'
@@ -28,10 +28,25 @@ const loading = ref(true)
 const busy = ref(false)
 const showForm = ref(false)
 const editing = ref<{ id: string | null; peerId?: string }>()
+const form = ref({ name: '', serverUrl: '' })
+const loginRow = ref<StudioDeviceRow>()
+const remember = ref(false)
+const credentials = ref({ username: '', password: '' })
+const showLogin = computed(() => !!loginRow.value || remember.value)
+const plainHttp = computed(() => {
+  if (loginRow.value?.peer) return false
+  try { return new URL(loginRow.value?.address || form.value.serverUrl).protocol === 'http:' }
+  catch { return false }
+})
+watch(showForm, visible => {
+  if (!visible) {
+    credentials.value = { username: '', password: '' }
+    remember.value = false
+  }
+})
 const localName = computed(() => state.value?.localName || net.value.self?.name || t('studioNetwork.local'))
 const error = ref('')
 const formError = ref('')
-const form = ref({ name: '', serverUrl: '' })
 const disabled = computed(() => loading.value || busy.value)
 usePageLoadingTask(() => loading.value)
 
@@ -110,6 +125,7 @@ async function openWindow(row?: StudioDeviceRow) {
 }
 
 function openRename(row?: StudioDeviceRow) {
+  loginRow.value = undefined
   editing.value = { id: row?.saved?.id ?? null, peerId: row?.peer?.id }
   form.value = { name: row?.name ?? localName.value, serverUrl: '' }
   formError.value = ''
@@ -117,20 +133,88 @@ function openRename(row?: StudioDeviceRow) {
 }
 
 function openAdd() {
+  loginRow.value = undefined
   editing.value = undefined
   form.value = { name: '', serverUrl: '' }
   formError.value = ''
   showForm.value = true
 }
 
-async function save() {
+function openLogin(row: StudioDeviceRow) {
+  editing.value = undefined
+  loginRow.value = row
   formError.value = ''
+  showForm.value = true
+}
+
+function hasLogin(row: StudioDeviceRow) {
+  return (row.peer ?? row.saved)?.hasLogin
+}
+
+function terminalDevice(row: StudioDeviceRow) {
+  return row.peer ? 'peer:' + row.peer.id : 'manual:' + row.saved?.id
+}
+
+function terminalEnabled(row: StudioDeviceRow) {
+  return !!net.value.terminalDevices?.includes(terminalDevice(row))
+}
+
+function toggleTerminal(row: StudioDeviceRow) {
+  const id = terminalDevice(row)
+  const enabled = !terminalEnabled(row)
+  const update = async () => {
+    if (!network?.setTerminal) return
+    clearTimeout(poll)
+    const request = ++revision
+    busy.value = true
+    openErrors.value.delete(row.key)
+    try {
+      const result = await network.setTerminal(id, enabled)
+      if (request === revision) net.value = result
+    } catch (cause) {
+      openErrors.value.set(row.key, errorMessage(cause))
+    } finally {
+      busy.value = false
+      if (request === revision) scheduleNetworkPoll()
+    }
+  }
+  if (!enabled) return update()
+  dialog.create({
+    showIcon: false,
+    title: t('studioNetwork.terminal') + ' · ' + row.name,
+    content: t('studioNetwork.terminalHint') + (row.saved?.serverUrl.startsWith('http:') && !row.peer
+      ? ' ' + t('studioNetwork.httpWarning') : ''),
+    positiveText: t('studioNetwork.allowTerminal'), negativeText: t('common.cancel'),
+    onPositiveClick: update,
+  })
+}
+
+async function save(forget = false) {
+  formError.value = ''
+  const row = loginRow.value
   const name = form.value.name.trim()
-  if (!name || name.length > 80) { formError.value = t('remoteDevices.invalidName'); return }
+  if (!row && (!name || name.length > 80)) { formError.value = t('remoteDevices.invalidName'); return }
+  const login = showLogin.value && !forget
+    ? { username: credentials.value.username.trim(), password: credentials.value.password } : null
+  if (login && (!login.username || !login.password)) { formError.value = t('login.credentialsRequired'); return }
   busy.value = true
   try {
     const target = editing.value
-    if (target?.peerId && network?.rename) {
+    if (row?.peer && network?.saveLogin) {
+      clearTimeout(poll)
+      const request = ++revision
+      try {
+        const result = await network.saveLogin(row.peer.id, login)
+        if (request === revision) net.value = result
+      } finally {
+        if (request === revision) scheduleNetworkPoll()
+      }
+    } else if (row?.saved && !row.peer && bridge.saveLogin) {
+      state.value = await bridge.saveLogin(row.saved.id, login)
+      net.value.terminalDevices = net.value.terminalDevices?.filter(id => id !== terminalDevice(row))
+    } else if (row) {
+      throw new Error('REMOTE_DEVICE_NOT_FOUND')
+    } else if (target?.peerId && network?.rename) {
       // A poll already in flight may still contain the old alias.
       clearTimeout(poll)
       const request = ++revision
@@ -144,12 +228,13 @@ async function save() {
     } else if (target && bridge.rename) {
       state.value = await bridge.rename(target.id, name)
     } else if (!target) {
-      state.value = await bridge.add({ ...form.value, name })
+      state.value = await bridge.add({ ...form.value, name, ...(login ? { login } : {}) })
     } else {
       throw new Error('REMOTE_DEVICE_NOT_FOUND')
     }
     showForm.value = false
-    if (!target) message.success(t('remoteDevices.saved'))
+    if (row) message.success(t(forget ? 'studioNetwork.forgotLogin' : 'studioNetwork.savedLogin'))
+    else if (!target) message.success(t('remoteDevices.saved'))
   } catch (cause) { formError.value = errorMessage(cause) }
   finally { busy.value = false }
 }
@@ -251,10 +336,23 @@ onUnmounted(() => {
             </NTag>
           </div>
           <p class="remote-url" dir="ltr">{{ row.address }}</p>
+          <NCheckbox
+            v-if="network?.setTerminal && hasLogin(row)"
+            :checked="terminalEnabled(row)" :disabled="disabled || netBusy || (!terminalEnabled(row) && row.peer?.online === false)"
+            @update:checked="toggleTerminal(row)"
+          >{{ t('studioNetwork.terminal') }}</NCheckbox>
           <p v-if="openErrors.has(row.key)" role="alert" class="open-error">{{ openErrors.get(row.key) }}</p>
           <p v-if="row.saved && state?.activeDeviceId === row.saved.id" class="remote-hint">{{ t('remoteDevices.activeHint') }}</p>
         </div>
         <div class="remote-actions">
+          <NButton
+            v-if="row.peer ? network?.saveLogin : bridge.saveLogin"
+            secondary :type="hasLogin(row) ? 'success' : 'default'"
+            :disabled="disabled || netBusy || opening.has(row.key)"
+            @click="openLogin(row)"
+          >
+            {{ t(hasLogin(row) ? 'studioNetwork.autoLoginOn' : 'studioNetwork.autoLogin') }}
+          </NButton>
           <NTag v-if="row.saved && state?.activeDeviceId === row.saved.id" type="success" :bordered="false">{{ t('remoteDevices.current') }}</NTag>
           <NButton v-else-if="row.peer || bridge.open" :loading="opening.has(row.key)" :disabled="disabled || row.peer?.online === false" @click="openWindow(row)">
             {{ t('studioNetwork.open') }}
@@ -269,22 +367,37 @@ onUnmounted(() => {
     <NModal
       v-model:show="showForm"
       preset="card"
-      :title="t(editing ? 'studioNetwork.rename' : 'remoteDevices.add')"
+      :title="loginRow ? t('studioNetwork.autoLogin') + ' · ' + loginRow.name : t(editing ? 'studioNetwork.rename' : 'remoteDevices.add')"
       style="width: 480px; max-width: calc(100vw - 32px)"
       :mask-closable="!busy"
       :close-on-esc="!busy"
       :closable="!busy"
     >
-      <NForm @submit.prevent="save">
-        <NFormItem :label="t('remoteDevices.name')" :label-props="{ for: 'remote-device-name' }">
+      <NForm @submit.prevent="save()">
+        <NFormItem v-if="!loginRow" :label="t('remoteDevices.name')" :label-props="{ for: 'remote-device-name' }">
           <NInput v-model:value="form.name" :input-props="{ id: 'remote-device-name' }" :placeholder="t('remoteDevices.namePlaceholder')" :maxlength="80" :disabled="busy" autofocus />
         </NFormItem>
-        <NFormItem v-if="!editing" :label="t('remoteDevices.url')" :label-props="{ for: 'remote-device-url' }">
+        <NFormItem v-if="!editing && !loginRow" :label="t('remoteDevices.url')" :label-props="{ for: 'remote-device-url' }">
           <NInput v-model:value="form.serverUrl" :input-props="{ id: 'remote-device-url' }" placeholder="http://192.168.1.20:8748" :maxlength="2048" :disabled="busy" />
         </NFormItem>
-        <p class="remote-hint">{{ t(editing ? 'studioNetwork.renameHint' : 'remoteDevices.urlHint') }}</p>
+        <p v-if="loginRow" class="remote-url" dir="ltr">{{ loginRow.peer ? 'Tailscale · ' : '' }}{{ loginRow.address }}</p>
+        <p v-else class="remote-hint">{{ t(editing ? 'studioNetwork.renameHint' : 'remoteDevices.urlHint') }}</p>
+        <NCheckbox v-if="!editing && !loginRow && bridge.saveLogin" v-model:checked="remember" class="login-option" :disabled="busy">
+          {{ t('studioNetwork.autoLogin') }}
+        </NCheckbox>
+        <template v-if="showLogin">
+          <p class="remote-hint login-hint">{{ t('studioNetwork.loginHint') }}</p>
+          <NAlert v-if="plainHttp" type="warning" class="login-hint">{{ t('studioNetwork.httpWarning') }}</NAlert>
+          <NFormItem :label="t('login.usernamePlaceholder')" :label-props="{ for: 'device-login-username' }">
+            <NInput v-model:value="credentials.username" :input-props="{ id: 'device-login-username', autocomplete: 'off' }" :maxlength="256" :disabled="busy" />
+          </NFormItem>
+          <NFormItem :label="t('login.passwordPlaceholder')" :label-props="{ for: 'device-login-password' }">
+            <NInput v-model:value="credentials.password" type="password" show-password-on="click" :input-props="{ id: 'device-login-password', autocomplete: 'new-password' }" :maxlength="4096" :disabled="busy" />
+          </NFormItem>
+        </template>
         <NAlert v-if="formError" type="error" role="alert">{{ formError }}</NAlert>
         <div class="remote-form-actions">
+          <NButton v-if="loginRow && hasLogin(loginRow)" type="error" text :disabled="busy" @click="save(true)">{{ t('studioNetwork.forgetLogin') }}</NButton>
           <NButton :disabled="busy" @click="showForm = false">{{ t('common.cancel') }}</NButton>
           <NButton type="primary" attr-type="submit" :loading="busy" :disabled="busy">{{ t('common.save') }}</NButton>
         </div>
@@ -333,6 +446,8 @@ onUnmounted(() => {
 .open-error { margin: 6px 0 0; color: $error; }
 .remote-empty { padding: 32px 0; }
 .remote-form-actions { justify-content: flex-end; margin-top: 20px; }
+.login-option { margin-top: 16px; }
+.login-hint { margin-bottom: 16px; }
 
 @container studio-devices (max-width: 700px) {
   .remote-toolbar, .remote-device { align-items: flex-start; flex-direction: column; }

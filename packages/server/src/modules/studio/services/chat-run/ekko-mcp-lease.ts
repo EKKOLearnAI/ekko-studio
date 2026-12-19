@@ -29,6 +29,7 @@ export async function leaseEkkoMcpServers(servers: Record<string, unknown> | und
     for (const [name, value] of managed) {
       const server = value as { env: Record<string, string> }
       configured[name] = { ...server,
+        ...(name === 'ekko-studio-devices' ? { requestTimeoutMs: 660_000 } : {}),
         ...(name === 'ekko-studio-browser' ? { requestTimeoutMs: 300_000 } : {}),
         env: { ...server.env, HERMES_WEB_UI_PROFILE: run.profile,
         HERMES_WEB_UI_RUN_TOKEN_FILE: tokenFile, HERMES_WEB_UI_TOKEN: '', AUTH_TOKEN: '' } }

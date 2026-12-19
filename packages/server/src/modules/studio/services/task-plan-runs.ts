@@ -9,7 +9,7 @@ type RunState = { isWorking: boolean; isAborting?: boolean; runId?: string; acti
 function activeTurnId(state: RunState | undefined): string {
   return state?.activeRunMarker || state?.responseRun?.runMarker || state?.runId || ''
 }
-type Binding = { planId: string; sessionId: string; profile: string; resolve: () => RunState | undefined; sessionTasksEnabled: boolean; runId?: string; snapshot?: TaskPlanSnapshot; publish?: (snapshot: TaskPlanSnapshot) => void }
+type Binding = { planId: string; requesterId?: number; sessionId: string; profile: string; resolve: () => RunState | undefined; sessionTasksEnabled: boolean; runId?: string; snapshot?: TaskPlanSnapshot; publish?: (snapshot: TaskPlanSnapshot) => void }
 
 export class TaskPlanError extends Error {
   constructor(message: string, public readonly status = 400) { super(message) }
@@ -51,11 +51,11 @@ export class TaskPlanRuns {
     private readonly publish: (sessionId: string, snapshot: TaskPlanSnapshot) => void,
   ) {}
 
-  begin(sessionId: string, profile: string, resolve: Binding['resolve'], publish?: Binding['publish'], sessionTasksEnabled = false): string {
+  begin(sessionId: string, profile: string, resolve: Binding['resolve'], publish?: Binding['publish'], sessionTasksEnabled = false, requesterId?: number): string {
     this.finishSession(sessionId, 'interrupted')
     const contextId = randomUUID()
     // Durable plan identity must not expose the per-turn authorization context.
-    this.bindings.set(contextId, { planId: `mcp:${randomUUID()}`, sessionId, profile, resolve, publish, sessionTasksEnabled })
+    this.bindings.set(contextId, { planId: `mcp:${randomUUID()}`, sessionId, profile, resolve, publish, sessionTasksEnabled, requesterId })
     this.sessions.set(sessionId, contextId)
     return contextId
   }
@@ -93,9 +93,10 @@ export class TaskPlanRuns {
   }
 
   /** Resolve the current turn capability without creating or modifying a plan. */
-  sessionForContext(contextId: string, profile: string): string {
+  sessionForContext(contextId: string, profile: string, requesterId?: number): string {
     if (!this.isActive(contextId, profile)) throw new TaskPlanError('Turn context is unavailable or has expired', 409)
     const binding = this.bindings.get(contextId)!
+    if (requesterId !== undefined && binding.requesterId !== requesterId) throw new TaskPlanError('Turn requester mismatch', 403)
     if (!binding.sessionTasksEnabled) throw new TaskPlanError('Session goals are unavailable in this context', 409)
     binding.runId = activeTurnId(binding.resolve())
     return binding.sessionId

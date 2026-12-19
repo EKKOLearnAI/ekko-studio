@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopUpdateState } from '../main/updater-types'
+import type { DeviceCredentials } from '../main/device-login'
 import type { DesktopRemoteDevicesState } from '../main/remote-devices'
 import type { ComputerUsePermission, ComputerUsePermissions } from '../main/computer-use-permissions'
 import type { MessageSelectionContextMenuRequest } from '../main/selection-context-menu'
@@ -17,6 +18,7 @@ function desktopWindowKind(): DesktopWindowKind {
 // Set by the main process when the desktop points at a remote Web UI
 // deployment instead of the bundled local server.
 const REMOTE_SERVER_MODE = process.argv.includes('--hermes-remote-mode')
+if (REMOTE_SERVER_MODE && desktopWindowKind() === 'main') require('./device-login')
 let networkResume: Promise<void> | undefined
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
@@ -37,11 +39,22 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     rename: (peer: string, name: string, savedId?: string) => ipcRenderer.invoke(
       'hermes-desktop:studio-network', 'rename', localStorage.getItem(API_KEY_LS), peer, name, savedId,
     ),
+    setTerminal: (id: string, enabled: boolean) => ipcRenderer.invoke(
+      'hermes-desktop:studio-network', 'terminal', localStorage.getItem(API_KEY_LS), id, enabled,
+    ),
+    resetTerminals: () => ipcRenderer.invoke('hermes-desktop:studio-network', 'reset-terminals'),
+    saveLogin: (peer: string, login: DeviceCredentials | null) => ipcRenderer.invoke(
+      'hermes-desktop:studio-network', 'save-login', localStorage.getItem(API_KEY_LS), peer, login,
+    ),
     open: (peer: string) => ipcRenderer.invoke('hermes-desktop:studio-network', 'open', localStorage.getItem(API_KEY_LS), peer),
   } } : {}),
   ...(desktopWindowKind() === 'main' ? { remoteDevices: {
     list: (): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-list'),
-    add: (input: { name: string; serverUrl: string }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
+    ...(!REMOTE_SERVER_MODE ? {
+      saveLogin: (id: string, login: DeviceCredentials | null): Promise<DesktopRemoteDevicesState> =>
+        ipcRenderer.invoke('hermes-desktop:remote-devices-login', id, login),
+    } : {}),
+    add: (input: { name: string; serverUrl: string; login?: DeviceCredentials }): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-add', input),
     rename: (id: string | null, name: string): Promise<DesktopRemoteDevicesState> => ipcRenderer.invoke('hermes-desktop:remote-devices-rename', id, name),
     onNamesChanged: (callback: () => void) => {
       const listener = () => callback()

@@ -1,5 +1,7 @@
 import './desktop-storage-bootstrap'
 import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
+import { DeviceLogins } from './device-login'
+import { prepareDeviceLogin, readDeviceLoginPipe, takeDeviceLogin } from './device-login-handoff'
 import { InstallationCoordinator } from './installation-coordinator'
 import { deviceWindowEndpoint, focusDeviceWindow, ownDeviceWindow } from './device-window-owner'
 import { spawn } from 'node:child_process'
@@ -28,6 +30,7 @@ import { join } from 'node:path'
 import {
   getToken,
   setWebUiRestartRequestHandler,
+  setDeviceQueryHandler,
   setWebUiUnexpectedExitHandler,
   startWebUiServer,
   stopWebUiServer,
@@ -100,6 +103,9 @@ let pendingProviderImport: string | null = null
 // window's preload; bootstrap() re-resolves it on every (re)start attempt.
 let activeRemoteServerUrl: string | null = resolveRemoteServerUrl()
 let remoteDevices: DesktopRemoteDevices | null = null
+const deviceLogins = new DeviceLogins(webUiHome(), app.getPath('userData'))
+let launchLogin = readDeviceLoginPipe()
+ipcMain.on('hermes-desktop:take-device-login', takeDeviceLogin)
 let nativeDeviceSwitcher: NativeDeviceSwitcher | null = null
 let serviceFailurePageUrl: string | null = null
 let tray: Tray | null = null
@@ -223,6 +229,7 @@ function desktopRemoteDevices(): DesktopRemoteDevices {
   return remoteDevices ??= new DesktopRemoteDevices({
     home: webUiHome(),
     activeServerUrl: activeRemoteServerUrl,
+    logins: activeRemoteServerUrl ? undefined : deviceLogins,
     onNamesChanged: () => {
       refreshDeviceTitle()
       studioNetwork.refreshNames()
@@ -239,9 +246,20 @@ function desktopRemoteDevices(): DesktopRemoteDevices {
       // Let the child HTTP server bind port zero itself (no probe/close race).
       launch.env.HERMES_DESKTOP_PORT = '0'
       prepareDeviceInstance(launch)
+      const target = devices.find(item => item.serverUrl === serverUrl)
+      const token = target && !activeRemoteServerUrl ? await deviceLogins.prelogin(target) : undefined
+      if (token !== undefined) launch.env.EKKO_STUDIO_DEVICE_LOGIN_PIPE = '1'
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(process.execPath, launch.args, { env: launch.env, detached: true, stdio: 'ignore' })
-        child.once('error', reject);child.once('spawn', () => { child.unref();resolve() })
+        const child = spawn(process.execPath, launch.args, {
+          env: launch.env, detached: true, stdio: [token === undefined ? 'ignore' : 'pipe', 'ignore', 'ignore'],
+        })
+        child.once('error', reject)
+        child.stdin?.once('error', () => { /* the target may already have a running instance */ })
+        child.once('spawn', () => {
+          child.stdin?.end(token)
+          child.unref()
+          resolve()
+        })
       })
     },
   })
@@ -484,6 +502,7 @@ async function handleResetDefaultLogin() {
   showMainWindow()
 
   try {
+    studioNetwork.resetTerminals()
     studioNetwork.disconnect()
     await clearWebLoginSession()
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1107,7 +1126,11 @@ async function bootstrap(source?: RuntimeDownloadSource) {
       await waitForRemoteServerReady(remoteUrl, remoteReadyTimeoutMs())
       serverUrl = remoteUrl
       updateTrayMenu()
-      if (mainWindow) await mainWindow.loadURL(mainRouteUrl() || remoteUrl)
+      if (mainWindow) {
+        prepareDeviceLogin(mainWindow.webContents, remoteUrl, await launchLogin)
+        launchLogin = Promise.resolve(undefined)
+        await mainWindow.loadURL(mainRouteUrl() || remoteUrl)
+      }
       if (!START_HIDDEN) showMainWindow()
       await openPendingProviderImport(true)
       await loadPetWindowRoute()
@@ -1253,7 +1276,8 @@ ipcMain.handle('hermes-desktop:restart-app', event => {
 const studioNetwork = registerStudioNetwork(webUiHome(), () => ({
   contents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   localURL: activeRemoteServerUrl || isResettingLogin || appLifecycle.isQuitting ? null : serverUrl,
-}), desktopRemoteDevices)
+}), desktopRemoteDevices, deviceLogins)
+setDeviceQueryHandler(studioNetwork.queryDevices, studioNetwork.resetTerminals)
 registerRemoteDevicesIpc(desktopRemoteDevices, () => ({
   mainContents: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
   serverUrl,

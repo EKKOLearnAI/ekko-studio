@@ -2,8 +2,12 @@ import { app, BrowserWindow, ipcMain, MessageChannelMain, shell, type IpcMainInv
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { activateDeviceWindow, labelDeviceWindow } from './device-window-activation'
+import { DeviceTerminals, type TerminalQuery } from './device-terminals'
+import { readDeviceSessions, type DeviceQuery } from './device-sessions'
+import type { DeviceLogins } from './device-login'
+import { prepareDeviceLogin } from './device-login-handoff'
 import type { DesktopRemoteDevices } from './remote-devices'
-import { controlProxies, StudioNetwork, type StudioNetworkState } from './studio-network'
+import { controlProxies, peerServerUrl, StudioNetwork, type StudioNetworkState } from './studio-network'
 import { isTrustedDesktopAppUrl } from './window-open-policy'
 
 interface Context {
@@ -12,11 +16,12 @@ interface Context {
 }
 
 // A private Studio is a web origin, never a privileged desktop renderer.
-// No preload, local login storage, shared cookies, or desktop IPC capabilities.
+// Its only preload consumes a window-scoped login. No desktop bridge or shared cookies.
 function createPeerWindow(url: string, key: string): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200, height: 840, show: false, title: 'Ekko Studio',
     webPreferences: {
+      preload: join(__dirname, '..', 'preload', 'device-login.js'),
       partition: 'studio-network-' + randomUUID(), sandbox: true,
       contextIsolation: true, nodeIntegration: false, webSecurity: true,
     },
@@ -47,17 +52,27 @@ function createPeerWindow(url: string, key: string): BrowserWindow {
   return window
 }
 
-export function registerStudioNetwork(home: string, context: () => Context, devices: () => DesktopRemoteDevices) {
+export function registerStudioNetwork(home: string, context: () => Context, devices: () => DesktopRemoteDevices, logins?: DeviceLogins) {
   const windows = new Map<string, { window: BrowserWindow; peer: { id: string; ip: string; name: string } }>()
   const opening = new Set<string>()
   const binary = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
     process.platform === 'win32' ? 'studio-network.exe' : 'studio-network')
   let generation = 0
+  let lifetime = new AbortController()
   const network = new StudioNetwork(binary, home, () => {
     generation++
+    lifetime.abort()
+    lifetime = new AbortController()
     for (const { window } of windows.values()) if (!window.isDestroyed()) window.destroy()
     windows.clear()
   })
+
+  const terminals = logins && new DeviceTerminals(logins, network)
+  let permissionVersion = 0
+  function resetTerminals() {
+    permissionVersion++
+    terminals?.reset()
+  }
 
   function disconnect() {
     network.stop()
@@ -72,9 +87,15 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     return localURL
   }
 
-  ipcMain.handle('hermes-desktop:studio-network', async (event, op: unknown, token: unknown, peer: unknown, name: unknown, savedId: unknown) => {
+  ipcMain.handle('hermes-desktop:studio-network', async (event, op: unknown, token: unknown, peer: unknown, value: unknown, savedId: unknown) => {
     const origin = localOrigin(event)
     const current = generation
+    if (op === 'reset-terminals') return resetTerminals()
+    const version = permissionVersion
+    if (op === 'terminal' && value === false && typeof peer === 'string') {
+      permissionVersion++
+      terminals?.revoke(peer)
+    }
     if (typeof token !== 'string' || !token || token.length > 8192) throw new Error('NETWORK_FORBIDDEN')
     if (op === 'resume' && (network.running || !devices().networkUserId)) return
     const starting = op === 'start' || op === 'resume'
@@ -106,13 +127,38 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     }
     if (op !== 'open') {
       const state = await network.state(op === 'login' ? url => shell.openExternal(url) : undefined)
-      if (op === 'rename') {
+      // A discovered peer replaces its manual alias in the device list. Never
+      // leave a hidden grant in effect or transfer it to a different identity.
+      const peerUrls = new Set(state.peers.map(device => peerServerUrl(device.ip)))
+      if (peerUrls.size && terminals && current === generation) {
+        for (const device of devices().state().devices) {
+          if (peerUrls.has(device.serverUrl)) terminals.revoke('manual:' + device.id)
+        }
+      }
+      if (op === 'rename' || op === 'save-login') {
         const device = state.peers.find(item => item.id === peer)
         if (!device || generation !== current || origin !== localOrigin(event)) throw new Error('REMOTE_DEVICE_NOT_FOUND')
-        devices().renamePeer(device, name, savedId)
+        if (op === 'rename') devices().renamePeer(device, value, savedId)
+        else {
+          if (!logins || opening.has(device.id)) throw new Error('REMOTE_DEVICE_BUSY')
+          logins.save({ peerId: device.id }, value)
+        }
+      }
+      if (op === 'terminal' && value === true) {
+        if (!auth.user.id || !terminals || version !== permissionVersion || generation !== current
+          || typeof peer !== 'string' || origin !== localOrigin(event)) throw new Error('NETWORK_FORBIDDEN')
+        const saved = devices().state().devices.find(d => 'manual:' + d.id === peer)
+        const node = state.peers.find(d => 'peer:' + d.id === peer && d.online && !d.unreachable)
+        if (saved?.hasLogin && !peerUrls.has(saved.serverUrl) && saved.serverUrl !== origin && new URL(saved.serverUrl).origin === saved.serverUrl) {
+          terminals.allow(peer, auth.user.id, saved)
+        } else if (node) {
+          terminals.allow(peer, auth.user.id, { peerId: node.id }, lifetime.signal)
+        } else throw new Error('REMOTE_DEVICE_NOT_FOUND')
       }
       const reconnect = !!auth.user.id && auth.user.id === devices().networkUserId
-      return { ...state, reconnect, peers: state.peers.map(item => ({ ...item, name: devices().peerAlias(item) })) }
+      return { ...state, reconnect, terminalDevices: auth.user.id ? terminals?.enabled(auth.user.id) : [], peers: state.peers.map(item => ({
+        ...item, name: devices().peerAlias(item), hasLogin: logins?.has({ peerId: item.id }),
+      })) }
     }
 
     if (typeof peer !== 'string' || !peer || peer.length > 128) throw new Error('NETWORK_UNAVAILABLE')
@@ -123,22 +169,29 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
     }
     if (opening.has(peer)) return
     opening.add(peer)
+    let release: (() => void) | undefined
     try {
       const device = (await network.state(undefined, peer)).peers.find(item => item.id === peer)
       if (!device?.online || current !== generation) throw new Error('NETWORK_UNAVAILABLE')
-      const { url, key } = await network.open(peer)
+      const bridge = await network.acquire(peer)
+      release = bridge.release
+      const { url, key } = bridge
       const ready = await fetch(url + '/health/ready', {
         headers: { 'X-Ekko-Window': key }, redirect: 'error', signal: AbortSignal.timeout(15_000),
       })
       if (!ready.ok || (await ready.json() as { status?: string }).status !== 'ready'
         || current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_UNAVAILABLE')
+      // A released loopback port can be reused while an auth check is in flight.
+      const remoteToken = await logins?.prelogin({ peerId: peer }, { url, key, signal: lifetime.signal })
+      if (current !== generation || origin !== localOrigin(event)) throw new Error('NETWORK_UNAVAILABLE')
       const window = createPeerWindow(url, key)
+      prepareDeviceLogin(window.webContents, url, remoteToken)
       labelDeviceWindow(window, devices().peerName(device))
       windows.set(peer, { window, peer: device })
       window.once('closed', () => {
         if (windows.get(peer)?.window !== window) return
         windows.delete(peer)
-        if (current === generation) network.release(peer)
+        bridge.release()
       })
       try {
         await window.loadURL(url)
@@ -148,7 +201,7 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
         throw error
       }
     } catch {
-      if (current === generation && !windows.has(peer)) network.release(peer)
+      release?.()
       throw new Error('NETWORK_UNAVAILABLE')
     } finally {
       opening.delete(peer)
@@ -184,11 +237,21 @@ export function registerStudioNetwork(home: string, context: () => Context, devi
   }
 
   return {
+    resetTerminals,
+    async queryDevices(query: DeviceQuery | TerminalQuery, signal: AbortSignal) {
+      const { localURL } = context()
+      if (!localURL || !logins) throw new Error('DEVICE_UNAVAILABLE')
+      if ('scope' in query) return terminals?.request(query, signal)
+      const enabled = query.action === 'list' && query.userId ? terminals?.enabled(query.userId) : undefined
+      const result = await readDeviceSessions(query, devices(), logins, network, lifetime.signal, localURL, enabled)
+      if (context().localURL !== localURL) throw new Error('DEVICE_UNAVAILABLE')
+      return result
+    },
     menu: {
       state: () => menuRequest('state'),
       open: async (peer: string) => { await menuRequest('open', peer) },
     },
-    stop: () => network.stop(),
+    stop: () => { resetTerminals(); network.stop() },
     disconnect,
     refreshNames() {
       for (const { window, peer } of windows.values()) {

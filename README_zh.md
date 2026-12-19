@@ -555,4 +555,10 @@ Studio 状态与 Hermes Agent 状态彼此独立。Studio 默认使用
 该许可证覆盖 Ekko Studio、`hermes-web-ui` npm 包和 CLI、桌面应用、
 固件、发布产物、文档以及本仓库内的关联文件。
 
-MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。
+MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-plugins`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。
+
+在桌面版本机使用超级管理员账号时，设备互联 MCP 可以查询已设置自动登录的设备。先用 `ekko_studio_devices_list` 获取当前能登录并读取会话的设备数量和 ID，再用 `ekko_studio_devices_sessions_list` 分页查看会话。`ekko_studio_devices_session_get` 默认返回完整对话，可用 `turns` 只看最近几轮。用户明确要求导入时，`ekko_studio_devices_session_import` 会在本机当前 Profile 新建一份完整的文字副本，保留用户和助手消息，跳过工具调用、工具结果、推理内容和附件。每次导入都会生成新 ID，远端会话保持原样。
+
+远程终端需要两端都升级到支持此功能的版本，并使用超级管理员账号。先为可信设备设置自动登录，再在桌面版「设备互联 → Studio」中勾选「允许 AI 使用远程终端」并确认。授权仅在本次登录期间有效。取消勾选会关闭本机为该设备打开的所有 AI 终端。建议使用 HTTPS 或 Tailscale。
+
+设备列表中 `terminal_enabled` 为真时，可用 `ekko_studio_devices_terminal_exec` 直接执行非交互命令，默认超时 30 秒，最长 10 分钟。`ekko_studio_devices_terminal_open` 和执行命令都会按当前聊天和设备复用终端，保留工作目录和环境变量。同一终端一次只能运行一条命令。每台目标 Studio 最多保留 4 个 MCP 终端，空闲 5 分钟后回收。可用 `ekko_studio_devices_terminal_close` 提前关闭。超时或取消会关闭终端，断线后请先核实命令结果再决定是否重试。

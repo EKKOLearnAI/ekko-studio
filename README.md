@@ -588,7 +588,13 @@ The license covers Ekko Studio, the `hermes-web-ui` npm package and CLI,
 desktop applications, firmware, release
 artifacts, documentation, and associated files in this repository.
 
-The MCP entry point is `bin/ekko-studio-mcp.mjs`; tools use the `ekko_studio_*` prefix. Existing `hermes-studio-mcp` / `hermes-web-ui-mcp` commands and `hermes_studio_*` calls remain compatible. Restart the MCP client to discover the new tool names. Studio migrates managed server configurations to `ekko-studio-api`, `ekko-studio-browser`, `ekko-studio-devices`, `ekko-studio-use`, and `ekko-studio-interaction`.
+The MCP entry point is `bin/ekko-studio-mcp.mjs`; tools use the `ekko_studio_*` prefix. Existing `hermes-studio-mcp` / `hermes-web-ui-mcp` commands and `hermes_studio_*` calls remain compatible. Restart the MCP client to discover the new tool names. Studio migrates managed server configurations to `ekko-studio-api`, `ekko-studio-plugins`, `ekko-studio-browser`, `ekko-studio-devices`, `ekko-studio-use`, and `ekko-studio-interaction`.
+
+Local Desktop super administrators can use `ekko_studio_devices_list` to count devices where automatic login succeeds and sessions are readable. Use the returned device ID with `ekko_studio_devices_sessions_list` to browse sessions by page. `ekko_studio_devices_session_get` reads the visible transcript, optionally limited to the last `turns` user turns. On explicit request, `ekko_studio_devices_session_import` copies the entire conversation into a new session in the current local Profile. Each copy gets a new ID and includes only user and assistant text, excluding tool calls, results, reasoning and attachments. The original stays on the remote device.
+
+For remote commands, update both installations and use a super administrator account on each. Configure automatic login for a trusted device, then enable and confirm AI terminal access for that device in the Studio tab of Desktop device connections. The grant lasts for the current login. Unchecking it closes the AI terminals this client opened on that device. Prefer HTTPS or Tailscale.
+
+When the device list shows `terminal_enabled`, use `ekko_studio_devices_terminal_exec` to run a non-interactive command. The default timeout is 30 seconds and the maximum is 10 minutes. Both execution and `ekko_studio_devices_terminal_open` reuse one shell per chat and device, preserving the working directory and environment. Each shell runs one command at a time. Each destination accepts up to four MCP terminals and closes them after five idle minutes. Use `ekko_studio_devices_terminal_close` to release a shell early. Cancellation and timeouts close the shell. After a disconnect, verify the outcome before retrying.
 
 ## Privacy
 
