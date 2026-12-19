@@ -1,5 +1,6 @@
 """Hermes title API regression tests, adapted from PR #3467 (oiloveio)."""
 import contextlib
+from enum import Enum
 import importlib
 import io
 import json
@@ -13,6 +14,105 @@ from unittest.mock import patch
 BRIDGE_DIR = Path(__file__).resolve().parents[2] / "packages/server/src/modules/hermes/services/bridge/python"
 sys.path.insert(0, str(BRIDGE_DIR))
 bridge = importlib.import_module("bridge_pool")
+
+
+class FakeTitleSource(Enum):
+    DERIVED = "derived"
+    LLM = "llm"
+    USER = "user"
+
+
+class ShimPersistenceHarness:
+    """Fake Hermes v0.23+ persistence.sessions repository and SessionDB compatibility shim."""
+
+    RANK = {"derived": 0, "llm": 1, "user": 2}
+
+    def __init__(self):
+        self.rows = {}
+        self.auto_writes = []
+        self.user_writes = []
+        self.scope = types.SimpleNamespace(profile_dir="/tmp/hermes-profile")
+        self.sessions = types.SimpleNamespace(
+            set_auto_title=self._set_auto_title,
+            set_title=self._set_title,
+            get_title=self._get_title,
+            get_title_source=self._get_title_source,
+            next_title_in_lineage=lambda base: f"{base} #2",
+        )
+        self.persistence = types.SimpleNamespace(
+            scope=self.scope,
+            read_only=False,
+            sessions=self.sessions,
+        )
+        # Hermes v0.23+ SessionDB shim exposes set_session_title / get_session without set_auto_title.
+        self.shim_db = types.SimpleNamespace(
+            set_session_title=self._shim_set_session_title,
+            get_session=self._shim_get_session,
+        )
+
+    def _set_auto_title(self, session_id, title, *, source):
+        source_val = getattr(source, "value", source)
+        if source_val == "user":
+            raise ValueError("TitleSource.USER is not allowed in set_auto_title")
+        current = self.rows.get(session_id)
+        if current is not None and self.RANK[current[1]] >= self.RANK[source_val]:
+            return False
+        self.rows[session_id] = (title, source_val)
+        self.auto_writes.append((session_id, title, source))
+        return True
+
+    def _set_title(self, session_id, title):
+        self.rows[session_id] = (title, "user")
+        self.user_writes.append((session_id, title))
+        return True
+
+    def _get_title(self, session_id):
+        row = self.rows.get(session_id)
+        return row[0] if row else None
+
+    def _get_title_source(self, session_id):
+        row = self.rows.get(session_id)
+        return FakeTitleSource(row[1]) if row else None
+
+    def _shim_set_session_title(self, session_id, title):
+        return self._set_title(session_id, title)
+
+    def _shim_get_session(self, session_id):
+        row = self.rows.get(session_id)
+        if row is None:
+            return None
+        return {"id": session_id, "title": row[0], "title_source": row[1]}
+
+
+def has_upgraded_like_hermes(session_db, session_id, *, persistence=None):
+    """Mirror Hermes title_generator._has_upgraded_title precedence."""
+    try:
+        if persistence is not None:
+            source = persistence.sessions.get_title_source(session_id)
+            return getattr(source, "value", source) not in (None, "derived")
+        source_fn = getattr(session_db, "get_session_title_source", None)
+        if source_fn is not None:
+            return source_fn(session_id) not in (None, "derived")
+        return bool(session_db.get_session_title(session_id))
+    except Exception:
+        return True
+
+
+def persist_title_like_hermes(session_db, session_id, candidate, *, source, persistence=None):
+    """Mirror Hermes title_generator._persist_session_title fallback chain."""
+    if persistence is not None:
+        if persistence.sessions.set_auto_title(session_id, candidate, source=FakeTitleSource(source)):
+            return candidate
+        return None
+    auto_fn = getattr(session_db, "set_auto_title", None)
+    if auto_fn is not None:
+        return candidate if auto_fn(session_id, candidate, source=source) else None
+    legacy_fn = getattr(session_db, "set_auto_title_if_empty", None)
+    if legacy_fn is not None:
+        return candidate if legacy_fn(session_id, candidate) else None
+    if session_db.set_session_title(session_id, candidate) is False:
+        raise RuntimeError(f"session {session_id} not found when storing title")
+    return candidate
 
 
 class TitleCompatibilityTests(unittest.TestCase):
@@ -267,6 +367,226 @@ class TitleCompatibilityTests(unittest.TestCase):
         self.assertFalse(saved[0][0].set_session_title("session-1", "stale"))
         saved[0][1]("stale", "llm")
         self.assertEqual(self.record.events, [])
+
+    def test_passes_agent_interface_persistence_and_preserves_llm_provenance_over_shim_db(self):
+        harness = ShimPersistenceHarness()
+        self.db = harness.shim_db
+        self.session = bridge.AgentSession(
+            "session-1",
+            types.SimpleNamespace(
+                api_key="secret-provider-key",
+                _session_db=harness.shim_db,
+                persistence=harness.persistence,
+            ),
+        )
+        self.pool._sessions["session-1"] = self.session
+
+        init_session_mod = types.ModuleType("agent.agent_init_session")
+        init_session_mod.agent_interface = lambda ag: (
+            ag.persistence if getattr(ag, "_session_db", None) is not None and not ag.persistence.read_only else None
+        )
+        init_session_mod.stand_in_interface = lambda _db: None
+
+        def v023_maybe_auto_title(
+            session_db, session_id, user_message, conversation_history=None,
+            failure_callback=None, main_runtime=None, title_callback=None,
+            runtime_validator=None, title_preview=None, *, persistence=None,
+        ):
+            self.assertIsNotNone(persistence)
+            self.assertIs(getattr(persistence, "__wrapped__", persistence), harness.persistence)
+            instant = persist_title_like_hermes(
+                session_db, session_id, "排查下是网络问题还是dmit问题", source="derived", persistence=persistence,
+            )
+            if instant and title_callback:
+                title_callback(instant, "derived")
+            if not has_upgraded_like_hermes(session_db, session_id, persistence=persistence):
+                upgraded = persist_title_like_hermes(
+                    session_db, session_id, "排查网络与DMIT问题", source="llm", persistence=persistence,
+                )
+                if upgraded and title_callback:
+                    title_callback(upgraded, "llm")
+
+        with patch.dict(sys.modules, {"agent.agent_init_session": init_session_mod}):
+            sys.modules["agent"].agent_init_session = init_session_mod
+            self.invoke(v023_maybe_auto_title)
+
+        self.assertEqual(harness.user_writes, [])
+        self.assertEqual(harness.rows["session-1"], ("排查网络与DMIT问题", "llm"))
+        self.assertEqual(
+            [(e["title"], e["source"]) for e in self.record.events],
+            [("排查下是网络问题还是dmit问题", "derived"), ("排查网络与DMIT问题", "llm")],
+        )
+        self.assertEqual(self.pool.get_session_title("session-1"), {
+            "session_id": "session-1",
+            "title": "排查网络与DMIT问题",
+            "source": "llm",
+            "run_id": "run-1",
+        })
+        self.assert_success()
+
+    def test_falls_back_to_agent_persistence_or_shim_store_and_ignores_readonly_handles(self):
+        # Case A: agent_init_session is absent, session.agent exposes writable .persistence directly.
+        harness_a = ShimPersistenceHarness()
+        self.db = harness_a.shim_db
+        self.session = bridge.AgentSession(
+            "session-1",
+            types.SimpleNamespace(api_key="secret-provider-key", persistence=harness_a.persistence),
+        )
+        self.pool._sessions["session-1"] = self.session
+        received = []
+
+        def capture_persistence(db, sid, message, *, persistence=None):
+            received.append(persistence)
+            if persistence is not None:
+                persist_title_like_hermes(db, sid, "自动概括标题", source="llm", persistence=persistence)
+
+        self.invoke(capture_persistence)
+        self.assertIsNotNone(received[0])
+        self.assertEqual(harness_a.rows["session-1"], ("自动概括标题", "llm"))
+        self.assertEqual(harness_a.user_writes, [])
+
+        # Case B: session.agent lacks persistence, while title_db shim carries writable _store.
+        harness_b = ShimPersistenceHarness()
+        harness_b.shim_db._store = harness_b.persistence
+        harness_b.shim_db.read_only = False
+        self.db = harness_b.shim_db
+        self.session = bridge.AgentSession("session-1", types.SimpleNamespace(api_key="secret-provider-key"))
+        self.pool._sessions["session-1"] = self.session
+        self.record = bridge.RunRecord("run-2", "session-1")
+        received.clear()
+        self.invoke(capture_persistence)
+        self.assertIsNotNone(received[0])
+        self.assertEqual(harness_b.rows["session-1"], ("自动概括标题", "llm"))
+        self.assertEqual(harness_b.user_writes, [])
+
+        # Case C: read-only persistence or explicit _session_db=None must be ignored.
+        readonly_persistence = types.SimpleNamespace(read_only=True, sessions=harness_b.sessions)
+        self.db = object()
+        self.session = bridge.AgentSession(
+            "session-1",
+            types.SimpleNamespace(persistence=readonly_persistence),
+        )
+        self.pool._sessions["session-1"] = self.session
+        self.record = bridge.RunRecord("run-3", "session-1")
+        received.clear()
+        self.invoke(capture_persistence)
+        self.assertIsNone(received[0])
+
+        storeless_agent = types.SimpleNamespace(_session_db=None, persistence=harness_a.persistence)
+        self.session = bridge.AgentSession("session-1", storeless_agent)
+        self.pool._sessions["session-1"] = self.session
+        self.record = bridge.RunRecord("run-4", "session-1")
+        received.clear()
+        self.invoke(capture_persistence)
+        self.assertIsNone(received[0])
+
+    def test_legacy_signature_without_persistence_bridges_shim_db_to_persistence_auto_title(self):
+        harness = ShimPersistenceHarness()
+        self.db = harness.shim_db
+        self.session = bridge.AgentSession(
+            "session-1",
+            types.SimpleNamespace(api_key="secret-provider-key", persistence=harness.persistence),
+        )
+        self.pool._sessions["session-1"] = self.session
+
+        persistence_pkg = types.ModuleType("persistence")
+        persistence_pkg.__path__ = []
+        conv_pkg = types.ModuleType("persistence.conversation")
+        conv_pkg.__path__ = []
+        sessions_mod = types.ModuleType("persistence.conversation.sessions")
+        sessions_mod.TitleSource = FakeTitleSource
+
+        def legacy_without_persistence(
+            session_db, session_id, user_message, assistant_response,
+            conversation_history=None, failure_callback=None, main_runtime=None, title_callback=None,
+        ):
+            self.assertEqual(assistant_response, "answer")
+            instant = persist_title_like_hermes(session_db, session_id, "首句临时标题", source="derived")
+            if instant and title_callback:
+                title_callback(instant)
+            if not has_upgraded_like_hermes(session_db, session_id):
+                upgraded = persist_title_like_hermes(session_db, session_id, "兼容旧签名升级标题", source="llm")
+                if upgraded and title_callback:
+                    title_callback(upgraded)
+
+        with patch.dict(sys.modules, {
+            "persistence": persistence_pkg,
+            "persistence.conversation": conv_pkg,
+            "persistence.conversation.sessions": sessions_mod,
+        }):
+            self.invoke(legacy_without_persistence)
+
+        self.assertEqual(harness.user_writes, [])
+        self.assertEqual(harness.rows["session-1"], ("兼容旧签名升级标题", "llm"))
+        self.assertEqual([w[2] for w in harness.auto_writes], [FakeTitleSource.DERIVED, FakeTitleSource.LLM])
+        self.assert_success()
+
+    def test_missing_persistence_and_shim_db_blocks_set_session_title_user_provenance_fallback(self):
+        harness = ShimPersistenceHarness()
+        self.db = harness.shim_db
+        self.session = bridge.AgentSession("session-1", types.SimpleNamespace(api_key="secret-provider-key"))
+        self.pool._sessions["session-1"] = self.session
+
+        def fallback_only_title_generator(
+            session_db, session_id, user_message, title_callback=None, *, persistence=None,
+        ):
+            self.assertIsNone(persistence)
+            with contextlib.suppress(RuntimeError):
+                persisted = persist_title_like_hermes(
+                    session_db, session_id, "绝不能写成user来源", source="derived", persistence=persistence,
+                )
+                if persisted and title_callback:
+                    title_callback(persisted, "derived")
+
+        self.invoke(fallback_only_title_generator)
+        self.assertEqual(harness.user_writes, [])
+        self.assertNotIn("session-1", harness.rows)
+        self.assertEqual(self.record.events, [])
+        self.assert_success()
+
+    def test_generation_persistence_blocks_stale_writes_and_user_set_title_while_forwarding_scope(self):
+        harness = ShimPersistenceHarness()
+        self.db = harness.shim_db
+        self.session = bridge.AgentSession(
+            "session-1",
+            types.SimpleNamespace(api_key="secret-provider-key", persistence=harness.persistence),
+        )
+        self.pool._sessions["session-1"] = self.session
+        captured = []
+
+        def generate(db, sid, message, *, persistence=None):
+            self.assertIs(persistence.scope, harness.scope)
+            self.assertFalse(persistence.read_only)
+            self.assertFalse(persistence.sessions.set_title(sid, "禁止写入user标题"))
+            captured.append(persistence)
+
+        self.invoke(generate)
+        self.assertEqual(harness.user_writes, [])
+        self.session.title_generation = "new-run"
+        self.session.title_update = None
+        self.assertFalse(captured[0].sessions.set_auto_title("session-1", "过期标题", source=FakeTitleSource.LLM))
+        self.assertEqual(harness.auto_writes, [])
+        self.assert_success()
+
+    def test_title_poll_reads_from_shim_persistence_or_get_session_when_get_session_title_is_absent(self):
+        harness = ShimPersistenceHarness()
+        harness.rows["session-1"] = ("垫片持久化标题", "llm")
+        harness.shim_db._store = harness.persistence
+        harness.shim_db.read_only = False
+        self.pool._sessions.clear()
+        self.pool._db = types.SimpleNamespace(get_for_profile=lambda profile: harness.shim_db)
+        self.assertEqual(self.pool.get_session_title("session-1", "default"), {
+            "session_id": "session-1",
+            "title": "垫片持久化标题",
+        })
+
+        # Fallback to get_session(session_id) when _store is absent.
+        row_only_shim = types.SimpleNamespace(get_session=lambda sid: {"id": sid, "title": "行记录标题"})
+        self.pool._db = types.SimpleNamespace(get_for_profile=lambda profile: row_only_shim)
+        self.assertEqual(self.pool.get_session_title("session-1", "default"), {
+            "session_id": "session-1",
+            "title": "行记录标题",
+        })
 
 if __name__ == "__main__":
     unittest.main()
