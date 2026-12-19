@@ -1177,6 +1177,14 @@ export default {
     createdBy: 'Created by',
     timestamp: 'Time',
     pinned: 'Pinned',
+    layout: 'Layout',
+    layoutColumns: 'Columns',
+    layoutVertical: 'Layered',
+    bandIsolatedMemories: 'Isolated memories',
+    bandLinkedMemories: 'Linked memories',
+    bandSkillLayer: 'Skills · layer {depth}',
+    bandSkillLayerNoMemory: 'Skills · layer {depth} (no memory input)',
+    bandIsolatedSkills: 'Isolated skills',
   },
 
   // Drawer

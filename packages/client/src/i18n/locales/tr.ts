@@ -1124,7 +1124,17 @@ export default {
     action: { archive: 'Görevi arşivle', archiveConfirm: 'Bu tamamlanmış görev arşivlensin mi?' },
     message: { taskArchived: 'Görev arşivlendi' },
   },
-  journey: { nodeKinds: 'Düğüm türleri' },
+  journey: {
+    nodeKinds: 'Düğüm türleri',
+    layout: 'Düzen',
+    layoutColumns: 'İki sütun',
+    layoutVertical: 'Katmanlı',
+    bandIsolatedMemories: 'Yalıtılmış anılar',
+    bandLinkedMemories: 'Bağlantılı anılar',
+    bandSkillLayer: 'Yetenekler · katman {depth}',
+    bandSkillLayerNoMemory: 'Yetenekler · katman {depth} (bellek girişi yok)',
+    bandIsolatedSkills: 'Yalıtılmış yetenekler',
+  },
   workflow: {
     inheritProfile: 'İş akışından devral ({profile})',
     schedule: {

@@ -1110,6 +1110,14 @@ export default {
     createdBy: 'Создано',
     timestamp: 'Время',
     pinned: 'Закреплено',
+    layout: 'Раскладка',
+    layoutColumns: 'Две колонки',
+    layoutVertical: 'Слои',
+    bandIsolatedMemories: 'Изолированные воспоминания',
+    bandLinkedMemories: 'Связанные воспоминания',
+    bandSkillLayer: 'Навыки · слой {depth}',
+    bandSkillLayerNoMemory: 'Навыки · слой {depth} (без входа из памяти)',
+    bandIsolatedSkills: 'Изолированные навыки',
   },
 
 
