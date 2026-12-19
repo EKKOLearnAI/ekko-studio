@@ -16,6 +16,7 @@ import { relative, resolve } from 'path'
 import { mkdir } from 'fs/promises'
 import { readFileSync } from 'fs'
 import { config, shouldCreateWebUiDataDir } from '../modules/studio/public/config'
+import { ensurePrivateDirectory } from '../modules/studio/public/private-directory'
 import { initLoginLimiter } from '../modules/studio/services/auth/login-limiter'
 import { createShutdownHandler } from './lifecycle'
 import { setupTerminalWebSocket } from '../modules/hermes/sockets/terminal'
@@ -361,6 +362,12 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
 export async function bootstrap() {
   bootstrapReady = false
   console.log(`hermes-web-ui v${APP_VERSION} starting...`)
+  try {
+    // Chat database, uploads, logs and backups live below the home directory and are created with the process umask.
+    await ensurePrivateDirectory(config.appHome)
+  } catch (error) {
+    logger.warn(error, '[bootstrap] failed to restrict the data directory permissions; other local users may be able to read it')
+  }
   try {
     await runRegisteredStartupTasks()
   } catch {
