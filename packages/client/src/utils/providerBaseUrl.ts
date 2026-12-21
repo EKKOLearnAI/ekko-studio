@@ -1,3 +1,5 @@
+import { isApiKeyRelayHost } from '../../../server/src/modules/studio/contracts/api-relay'
+
 export type ApiKeyFunPresetProvider = 'fun-codex' | 'fun-claude'
 
 export function isApiKeyFunBaseUrl(baseUrl: string): boolean {
@@ -5,12 +7,10 @@ export function isApiKeyFunBaseUrl(baseUrl: string): boolean {
   if (!value) return false
 
   try {
-    const parsed = new URL(value)
-    const hostname = parsed.hostname.toLowerCase()
-    return hostname === 'apikey.fan' || hostname.endsWith('.apikey.fan')
+    const parsed = new URL(value.includes('://') ? value : `https://${value}`)
+    return isApiKeyRelayHost(parsed.hostname)
   } catch {
-    // Fall back to a string match so partially typed values still route on submit.
-    return /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*apikey\.fan(?:\/|$)/i.test(value)
+    return false
   }
 }
 

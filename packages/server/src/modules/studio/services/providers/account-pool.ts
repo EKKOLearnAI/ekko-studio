@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { getCompatibleCustomProviders, resolveCustomProviderApiKey } from '../../contracts/provider-compat'
+import { upgradeApiKeyBaseUrl } from '../../contracts/api-relay'
 import { PROVIDER_PRESETS } from '../../contracts/providers'
 import { providerNameKey } from '../../contracts/provider-identity'
 
@@ -94,7 +95,11 @@ export function mergeProviderSnapshot(input: {
   config.studio_provider_pool = 2
   const auth = structuredClone(input.auth)
   auth.providers ||= {}
+  // The original import snapshot is immutable and may predate the APIKey migration.
   const incomingEnv = environmentValues(snapshot.env)
+  for (const key of Object.keys(incomingEnv)) {
+    if (key.endsWith('_BASE_URL')) incomingEnv[key] = upgradeApiKeyBaseUrl(incomingEnv[key])
+  }
   const env = { ...incomingEnv, ...environmentValues(input.env) }
   const aliases: Record<string, string> = {}
   const credentialFiles: Record<string, string> = {}
@@ -103,6 +108,7 @@ export function mergeProviderSnapshot(input: {
 
   const add = (identity: string, runtime: string, raw: Record<string, any>, oldNames: string[]) => {
     if (!raw.base_url || ['ekkostudio', 'custom:ekkostudio'].includes(identity)) return
+    if (typeof raw.base_url === 'string') raw.base_url = upgradeApiKeyBaseUrl(raw.base_url)
     const mapping = environmentMap[runtime]
     const apiKey = String(raw.api_key || (raw.key_env ? incomingEnv[raw.key_env] : '') || '')
     const storedAuth = snapshot.auth.providers?.[runtime] || (runtime === 'claude-oauth' ? snapshot.auth.providers?.anthropic : undefined)

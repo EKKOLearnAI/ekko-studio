@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, extname, isAbsolute, join, resolve } from 'path'
 import { getActiveProfileName, getProfileDir, listProfileNamesFromDisk } from '../public/profile-config'
 import { readConfigYamlForProfile } from '../public/media-profile-config'
+import { APIKEY_ORIGIN } from '../contracts/api-relay'
 import { config } from '../public/config'
 import {
   DEFAULT_IMAGE_MODEL, ImageRequestError, publicImageBaseUrl, resolveImageRoute, type ApiKeyImageMode, type ImageRoute,
@@ -88,7 +89,7 @@ function readJsonFile(path: string): any {
 }
 
 function buildApiUrl(baseUrl: string, pathWithV1: string): string {
-  const base = (baseUrl || 'https://api.apikey.fan/v1').replace(/\/+$/, '')
+  const base = (baseUrl || `${APIKEY_ORIGIN}/v1`).replace(/\/+$/, '')
   const apiPath = pathWithV1.startsWith('/') ? pathWithV1 : `/${pathWithV1}`
   if (!apiPath.startsWith('/v1/')) return `${base}${apiPath}`
 

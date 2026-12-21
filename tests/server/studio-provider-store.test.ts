@@ -8,6 +8,10 @@ import YAML from 'js-yaml'
 
 const fixture = vi.hoisted(() => ({ home: '', enabled: true }))
 vi.mock('../../packages/server/src/modules/studio/public/config', () => ({ config: { get appHome() { return fixture.home }, port: 18648 } }))
+vi.mock('../../packages/server/src/modules/studio/public/profile-config', async importOriginal => ({
+  ...await importOriginal<typeof import('../../packages/server/src/modules/studio/public/profile-config')>(),
+  PROVIDER_ENV_MAP: { deepseek: { api_key_env: 'DEEPSEEK_API_KEY', base_url_env: 'DEEPSEEK_BASE_URL' } },
+}))
 vi.mock('../../packages/server/src/modules/studio/repositories/users-store', () => ({
   findUserById: (id: number | string) => fixture.enabled ? { id: Number(id), status: 'active' } : null,
   getDefaultProfileForUser: () => 'default',
@@ -23,6 +27,7 @@ import { readConfigYamlForProfile, updateConfigYamlForProfile, readAppConfig, wr
 import { configureAuthorizedProviderRuntime } from '../../packages/server/src/modules/studio/public/authorized-provider-runtime'
 import { resolveEkkoProviderRuntimeConfig } from '../../packages/server/src/modules/ekko/services/provider-runtime'
 import { saveModelTarget, savedModelTargets } from '../../packages/server/src/modules/studio/public/model-target-store'
+import { apiRelayUsageEndpoint, getApiRelayUsage } from '../../packages/server/src/modules/hermes/services/providers/api-relay-usage'
 import { getProviderEditorDetail, updateProviderEditorDetail } from '../../packages/server/src/modules/hermes/services/providers/provider-editor'
 import { resolveBridgeRunModelConfig } from '../../packages/server/src/modules/studio/services/chat-run/model-config'
 import { legacyProviderCredentials } from '../../packages/server/src/modules/studio/middleware/legacy-provider-credentials'
@@ -53,6 +58,7 @@ beforeEach(async () => {
   configureProviderProjection(async () => [{ provider: 'deepseek', models: ['family/model'] }])
 })
 afterEach(async () => {
+  vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   await rm(fixture.home, { recursive: true, force: true })
 })
@@ -140,6 +146,40 @@ it('allocates persistent collision-safe routes and strips only the outer namespa
     expect(logicalModelSelection('default', 'ekkostudio', `${other}/model`)).toEqual({ provider: 'deepseek', model: 'model' })
     expect(splitModelRoute(qualifyModelRoute('custom:a/b%2F', 'vendor/model'))).toEqual({ namespace: 'custom:a/b%2F', model: 'vendor/model' })
   })
+})
+
+it('uses the account APIKey endpoint for inference and usage after projecting the local gateway', async () => {
+  const path = join(source, 'default/config.yaml')
+  await writeFile(path, YAML.dump({ providers: {
+    'fun-codex': { base_url: 'https://api.apikey.fan/v1', api_key: 'shared-fixture' },
+    'fun-claude': { base_url: 'https://ai.api.tm', api_key: 'shared-fixture' },
+  } }))
+  // The work profile has a DeepSeek key. Never pair it with this profile's URL.
+  await writeFile(join(source, 'default/.env'), 'DEEPSEEK_BASE_URL=https://api.apikey.fan/v1\n')
+  const http = vi.fn(async () => Response.json({ remaining: 2 }))
+  vi.stubGlobal('fetch', http)
+  await withProviderAccount(1, async () => {
+    await synchronizeHermesProvider('default')
+    const projected = YAML.load(await readFile(path, 'utf8')) as any
+    expect(Object.keys(projected.providers)).toEqual(['ekkostudio'])
+    const runtime = await resolveEkkoProviderRuntimeConfig({ profile: 'default', provider: 'fun-codex' })
+    expect(runtime.baseUrl).toBe('https://ai.api.tm/v1')
+    expect(await readFile(join(providerAccountHome(), '.env'), 'utf8')).toContain('DEEPSEEK_BASE_URL=https://ai.api.tm/v1')
+    const result = await getApiRelayUsage(['default', 'work'])
+    expect(result.accounts).toHaveLength(1)
+    expect(result.accounts[0].status).toBe('ready')
+    expect(JSON.stringify(result)).not.toContain('shared-fixture')
+    expect(http).toHaveBeenCalledOnce()
+    expect(http).toHaveBeenCalledWith('https://ai.api.tm/v1/usage', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer shared-fixture' }), redirect: 'error',
+    }))
+  })
+})
+
+it('keeps APIKey usage requests limited to trusted HTTPS hosts', () => {
+  expect(apiRelayUsageEndpoint('https://api.apikey.fan/v1/?test=1')).toBe('https://ai.api.tm/v1/usage')
+  for (const url of ['https://other.api.tm', 'https://ai.api.tm.invalid', 'https://ai.api.tm:8443',
+    'http://ai.api.tm', 'https://user@ai.api.tm']) expect(apiRelayUsageEndpoint(url)).toBeNull()
 })
 
 it('retains legacy custom-prefixed Provider selections when an import uses the builtin identity', async () => {
