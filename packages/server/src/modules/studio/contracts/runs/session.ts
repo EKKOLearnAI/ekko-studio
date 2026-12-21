@@ -113,6 +113,7 @@ export interface QueuedRun {
 
 export interface BackgroundDelegationState {
   delegationId: string
+  admissionFailed?: boolean
   status: 'running' | 'delivering' | 'completed' | 'failed' | 'interrupted'
   profile?: string
   updatedAt: number
@@ -237,6 +238,7 @@ export interface SessionState {
   bridgeCompressionResults?: Record<string, BridgeCompressionResult>
   backgroundTasks?: Record<string, Record<string, unknown>>
   backgroundDelegations?: Record<string, BackgroundDelegationState>
+  startingBackgroundClaimId?: string
   activePersonDeliveryClaimId?: string
   /** Process-local by design; callbacks after a Studio restart are rejected instead of using live history. */
   backgroundContinuationContexts?: Record<string, BackgroundContinuationContext>
