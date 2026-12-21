@@ -22,7 +22,7 @@ vi.mock('child_process', async importOriginal => {
   return { ...actual, execFile }
 })
 
-import { getCodingAgentDefinitions, installCodingAgent } from '../../packages/server/src/modules/coding-agents/services'
+import { getCodingAgentDefinitions, getCodingAgentStatus, installCodingAgent } from '../../packages/server/src/modules/coding-agents/services'
 import { agentUpgrade } from '../../packages/server/src/modules/studio/services/agents/registry'
 
 beforeEach(() => {
@@ -46,6 +46,39 @@ afterAll(async () => {
 })
 
 const npmAgents = getCodingAgentDefinitions().filter(tool => tool.packageName && !['dsh', 'cursor', 'antigravity'].includes(tool.id))
+
+it('reports a missing agent CLI without diagnosing a missing Node/npm environment', async () => {
+  const command = 'ekko-test-missing-agent'
+  const definition = { ...npmAgents[0], command }
+  const execute = state.execute.getMockImplementation()!
+  state.execute.mockImplementation(async (file: string, args: string[]) => {
+    if (file === command) {
+      throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT', path: command })
+    }
+    return execute(file, args)
+  })
+  await expect(getCodingAgentStatus(definition)).resolves.toMatchObject({
+    installed: false,
+    source: 'not-installed',
+    error: `spawn ${command} ENOENT`,
+  })
+})
+
+it.each(['node', 'npm'])('preserves the environment diagnostic when spawning %s fails', async command => {
+  const execute = state.execute.getMockImplementation()!
+  state.execute.mockImplementation(async (file: string, args: string[]) => {
+    if (args.includes('install')) {
+      const path = join(state.root, 'bin', command)
+      throw Object.assign(new Error(`spawn ${path} ENOENT`), { code: 'ENOENT', path })
+    }
+    return execute(file, args)
+  })
+  await expect(installCodingAgent('codex', { version: '1.2.3' })).resolves.toMatchObject({
+    success: false,
+    code: 'node_environment_missing',
+    message: 'Node/npm environment was not detected. Please install Node.js and try again.',
+  })
+})
 
 it.each(npmAgents)('installs the selected version for $id', async tool => {
   const result = await installCodingAgent(tool.id, { version: '1.2.3' })

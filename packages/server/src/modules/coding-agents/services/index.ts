@@ -534,15 +534,17 @@ function nodeEnvironmentMissingError(): Error {
 }
 
 function isNodeEnvironmentMissingError(err: any): boolean {
+  if (err?.code === NODE_ENVIRONMENT_MISSING_CODE) return true
+  if (err?.code === 'ENOENT' && typeof err.path === 'string') {
+    return /^(?:node|npm)(?:\.exe|\.cmd|\.bat)?$/i.test(win32Path.basename(err.path))
+  }
   const text = [
     err?.code,
     err?.message,
     typeof err?.stderr === 'string' ? err.stderr : '',
     typeof err?.stdout === 'string' ? err.stdout : '',
   ].filter(Boolean).join('\n').toLowerCase()
-  return text.includes('enoent') ||
-    text.includes('spawn npm') ||
-    text.includes('npm: command not found') ||
+  return text.includes('npm: command not found') ||
     text.includes('npm not found') ||
     text.includes('node: command not found') ||
     text.includes('node not found')
