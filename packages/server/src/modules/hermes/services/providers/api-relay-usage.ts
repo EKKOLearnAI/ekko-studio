@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { getCompatibleCustomProviders } from '../../../studio/contracts/provider-compat'
 import { PROVIDER_PRESETS } from '../../../studio/contracts/providers'
+import { isApiKeyRelayHost, upgradeApiKeyBaseUrl } from '../../../studio/contracts/api-relay'
 import type { ApiRelayAccount, ApiRelayPeriodUsage, ApiRelaySource, ApiRelayUsage, ApiRelayUsageResult } from '../../../studio/contracts/api-relay'
-import { PROVIDER_ENV_MAP, readConfigYamlForProfile } from '../../../studio/public/profile-config'
-import { getProfileDir } from '../profiles/profile'
+import { getProfileDir, PROVIDER_ENV_MAP, readConfigYamlForProfile } from '../../../studio/public/provider-config'
 
 interface CredentialTarget {
   endpoint: string
@@ -19,9 +19,9 @@ const inflight = new Map<string, Promise<Pick<ApiRelayAccount, 'status' | 'usage
 
 export function apiRelayUsageEndpoint(baseUrl: string): string | null {
   try {
-    const url = new URL(baseUrl)
+    const url = new URL(upgradeApiKeyBaseUrl(baseUrl))
     if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null
-    if (url.hostname !== 'apikey.fan' && !url.hostname.endsWith('.apikey.fan')) return null
+    if (!isApiKeyRelayHost(url.hostname)) return null
     url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '') + '/v1/usage'
     url.search = ''
     url.hash = ''
@@ -51,13 +51,15 @@ async function collectTargets(profiles: string[]): Promise<CredentialTarget[]> {
   }
 
   for (const profile of [...new Set(profiles)].sort()) {
+    const config = await readConfigYamlForProfile(profile)
     let rawEnv = ''
     try { rawEnv = await readFile(join(getProfileDir(profile), '.env'), 'utf8') } catch (error: any) {
       if (error.code !== 'ENOENT') throw error
     }
     const env = parseEnv(rawEnv)
-    const config = await readConfigYamlForProfile(profile)
-    for (const preset of PROVIDER_PRESETS) {
+    // In an account pool the merged environment can contain a URL and a key
+    // from different profiles. Only the stored provider pairs them correctly.
+    for (const preset of config.studio_provider_pool === 2 ? [] : PROVIDER_PRESETS) {
       const mapping = PROVIDER_ENV_MAP[preset.value]
       if (!mapping?.api_key_env) continue
       add(
@@ -67,7 +69,7 @@ async function collectTargets(profiles: string[]): Promise<CredentialTarget[]> {
       )
     }
     for (const provider of getCompatibleCustomProviders(config)) {
-      add(provider.base_url, (provider.key_env ? env[provider.key_env] : provider.api_key) || '', {
+      add(provider.base_url, provider.api_key || (provider.key_env && env[provider.key_env]) || '', {
         profile,
         provider: `custom:${provider.name.trim().toLowerCase().replace(/ /g, '-')}`,
         label: provider.name,

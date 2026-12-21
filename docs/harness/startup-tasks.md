@@ -56,3 +56,8 @@ Pi MCP upgrade once. It is scoped to the Studio data home. Later launches skip
 the old runtime-directory scans; saved credentials are loaded individually when
 used. A shared legacy Profile without one unambiguous owner is not assigned to
 an arbitrary account. Normal session continuation prepares its own credential.
+
+`2026-12-21-apikey-endpoint-v2` moves the former APIKey HTTPS endpoint to
+`https://ai.api.tm` in Hermes profiles, Studio account providers and saved
+per-profile routes. It preserves API paths and backs up changed files. Imports
+from older snapshots also upgrade the endpoint without modifying the archive.

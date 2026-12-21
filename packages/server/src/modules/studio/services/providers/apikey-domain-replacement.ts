@@ -1,10 +1,12 @@
-import { join, resolve } from 'path'
+import { readdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml'
-import { logger } from '../../../studio/public/logging'
-import { safeFileStore, type MultiTextUpdate } from '../../../studio/public/safe-file-store'
-import { getProfileDir, listProfileNamesFromDisk } from './profile'
+import { upgradeApiKeyBaseUrl } from '../../contracts/api-relay'
+import { safeFileStore, type MultiTextUpdate } from '../../public/safe-file-store'
 
-function replaceDomain(value: string): string {
+type ReplaceDomain = (value: string) => string
+
+export function replaceLegacyDomain(value: string): string {
   const match = /^(\s*(?:https?:\/\/)?)(api\.apikey\.fun|apikey\.fun)(?=[:/?#]|\s*$)/i.exec(value)
   if (!match) return value
   try {
@@ -16,10 +18,10 @@ function replaceDomain(value: string): string {
   return value.slice(0, match[1].length) + match[2].replace(/\.fun$/i, '.fan') + value.slice(match[0].length)
 }
 
-function replaceConfigDomains(raw: string): string {
+function replaceConfigDomains(raw: string, replaceDomain: ReplaceDomain): string {
   const doc = parseDocument(raw)
   // Do not log parser errors: their source excerpts can contain credentials.
-  if (doc.errors.length) throw new Error('Invalid Hermes YAML configuration')
+  if (doc.errors.length) throw new Error('Invalid provider YAML configuration')
   if (!isMap(doc.contents)) return raw
   let changed = false
   const replaceEntry = (entry: unknown, fields = ['base_url', 'baseUrl']) => {
@@ -42,12 +44,14 @@ function replaceConfigDomains(raw: string): string {
   if (isMap(providers)) providers.items.forEach(pair => replaceEntry(pair.value, providerFields))
   const auxiliary = doc.get('auxiliary')
   if (isMap(auxiliary)) auxiliary.items.forEach(pair => replaceEntry(pair.value))
-  const fallbacks = doc.get('fallbacks')
-  if (isSeq(fallbacks)) fallbacks.items.forEach(entry => replaceEntry(entry))
+  for (const key of ['fallbacks', 'fallback_providers']) {
+    const fallbacks = doc.get(key)
+    if (isSeq(fallbacks)) fallbacks.items.forEach(entry => replaceEntry(entry))
+  }
   return changed ? doc.toString() : raw
 }
 
-function replaceEnvDomains(raw: string): string {
+function replaceEnvDomains(raw: string, replaceDomain: ReplaceDomain): string {
   // Match URL settings only, preserving quoting, comments and line endings.
   // The separator after '=' stays spaces/tabs: \s would cross the newline of an
   // empty assignment and capture the following line as that key's value.
@@ -57,28 +61,42 @@ function replaceEnvDomains(raw: string): string {
   )
 }
 
-export async function replaceHermesApiKeyDomains(): Promise<{ updatedProfiles: string[]; failedProfiles: string[] }> {
-  const result = { updatedProfiles: [] as string[], failedProfiles: [] as string[] }
-  for (const profile of listProfileNamesFromDisk()) {
-    const dir = getProfileDir(profile)
-    const configPath = resolve(join(dir, 'config.yaml'))
-    const envPath = resolve(join(dir, '.env'))
+export async function replaceApiKeyDomains(directories: string[], replaceDomain: ReplaceDomain): Promise<void> {
+  let failed = false
+  for (const dir of directories) {
+    const configPath = resolve(dir, 'config.yaml')
+    const envPath = resolve(dir, '.env')
     try {
-      const changed = await safeFileStore.updateTexts([configPath, envPath], current => {
+      await safeFileStore.updateTexts([configPath, envPath], current => {
         const files: MultiTextUpdate = {}
         for (const [path, replace] of [[configPath, replaceConfigDomains], [envPath, replaceEnvDomains]] as const) {
           const raw = current[path]
           if (raw === undefined) continue
-          const next = replace(raw)
+          const next = replace(raw, replaceDomain)
           if (next !== raw) files[path] = next
         }
-        return { files, result: Object.keys(files).length > 0 }
+        return files
       }, { backup: true })
-      if (changed) result.updatedProfiles.push(profile)
     } catch {
-      result.failedProfiles.push(profile)
-      logger.warn({ profile }, '[apikey-domain] could not replace old domains in Hermes configuration; will retry on next startup')
+      // Continue with independent profiles. The startup runner retries incomplete migrations.
+      failed = true
     }
   }
-  return result
+  if (failed) throw new Error('Some APIKey provider configurations could not be updated')
+}
+
+export async function upgradeApiKeyEndpoints(profileDirs: string[], accountHomes: string[]): Promise<void> {
+  // The shared provider pool and per-profile routing settings can outlive the Hermes originals.
+  const directories = [...profileDirs, ...accountHomes]
+  for (const home of accountHomes) {
+    const profiles = join(home, 'profiles')
+    try {
+      for (const entry of await readdir(profiles, { withFileTypes: true })) {
+        if (entry.isDirectory() && /^[a-f0-9]{64}$/.test(entry.name)) directories.push(join(profiles, entry.name))
+      }
+    } catch (error: any) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  await replaceApiKeyDomains(directories, upgradeApiKeyBaseUrl)
 }
