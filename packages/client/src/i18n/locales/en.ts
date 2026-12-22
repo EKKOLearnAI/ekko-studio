@@ -4092,6 +4092,12 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_48_1: "Hermes Runtime and Web UI downloads can resume after interruption, retry rate limits and fall back between official sources, with source and retry status shown. Custom sources do not fall back automatically. (#4105)",
+    new_0_8_48_2: "Fixed Hermes background results failing while the client is offline and leaving the parent session busy. Failed starts retain context and retry. (#4093)",
+    new_0_8_48_3: "The APIKey default upstream is now ai.api.tm. Older settings are backed up and migrated at startup, preserving keys and other providers. (#4094)",
+    new_0_8_48_4: "Agent status now distinguishes a missing CLI from missing Node or npm. (#4100)",
+    new_0_8_48_5: "Studio restricts data directory permissions on supported systems; failures are logged and startup continues. (#4086)",
+    new_0_8_48_6: "Updated dependencies including axios and ws with security fixes. (#4103)",
     new_0_8_47_1: "Right-click an image preview in chats, attachments, workflows, or the file panel to download it. The preview stays open after saving. (#4062)",
     new_0_8_47_2: "When the desktop app runs Hermes, Python no longer writes bytecode caches into the signed app’s resources. (#4070)",
     new_0_8_47_3: "After switching profiles in the sidebar, new chats and the session list use the selected profile. Old links and saved forms no longer carry over the previous model or manually entered credentials. (#4073)",

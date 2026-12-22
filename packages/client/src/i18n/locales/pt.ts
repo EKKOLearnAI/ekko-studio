@@ -3675,6 +3675,12 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_48_1: "Downloads do Hermes Runtime e da interface Web podem continuar após interrupção, repetir após limitação e alternar entre fontes oficiais, exibindo fonte e estado. Fontes personalizadas não alternam automaticamente. (#4105)",
+    new_0_8_48_2: "Corrigido o bloqueio da sessão principal quando a entrega de resultados Hermes falhava com o cliente offline. Inícios malsucedidos mantêm o contexto e são repetidos. (#4093)",
+    new_0_8_48_3: "O servidor padrão do APIKey agora é ai.api.tm. Configurações antigas são copiadas e migradas na inicialização, preservando chaves e outros provedores. (#4094)",
+    new_0_8_48_4: "O estado do agente distingue CLI ausente de Node ou npm ausente. (#4100)",
+    new_0_8_48_5: "O Studio restringe permissões do diretório de dados em sistemas compatíveis. Se falhar, registra um aviso e continua a iniciar. (#4086)",
+    new_0_8_48_6: "Dependências como axios e ws foram atualizadas com correções de segurança. (#4103)",
     new_0_8_47_1: "Clique com o botão direito na prévia de uma imagem em conversas, anexos, fluxos de trabalho ou no painel de arquivos para baixá-la. A prévia continua aberta. (#4062)",
     new_0_8_47_2: "Ao executar o Hermes no desktop, o Python não grava mais caches de bytecode nos recursos assinados do aplicativo. (#4070)",
     new_0_8_47_3: "Ao trocar de perfil na barra lateral, novas conversas e a lista de sessões usam o perfil selecionado. Links antigos e formulários salvos não reutilizam o modelo nem as credenciais manuais do perfil anterior. (#4073)",
