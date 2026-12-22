@@ -1367,6 +1367,7 @@ export default {
     inputPlaceholderMobile: '输入消息...',
     removeAttachment: '移除附件 {name}',
     dropFilesHint: '释放以添加附件',
+    foldersNotAttachable: '无法附加文件夹：{names}',
     inputHeightResizeHint: '拖拽调整聊天输入框高度，双击恢复自动高度。',
     slashCommandArgs: {
       message: '<消息>',

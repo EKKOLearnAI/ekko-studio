@@ -1273,6 +1273,7 @@ export default {
     inputPlaceholderMobile: 'Введите сообщение...',
     removeAttachment: 'Удалить вложение {name}',
     dropFilesHint: 'Перетащите файлы, чтобы прикрепить',
+    foldersNotAttachable: 'Папки нельзя прикрепить: {names}',
     inputHeightResizeHint: 'Перетащите, чтобы изменить высоту поля ввода, и дважды щелкните для сброса.',
     slashCommandArgs: {
       message: '<сообщение>',

@@ -1367,6 +1367,7 @@ export default {
     inputPlaceholderMobile: 'Type a message...',
     removeAttachment: 'Remove attachment {name}',
     dropFilesHint: 'Drop files to attach',
+    foldersNotAttachable: 'Folders cannot be attached: {names}',
     inputHeightResizeHint: 'Drag to resize the chat input. Double-click to reset.',
     slashCommandArgs: {
       message: '<message>',

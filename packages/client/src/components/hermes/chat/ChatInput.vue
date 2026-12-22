@@ -19,6 +19,7 @@ import { computed, ref, nextTick, onMounted, onUnmounted, watch, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToolTraceVisibility } from '@/composables/useToolTraceVisibility'
 import { extractClipboardFiles } from '@/utils/clipboard-files'
+import { readDroppedFiles } from '@/utils/dropped-files'
 import VoiceDialogueControls from './VoiceDialogueControls.vue'
 import BundleCreateModal from './BundleCreateModal.vue'
 import { BRIDGE_SESSION_COMMAND_DEFINITIONS } from '@/utils/hermes/bridge-session-commands'
@@ -1038,7 +1039,8 @@ function handleDrop(e: DragEvent) {
   e.preventDefault()
   dragCounter.value = 0
   isDragging.value = false
-  const files = Array.from(e.dataTransfer?.files || [])
+  const { files, folders } = readDroppedFiles(e.dataTransfer)
+  if (folders.length) message.warning(t('chat.foldersNotAttachable', { names: folders.join(', ') }))
   if (!files.length) return
   addFiles(files)
 }

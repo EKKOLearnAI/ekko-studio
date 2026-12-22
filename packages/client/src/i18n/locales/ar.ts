@@ -1360,6 +1360,7 @@ export default {
     inputPlaceholderMobile: 'اكتب رسالة...',
     removeAttachment: 'إزالة المرفق {name}',
     dropFilesHint: 'أفلت الملفات لإرفاقها',
+    foldersNotAttachable: 'لا يمكن إرفاق المجلدات: {names}',
     inputHeightResizeHint: 'اسحب لتغيير حجم حقل المحادثة. انقر مرتين لإعادة التعيين.',
     slashCommandArgs: {
       message: '<message>',

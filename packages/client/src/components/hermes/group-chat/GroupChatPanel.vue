@@ -54,6 +54,7 @@ import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import PageSidebarNav from '@/components/layout/PageSidebarNav.vue'
 import PageSidebarFooter from "@/components/layout/PageSidebarFooter.vue";
 import { copyToClipboard } from '@/utils/clipboard'
+import { readDroppedFiles } from '@/utils/dropped-files'
 import type { Attachment } from '@/stores/hermes/chat'
 import type {
     GroupAgentPreset,
@@ -1015,10 +1016,12 @@ function handleChatDrop(event: DragEvent) {
     if (props.standalone) return
     if (!hasRoom.value || !hasDraggedFiles(event)) return
     event.preventDefault()
-    const files = Array.from(event.dataTransfer?.files || [])
+    const { files, folders } = readDroppedFiles(event.dataTransfer)
     const target = event.target instanceof Element ? event.target : null
     resetChatDropState()
-    if (!files.length || target?.closest('.chat-input-area')) return
+    if (target?.closest('.chat-input-area')) return
+    if (folders.length) message.warning(t('chat.foldersNotAttachable', { names: folders.join(', ') }))
+    if (!files.length) return
     groupChatInputRef.value?.addFiles?.(files)
 }
 

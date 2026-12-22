@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, h } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NButton, NDropdown, NTooltip, type DropdownOption } from 'naive-ui'
+import { NButton, NDropdown, NTooltip, useMessage, type DropdownOption } from 'naive-ui'
 import { useGroupChatStore } from '@/stores/hermes/group-chat'
 import { useSettingsStore } from '@/stores/hermes/settings'
 import { useToolTraceVisibility } from '@/composables/useToolTraceVisibility'
 import { extractClipboardFiles } from '@/utils/clipboard-files'
+import { readDroppedFiles } from '@/utils/dropped-files'
 import ImagePreviewOverlay from '@/components/hermes/chat/ImagePreviewOverlay.vue'
 import ScreenshotButton from '@/components/hermes/chat/ScreenshotButton.vue'
 import { buildMentionOptions, type MentionOption } from './mention-options'
@@ -22,6 +23,7 @@ import {
 } from './group-chat-room-drafts'
 
 const { t } = useI18n()
+const message = useMessage()
 const props = withDefaults(defineProps<{
     roomId?: string | null
     sendBlocked?: boolean
@@ -730,7 +732,9 @@ function handleDrop(e: DragEvent) {
     e.preventDefault()
     dragCounter.value = 0
     isDragging.value = false
-    addFiles(Array.from(e.dataTransfer?.files || []))
+    const { files, folders } = readDroppedFiles(e.dataTransfer)
+    if (folders.length) message.warning(t('chat.foldersNotAttachable', { names: folders.join(', ') }))
+    addFiles(files)
 }
 
 defineExpose({ addFiles, insertMention, handleSend, completeSend })

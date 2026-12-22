@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: 'Digite uma mensagem...',
     removeAttachment: 'Remover anexo {name}',
     dropFilesHint: 'Solte arquivos para anexar',
+    foldersNotAttachable: 'Não é possível anexar pastas: {names}',
     inputHeightResizeHint: 'Arraste para ajustar a altura da caixa de chat e clique duas vezes para redefinir.',
     slashCommandArgs: {
       message: '<mensagem>',
