@@ -147,7 +147,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
-    "axios": "^1.9.0",
+    "axios": "^1.22.0",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
     "docx-preview": "^0.3.7",
@@ -184,7 +184,7 @@
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.8",
     "vue-virtual-scroller": "^3.0.4",
-    "ws": "^8.20.0"
+    "ws": "^8.23.4"
   },
   "overrides": {
     "sherpa-onnx-darwin-arm64": "1.13.3",
