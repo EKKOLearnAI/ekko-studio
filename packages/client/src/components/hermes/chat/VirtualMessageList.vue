@@ -11,6 +11,7 @@ import type { MessageViewportScrollSnapshot } from "./message-scroll-position";
 
 type VirtualItem = {
   id: string | number;
+  renderKey?: string;
 }
 
 type AnchorAlign = "start" | "center";
@@ -84,6 +85,11 @@ const bufferPx = computed(() => Math.max(props.estimatedItemHeight, props.estima
 
 function messageKey(message: VirtualItem): string {
   return String(message.id);
+}
+
+// Scrolling and deep links still use the current message ID.
+function renderKey(message: VirtualItem): string {
+  return message.renderKey ?? messageKey(message);
 }
 
 function getScrollerElement(): HTMLElement | null {
@@ -627,7 +633,7 @@ defineExpose({
       ref="scrollerRef"
       class="virtual-message-list"
       :items="messages"
-      key-field="id"
+      :key-field="renderKey"
       :min-item-size="estimatedItemHeight"
       :buffer="bufferPx"
       :flow-mode="true"
@@ -651,7 +657,7 @@ defineExpose({
              so delayed measurements cannot keep another message's stale size. -->
         <DynamicScrollerItem
           v-if="active"
-          :key="messageKey(item)"
+          :key="renderKey(item)"
           :item="item"
           :index="index"
           :active="active"
@@ -682,7 +688,7 @@ defineExpose({
         <slot v-if="messages.length > 0 || !showEmpty" name="before" />
         <div
           v-for="(item, index) in messages"
-          :key="messageKey(item)"
+          :key="renderKey(item)"
           class="virtual-row"
           :data-virtual-index="index"
           :data-message-id="messageKey(item)"

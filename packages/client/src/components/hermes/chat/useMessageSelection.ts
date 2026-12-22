@@ -32,7 +32,7 @@ export function useMessageSelection(messages: ComputedRef<Message[]>) {
     || store.isLoadingMessages || loading.value || deleting.value)
   const rows = computed(() => selecting.value
     ? buildMessageSelectionRows(messages.value, groups.value)
-    : messages.value.map(message => ({ id: message.id, messages: [message], group: undefined })))
+    : messages.value.map(message => ({ id: message.id, renderKey: message.renderKey, messages: [message], group: undefined })))
   const visibleGroups = computed(() => rows.value.flatMap(row => row.group && !row.group.deleteBlockedReason ? [row.group.id] : []))
 
   function cancel() {

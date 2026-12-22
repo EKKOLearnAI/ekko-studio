@@ -121,6 +121,72 @@ const rects = (page: Page) => page.locator('.person-task-chat, .person-tools-pan
   const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }
 }))
 
+test('keeps a Bot video clickable and playing while the reply streams and receives its saved ID', async ({ page }) => {
+  const { errors } = await setup(page)
+  const requests: string[] = []
+  await page.route('**/api/studio/files/download?**', route => {
+    requests.push(new URL(route.request().url()).searchParams.get('path')!)
+    return route.fulfill({ path: 'tests/e2e/fixtures/plugin-video.mp4', contentType: 'video/mp4' })
+  })
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.messages = [{
+      id: 'live', role: 'assistant', isStreaming: true, timestamp: 1,
+      content: '# 第一版\n\n**[试玩](/game/index.html)**　｜　**[▶ 实机演示](</游戏/首版 演示.mp4>)**\n\n后续说明',
+    }]
+  })
+  const video = page.locator('.markdown-video')
+  const caption = page.getByRole('button', { name: /实机演示/ })
+  await expect(caption).toBeVisible()
+  await video.evaluate((el: HTMLVideoElement) => { el.loop = true })
+  await caption.hover()
+  await page.mouse.down()
+  await page.evaluate(() => { (window as any).personWorkspaceFixture.chat.activeSession.messages[0].content += '还在输出' })
+  await page.mouse.up()
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await page.evaluate(() => {
+    const { chat, alignWorkspaceChangeAssistantMessage } = (window as any).personWorkspaceFixture
+    const messages = chat.activeSession.messages
+    messages[0].content += '\n\n## 完成'
+    messages[0].isStreaming = false
+    alignWorkspaceChangeAssistantMessage(messages, { assistant_message_id: '42' }, 'live')
+  })
+  await expect(page.locator('[data-message-id="42"] video')).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', false)
+  expect(requests).toEqual(['/游戏/首版 演示.mp4'])
+  await caption.click()
+  await expect(video).toHaveJSProperty('paused', true)
+  expect(errors).toEqual([])
+})
+
+test('retries a failed Bot video in place and keeps a resend independent of the history player', async ({ page }) => {
+  const { errors } = await setup(page)
+  let attempts = 0
+  await page.route('**/api/studio/files/download?**', route => {
+    if (++attempts === 1) return route.fulfill({ status: 404 })
+    return route.fulfill({ path: 'tests/e2e/fixtures/plugin-video.mp4', contentType: 'video/mp4' })
+  })
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.loadedMessageCount = 301 // Exercise the virtualized history path as well.
+    session.messages = [{ id: '1', role: 'assistant', content: '[首发](/demo.mp4)', timestamp: 1 }]
+  })
+  const history = page.locator('#message-1 video')
+  await page.getByRole('button', { name: /首发.*重试/ }).click()
+  await expect.poll(() => history.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await expect(page.locator('.markdown-video-retry')).toBeHidden()
+  expect(attempts).toBe(2)
+  await history.evaluate((el: HTMLVideoElement) => el.pause())
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.messages.push({ id: '2', role: 'assistant', content: '[重发](/demo.mp4)', timestamp: 2 })
+  })
+  await page.getByRole('button', { name: '重发' }).click()
+  await expect.poll(() => page.locator('#message-2 video').evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await expect(history).toHaveJSProperty('paused', true)
+  expect(errors).toEqual([])
+})
+
 test('retains panel elements, geometry and browser tab across Agent and Bot switches; restores each Bot selection', async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
   const state = await setup(page)
