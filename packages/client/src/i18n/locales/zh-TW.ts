@@ -893,6 +893,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: '首選來源暫時無法使用時自動切換至另一個官方來源',
+      custom: '自訂來源',
+      retryAt: '重試時間 {time}',
+      limited: '請求受限，請稍後重試或切換來源',
+      network: '連線中斷或逾時，請重試或切換來源',
+      missing: '找不到下載檔案，請檢查版本',
+      denied: '存取遭拒，請檢查權限',
+      invalid: '資訊清單或回應無效，請檢查來源',
+      checksum: '檔案驗證失敗，請檢查來源後重試',
+      disk: '無法讀寫檔案，請檢查磁碟空間和權限',
+      extract: '解壓縮或套件驗證失敗，請檢查檔案後重試',
+      install: '安裝失敗，請檢查目標目錄後重試',
+      http: '下載失敗，請重試或切換來源',
+    },
     title: '版本管理',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: '目前 Hermes Agent 版本',

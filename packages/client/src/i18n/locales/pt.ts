@@ -905,6 +905,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: 'Alternar para a outra fonte oficial em caso de falha temporária',
+      custom: 'Fonte personalizada',
+      retryAt: 'Tentar novamente em {time}',
+      limited: 'Muitas solicitações. Aguarde ou troque de fonte.',
+      network: 'Conexão perdida ou tempo esgotado. Tente novamente ou troque de fonte.',
+      missing: 'Arquivo não encontrado. Verifique a versão.',
+      denied: 'Acesso negado. Verifique as permissões.',
+      invalid: 'Manifesto ou resposta inválidos. Verifique a fonte.',
+      checksum: 'Soma de verificação incorreta. Verifique a fonte e tente de novo.',
+      disk: 'Verifique o espaço em disco e as permissões.',
+      extract: 'Falha ao extrair ou validar. Verifique o arquivo.',
+      install: 'Falha na instalação. Verifique a pasta de destino.',
+      http: 'Falha no download. Tente de novo ou troque de fonte.',
+    },
     title: 'Gerenciamento de versões',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: 'Versão atual do Hermes Agent',

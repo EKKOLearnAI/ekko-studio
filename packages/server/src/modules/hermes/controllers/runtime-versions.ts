@@ -100,11 +100,11 @@ export async function deleteWebUi(ctx: Context) {
 }
 
 export async function downloadRuntime(ctx: Context) {
-  const body = ctx.request.body as { version?: unknown; source?: unknown }
+  const body = ctx.request.body as { version?: string; source?: string; allowFallback?: boolean }
   const version = typeof body?.version === 'string' ? body.version : ''
   const source = parseDownloadSource(body?.source)
   try {
-    const job = startRuntimeVersionDownload(version, source)
+    const job = startRuntimeVersionDownload(version, source, body?.allowFallback === undefined || body.allowFallback === true)
     ctx.status = 202
     ctx.body = { success: true, job }
   } catch (err) {
@@ -114,11 +114,11 @@ export async function downloadRuntime(ctx: Context) {
 }
 
 export async function downloadWebUi(ctx: Context) {
-  const body = ctx.request.body as { version?: unknown; source?: unknown }
+  const body = ctx.request.body as { version?: string; source?: string; allowFallback?: boolean }
   const version = typeof body?.version === 'string' ? body.version : ''
   const source = parseDownloadSource(body?.source)
   try {
-    const job = startWebUiVersionDownload(version, source)
+    const job = startWebUiVersionDownload(version, source, body?.allowFallback === undefined || body.allowFallback === true)
     ctx.status = 202
     ctx.body = { success: true, job }
   } catch (err) {

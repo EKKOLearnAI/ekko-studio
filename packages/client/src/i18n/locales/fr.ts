@@ -905,6 +905,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: 'Basculer vers l’autre source officielle en cas de panne temporaire',
+      custom: 'Source personnalisée',
+      retryAt: 'Réessayer à {time}',
+      limited: 'Trop de requêtes. Réessayez plus tard ou changez de source.',
+      network: 'Connexion interrompue ou délai dépassé. Réessayez ou changez de source.',
+      missing: 'Fichier introuvable. Vérifiez la version.',
+      denied: 'Accès refusé. Vérifiez les permissions.',
+      invalid: 'Manifeste ou réponse invalide. Vérifiez la source.',
+      checksum: 'Somme de contrôle incorrecte. Vérifiez la source et réessayez.',
+      disk: 'Vérifiez l’espace disque et les permissions.',
+      extract: 'Échec de l’extraction ou de la validation. Vérifiez l’archive.',
+      install: 'Échec de l’installation. Vérifiez le dossier cible.',
+      http: 'Échec du téléchargement. Réessayez ou changez de source.',
+    },
     title: 'Gestion des versions',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: 'Version actuelle de Hermes Agent',

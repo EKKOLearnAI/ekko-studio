@@ -11385,13 +11385,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allowFallback": {
+                    "type": "boolean"
+                  },
                   "source": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   },
                   "version": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
                 }
               }
@@ -11464,13 +11465,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allowFallback": {
+                    "type": "boolean"
+                  },
                   "source": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   },
                   "version": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
                 }
               }
