@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesKo } from '../social-messages-locales'
 
 export default {
+  codeReview: {
+    title: "검토",
+    previous: "이전 파일",
+    next: "다음 파일",
+    viewed: "확인함",
+    fileNote: "파일 댓글",
+    partial: "변경 기록이 불완전합니다. 일부 파일이나 줄이 누락될 수 있습니다.",
+    oldLine: "이전 {line}행",
+    newLine: "새 {line}행",
+    noteAt: "{location}에 댓글 달기",
+    placeholder: "수정 제안 입력…",
+    done: "완료",
+    comments: "댓글 {count}개",
+    hint: "줄 번호를 눌러 댓글 추가",
+    insert: "채팅에 댓글 추가",
+    ask: "Agent에게 검토 요청",
+    wrongSession: "원래 채팅으로 돌아가서 다시 시도하세요.",
+    inserted: "초안에 추가했습니다. 확인 후 전송하세요.",
+    feedback: "아래 검토 의견을 현재 코드와 대조하고 항목별로 수정 및 검증하세요. 반영하지 않은 의견은 이유를 설명하세요.",
+    request: "파일을 수정하지 말고 다음 파일의 관련 변경 사항을 검토하세요. 버그, 회귀 및 누락된 테스트를 심각도 순으로 나열하고 파일, 줄 번호, 수정 제안을 포함하세요. 확인할 수 없는 내용은 표시하세요.",
+  },
   starInvitation: {
     title: "Ekko Studio에 스타를 주시겠어요?",
     body: "Studio가 도움이 되었다면 GitHub에서 스타를 눌러 주세요. 더 많은 사람이 프로젝트를 발견할 수 있어요.",

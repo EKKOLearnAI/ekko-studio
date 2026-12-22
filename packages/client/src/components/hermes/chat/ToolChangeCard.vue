@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
   expanded?: boolean
   selectedFileId?: string | number | null
   title?: string
+  reviewable?: boolean
+  reviewed?: Set<number>
 }>(), {
   filesChanged: 0,
   additions: 0,
@@ -27,6 +29,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   toggle: []
+  review: []
   select: [file: ToolChangeCardFile]
 }>()
 const { t } = useI18n()
@@ -62,35 +65,40 @@ function fileBadgeClass(path: string): string {
 
 <template>
   <div class="tool-change-card">
-    <button
-      class="tool-change-card-header"
-      type="button"
-      :aria-expanded="props.expanded"
-      @click="emit('toggle')"
-    >
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        class="tool-change-chevron"
-        :class="{ rotated: props.expanded }"
+    <div class="change-heading">
+      <button
+        class="tool-change-card-header"
+        type="button"
+        :aria-expanded="props.expanded"
+        @click="emit('toggle')"
       >
-        <polyline points="9 18 15 12 9 6" />
-      </svg>
-      <span class="tool-change-card-title">
-        {{ props.title || t('chat.changedFiles', { files: props.filesChanged || props.files.length }) }}
-      </span>
-      <span v-if="props.title" class="tool-change-card-file-count">
-        {{ t('chat.changedFiles', { files: props.filesChanged || props.files.length }) }}
-      </span>
-      <span class="tool-change-card-stats">
-        <span class="additions">+{{ props.additions }}</span>
-        <span class="deletions">-{{ props.deletions }}</span>
-      </span>
-    </button>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          class="tool-change-chevron"
+          :class="{ rotated: props.expanded }"
+        >
+          <polyline points="9 18 15 12 9 6" />
+        </svg>
+        <span class="tool-change-card-title">
+          {{ props.title || t('chat.changedFiles', { files: props.filesChanged || props.files.length }) }}
+        </span>
+        <span v-if="props.title" class="tool-change-card-file-count">
+          {{ t('chat.changedFiles', { files: props.filesChanged || props.files.length }) }}
+        </span>
+        <span class="tool-change-card-stats">
+          <span class="additions">+{{ props.additions }}</span>
+          <span class="deletions">-{{ props.deletions }}</span>
+        </span>
+      </button>
+      <button v-if="reviewable && files.length" type="button" class="review-action" @click="emit('review')">
+        {{ t('codeReview.title') }}<span v-if="reviewed?.size"> {{ reviewed.size }}/{{ files.length }}</span>
+      </button>
+    </div>
     <div v-if="props.expanded" class="tool-change-files">
       <button
         v-for="file in props.files"
@@ -105,7 +113,7 @@ function fileBadgeClass(path: string): string {
             {{ fileExtension(file.path) }}
           </span>
           <span class="tool-change-file-name" :title="file.path">
-            {{ fileNameFromPath(file.path) }}
+            {{ reviewable ? file.path : fileNameFromPath(file.path) }}
           </span>
         </span>
         <span class="tool-change-file-stats">
@@ -137,7 +145,26 @@ function fileBadgeClass(path: string): string {
   }
 }
 
+.change-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-action {
+  flex: none;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: $accent-primary;
+  background: transparent;
+  border: 1px solid $border-color;
+  border-radius: var(--radius-component, 6px);
+  cursor: pointer;
+  &:hover { background: var(--bg-hover); }
+}
+
 .tool-change-card-header {
+  flex-wrap: wrap;
   align-items: baseline;
   background: transparent;
   border: 0;

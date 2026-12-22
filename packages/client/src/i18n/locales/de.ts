@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesDe } from '../social-messages-locales'
 
 export default {
+  codeReview: {
+    title: "Prüfen",
+    previous: "Vorherige Datei",
+    next: "Nächste Datei",
+    viewed: "Geprüft",
+    fileNote: "Dateikommentar",
+    partial: "Unvollständige Änderungen. Dateien oder Zeilen können fehlen.",
+    oldLine: "Alte Zeile {line}",
+    newLine: "Neue Zeile {line}",
+    noteAt: "Kommentar zu {location}",
+    placeholder: "Änderung vorschlagen…",
+    done: "Fertig",
+    comments: "Kommentare ({count})",
+    hint: "Zum Kommentieren auf die Zeilennummer klicken",
+    insert: "In Chat einfügen",
+    ask: "Agent prüfen lassen",
+    wrongSession: "Zum ursprünglichen Chat zurückkehren und erneut versuchen.",
+    inserted: "Im Entwurf eingefügt. Vor dem Senden prüfen.",
+    feedback: "Prüfe diese Kommentare anhand des aktuellen Codes. Bearbeite und teste jeden Punkt. Begründe ausgelassene Vorschläge.",
+    request: "Prüfe die relevanten Änderungen dieser Dateien, ohne sie zu bearbeiten. Suche nach Fehlern, Regressionen und fehlenden Tests. Sortiere die Befunde nach Schweregrad und nenne Datei, Zeile und Lösungsvorschlag. Kennzeichne ungeprüfte Punkte.",
+  },
   starInvitation: {
     title: "Möchtest du Ekko Studio einen Stern geben?",
     body: "Wenn Studio dir geholfen hat, kannst du dem Projekt auf GitHub einen Stern geben. So können es mehr Menschen entdecken.",

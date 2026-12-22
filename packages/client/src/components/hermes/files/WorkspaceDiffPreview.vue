@@ -3,6 +3,7 @@ import { NSpin, NButton, useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
 import { useI18n } from 'vue-i18n'
+import WorkspaceReview from './WorkspaceReview.vue'
 import { useFilesStore } from '@/stores/hermes/files'
 import { useToolPanelStore } from '@/stores/hermes/tool-panel'
 import {
@@ -15,7 +16,10 @@ const FileEditor = defineAsyncComponent(async () => (await import('./FileEditor.
 const message = useMessage()
 const filesStore = useFilesStore()
 const toolPanelStore = useToolPanelStore()
-const props = defineProps<{ customClose?: () => void }>()
+const props = defineProps<{
+  customClose?: () => void
+  composeReview?: (sessionId: string, text: string) => boolean
+}>()
 const mode = ref<'diff' | 'edit'>('diff')
 
 const state = computed(() => toolPanelStore.workspaceDiff)
@@ -57,7 +61,7 @@ async function editFile(): Promise<void> {
   if (!current || !current.editable || current.file.binary || !current.file.session_id) return
   try {
     await filesStore.openSessionWorkspaceEditor(current.file.session_id, current.file.path)
-    mode.value = 'edit'
+    if (state.value === current && filesStore.editingFile) mode.value = 'edit'
   } catch (error) {
     message.error(error instanceof Error ? error.message : t('chat.diffUnavailable'))
   }
@@ -90,7 +94,16 @@ async function handleDiffClick(event: MouseEvent): Promise<void> {
 </script>
 
 <template>
-  <div v-if="state" class="workspace-diff-preview">
+  <WorkspaceReview
+    v-if="state?.change && composeReview && mode === 'diff'"
+    :key="state.change.change_id"
+    :state="state"
+    :change="state.change"
+    :compose-review="composeReview"
+    @edit="editFile"
+    @close="closePreview"
+  />
+  <div v-else-if="state" class="workspace-diff-preview">
     <header class="diff-preview-header">
       <div class="diff-file-info">
         <strong class="diff-file-name">{{ fileName }}</strong>
@@ -102,7 +115,7 @@ async function handleDiffClick(event: MouseEvent): Promise<void> {
       </div>
       <div class="diff-actions">
         <NButton
-          v-if="state.editable"
+          v-if="state.editable && mode === 'diff'"
           size="small"
           secondary
           :disabled="state.file.binary"

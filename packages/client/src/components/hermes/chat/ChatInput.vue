@@ -1053,7 +1053,14 @@ function focusComposer() {
   nextTick(() => textareaRef.value?.focus())
 }
 
-defineExpose({ addFiles, focusComposer })
+function appendReview(sessionId: string, text: string): boolean {
+  if (!sessionId || getActiveDraftSessionId() !== sessionId || composerSession.value?.id !== sessionId || !text) return false
+  inputText.value = [inputText.value, text].filter(Boolean).join('\n\n')
+  focusComposer()
+  return true
+}
+
+defineExpose({ addFiles, focusComposer, appendReview })
 
 // --- Send ---
 

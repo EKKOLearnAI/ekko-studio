@@ -33,6 +33,27 @@ const writeApprovalMessages = {
 }
 
 export default {
+  codeReview: {
+    title: "İncele",
+    previous: "Önceki dosya",
+    next: "Sonraki dosya",
+    viewed: "İncelendi",
+    fileNote: "Dosya yorumu",
+    partial: "Değişiklik kaydı eksik. Bazı dosya veya satırlar görünmeyebilir.",
+    oldLine: "Eski satır {line}",
+    newLine: "Yeni satır {line}",
+    noteAt: "Yorum ekle · {location}",
+    placeholder: "Değişiklik önerin…",
+    done: "Bitti",
+    comments: "Yorumlar ({count})",
+    hint: "Yorum için satır numarasına tıklayın",
+    insert: "Sohbete ekle",
+    ask: "Ajandan inceleme iste",
+    wrongSession: "İlk sohbete dönüp tekrar deneyin.",
+    inserted: "Taslağa eklendi. Göndermeden önce kontrol edin.",
+    feedback: "Bu yorumları güncel kodla karşılaştır. Her maddeyi uygula ve doğrula. Atladığın önerileri gerekçelendir.",
+    request: "Bu dosyalardaki ilgili değişiklikleri düzenleme yapmadan incele. Hataları, gerilemeleri ve eksik testleri ara. Bulguları önem sırasına göre dosya, satır ve çözüm önerisiyle listele. Doğrulayamadığın noktaları belirt.",
+  },
   runtimeVersions: {
     transfer: {
       fallback: 'Geçici hatalarda diğer resmi kaynağa geç',

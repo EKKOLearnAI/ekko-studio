@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesEn } from '../social-messages'
 
 export default {
+  codeReview: {
+    title: "Review",
+    previous: "Previous file",
+    next: "Next file",
+    viewed: "Viewed",
+    fileNote: "File comment",
+    partial: "This change set is incomplete. Some files or lines may be missing.",
+    oldLine: "Old line {line}",
+    newLine: "New line {line}",
+    noteAt: "Comment on {location}",
+    placeholder: "Suggest a change…",
+    done: "Done",
+    comments: "Comments ({count})",
+    hint: "Click a line number to comment",
+    insert: "Add comments to chat",
+    ask: "Ask Agent to review",
+    wrongSession: "Return to the original chat and try again.",
+    inserted: "Added to the draft. Check it before sending.",
+    feedback: "Check these review comments against the current code. Address and verify each point. Explain any suggestions you skip.",
+    request: "Review the relevant changes in these files without editing them. Look for bugs, regressions and missing tests. Rank findings by severity with file and line references and suggested fixes. Flag anything you cannot verify.",
+  },
   starInvitation: {
     title: "Would you give Ekko Studio a star?",
     body: "If Studio has helped you, a star on GitHub helps others discover the project.",
