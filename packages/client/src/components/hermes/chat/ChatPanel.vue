@@ -290,6 +290,12 @@ function startToolResize(event: PointerEvent) {
   document.body.style.cursor = "col-resize";
 }
 
+function composeReview(sessionId: string, text: string): boolean {
+  if (!chatInputRef.value?.appendReview(sessionId, text)) return false;
+  if (isMobile.value) closeToolPanelOverlay();
+  return true;
+}
+
 function closeToolPanelOverlay(): boolean {
   if (toolPanelStore.workspaceDiff && filesStore.hasUnsavedChanges) {
     message.warning(t("files.unsavedChanges"));
@@ -3394,6 +3400,7 @@ watch([isEmptySingleChat, () => route.fullPath], ([empty]) => {
               <div class="chat-tool-panel-inner">
                 <WorkspaceDiffPreview
                   v-if="toolPanelStore.workspaceDiff"
+                  :compose-review="composeReview"
                   :custom-close="closeToolPanelOverlay"
                 />
                 <SubagentStreamPanel

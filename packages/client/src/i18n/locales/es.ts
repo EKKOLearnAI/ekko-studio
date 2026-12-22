@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesEs } from '../social-messages-locales'
 
 export default {
+  codeReview: {
+    title: "Revisar",
+    previous: "Archivo anterior",
+    next: "Archivo siguiente",
+    viewed: "Visto",
+    fileNote: "Comentar archivo",
+    partial: "Cambios incompletos. Pueden faltar archivos o líneas.",
+    oldLine: "Línea anterior {line}",
+    newLine: "Línea nueva {line}",
+    noteAt: "Comentar · {location}",
+    placeholder: "Sugerir un cambio…",
+    done: "Listo",
+    comments: "Comentarios ({count})",
+    hint: "Pulsa el número de línea para comentar",
+    insert: "Añadir al chat",
+    ask: "Pedir revisión al agente",
+    wrongSession: "Vuelve al chat original e inténtalo de nuevo.",
+    inserted: "Añadido al borrador. Revísalo antes de enviarlo.",
+    feedback: "Contrasta estos comentarios con el código actual. Aplica y verifica cada punto. Explica las sugerencias descartadas.",
+    request: "Revisa los cambios relevantes en estos archivos sin editarlos. Busca errores, regresiones y pruebas que falten. Ordena los hallazgos por gravedad con archivo, línea y solución sugerida. Indica lo que no puedas verificar.",
+  },
   starInvitation: {
     title: "¿Le darías una estrella a Ekko Studio?",
     body: "Si Studio te ha ayudado, una estrella en GitHub ayudará a que más personas descubran el proyecto.",

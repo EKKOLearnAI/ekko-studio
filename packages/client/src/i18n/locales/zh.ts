@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesZh } from '../social-messages'
 
 export default {
+  codeReview: {
+    title: "审查",
+    previous: "上一个文件",
+    next: "下一个文件",
+    viewed: "已审阅",
+    fileNote: "文件批注",
+    partial: "本轮变更记录不完整，部分文件或代码可能未显示。",
+    oldLine: "原第 {line} 行",
+    newLine: "新第 {line} 行",
+    noteAt: "批注{location}",
+    placeholder: "填写修改建议…",
+    done: "完成",
+    comments: "{count} 条批注",
+    hint: "点击行号添加批注",
+    insert: "将批注加入输入框",
+    ask: "请 Agent 审查",
+    wrongSession: "请回到原会话后重试。",
+    inserted: "已加入输入框，确认后发送。",
+    feedback: "请对照当前代码核实以下审查意见，逐项修改并验证。请说明未采纳的意见及原因。",
+    request: "请只读审查以下文件的相关变更，重点检查逻辑错误、回归风险和遗漏的测试。按严重程度列出问题，附文件、行号和修复建议。无法确认的内容请注明，暂不修改文件。",
+  },
   starInvitation: {
     title: "愿意给 Ekko Studio 一个 Star 吗？",
     body: "如果 Studio 帮上了忙，欢迎在 GitHub 上给项目点个 Star，让更多人发现它。",

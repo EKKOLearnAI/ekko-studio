@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesAr } from '../social-messages-locales'
 
 export default {
+  codeReview: {
+    title: "مراجعة",
+    previous: "الملف السابق",
+    next: "الملف التالي",
+    viewed: "تمت المراجعة",
+    fileNote: "تعليق على الملف",
+    partial: "سجل التغييرات غير مكتمل. قد تغيب بعض الملفات أو الأسطر.",
+    oldLine: "السطر القديم {line}",
+    newLine: "السطر الجديد {line}",
+    noteAt: "تعليق على {location}",
+    placeholder: "اقترح تعديلاً…",
+    done: "تم",
+    comments: "التعليقات ({count})",
+    hint: "اضغط على رقم السطر للتعليق",
+    insert: "إضافة إلى المحادثة",
+    ask: "طلب مراجعة الوكيل",
+    wrongSession: "عُد إلى المحادثة الأصلية وحاول مجدداً.",
+    inserted: "تمت الإضافة إلى المسودة. تحقق منها قبل الإرسال.",
+    feedback: "تحقق من هذه التعليقات بمقارنتها بالكود الحالي. عالج كل نقطة واختبرها واشرح سبب تجاهل أي اقتراح.",
+    request: "راجع التغييرات المعنية في هذه الملفات دون تعديلها. ابحث عن الأخطاء والتراجعات والاختبارات الناقصة. رتّب النتائج حسب الخطورة وحدد الملف والسطر والتصحيح المقترح. وضح ما تعذر التحقق منه.",
+  },
   starInvitation: {
     title: "هل تود منح Ekko Studio نجمة؟",
     body: "إذا أفادك Studio، يمكنك منحه نجمة على GitHub لمساعدة المزيد من الأشخاص على اكتشاف المشروع.",

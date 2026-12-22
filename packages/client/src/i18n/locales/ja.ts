@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesJa } from '../social-messages-locales'
 
 export default {
+  codeReview: {
+    title: "レビュー",
+    previous: "前のファイル",
+    next: "次のファイル",
+    viewed: "確認済み",
+    fileNote: "ファイルにコメント",
+    partial: "変更記録が不完全です。一部のファイルや行が表示されていない可能性があります。",
+    oldLine: "変更前の {line} 行目",
+    newLine: "変更後の {line} 行目",
+    noteAt: "{location} にコメント",
+    placeholder: "修正案を入力…",
+    done: "完了",
+    comments: "コメント {count} 件",
+    hint: "行番号をクリックしてコメント",
+    insert: "チャットに追加",
+    ask: "Agent にレビューを依頼",
+    wrongSession: "元のチャットに戻り、再試行してください。",
+    inserted: "下書きに追加しました。確認してから送信してください。",
+    feedback: "以下の指摘を現在のコードと照合し、項目ごとに修正と検証を行ってください。対応しなかった項目は理由を説明してください。",
+    request: "以下のファイルの関連する変更を読み取り専用でレビューしてください。バグ、回帰、不足しているテストを確認し、重要度順にファイル、行番号、修正案を記載してください。確認できない点は明記してください。",
+  },
   starInvitation: {
     title: "Ekko Studio にスターを付けませんか？",
     body: "Studio が役に立ったら、GitHub でスターを付けていただけると、より多くの方にプロジェクトを知ってもらえます。",

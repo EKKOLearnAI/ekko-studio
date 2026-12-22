@@ -7,6 +7,27 @@ import { themeAppearanceMessages } from '../theme-appearance-locales'
 import { socialMessagesZhTw } from '../social-messages'
 
 export default {
+  codeReview: {
+    title: "審查",
+    previous: "上一個檔案",
+    next: "下一個檔案",
+    viewed: "已審閱",
+    fileNote: "檔案註解",
+    partial: "本輪變更記錄不完整，部分檔案或程式碼可能未顯示。",
+    oldLine: "原第 {line} 行",
+    newLine: "新第 {line} 行",
+    noteAt: "註解{location}",
+    placeholder: "填寫修改建議…",
+    done: "完成",
+    comments: "{count} 則註解",
+    hint: "點擊行號新增註解",
+    insert: "將註解加入輸入框",
+    ask: "請 Agent 審查",
+    wrongSession: "請回到原對話後重試。",
+    inserted: "已加入輸入框，確認後傳送。",
+    feedback: "請對照目前的程式碼確認以下審查意見，逐項修改並驗證。請說明未採納的意見及原因。",
+    request: "請以唯讀方式審查以下檔案的相關變更，檢查邏輯錯誤、回歸風險與缺少的測試。依嚴重程度列出問題，附檔案、行號與修正建議。請註明不確定之處，暫不修改檔案。",
+  },
   starInvitation: {
     title: "願意給 Ekko Studio 一個 Star 嗎？",
     body: "如果 Studio 幫上了忙，歡迎在 GitHub 上給專案點個 Star，讓更多人發現它。",
