@@ -872,7 +872,7 @@ defineExpose({
             :aria-label="row.group.kind === 'run' ? t('chat.selectAgentRun') : t('chat.selectSingleMessage')"
             @update:checked="toggleSelection(row.group.id, $event)" />
           <div class="message-selection-body">
-            <div v-for="msg in row.messages" :key="msg.id" class="message-selection-content">
+            <div v-for="msg in row.messages" :key="msg.renderKey ?? msg.id" class="message-selection-content">
               <ToolRunCard
                 v-if="msg.systemType === 'tool-run' && msg.toolRunId && msg.toolMessages"
                 :run-id="msg.toolRunId"

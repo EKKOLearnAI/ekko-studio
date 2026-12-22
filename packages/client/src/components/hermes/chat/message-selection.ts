@@ -3,6 +3,7 @@ import type { MessageSelectionGroup } from '@/api/studio/sessions'
 
 export interface MessageSelectionRow {
   id: string
+  renderKey?: string
   messages: Message[]
   group?: MessageSelectionGroup
 }

@@ -9,6 +9,7 @@ import MarkdownItConstructor from 'markdown-it'
 import katex from 'katex'
 import markdownItKatex from '@vscode/markdown-it-katex'
 import { handleCodeBlockCopyClick, renderHighlightedCodeBlock } from './highlight'
+import { vMarkdownHtml } from './markdownHtml'
 import { repairNestedMarkdownFences } from './markdownFenceRepair'
 import {
   MERMAID_MAX_DIAGRAMS_PER_MESSAGE,
@@ -308,13 +309,15 @@ const renderedHtml = computed(() => {
     if (hasExtension(path, VIDEO_EXTENSIONS)) {
       const downloadUrl = getDownloadUrl(path)
       return `<div class="markdown-video-container">
-        <video class="markdown-video" controls preload="metadata" src="${downloadUrl}"></video>
-        <div class="markdown-video-footer">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <video class="markdown-video" controls preload="metadata" src="${md.utils.escapeHtml(downloadUrl)}"></video>
+        <button type="button" class="markdown-video-footer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <polygon points="5 3 19 12 5 21 5 3"/>
+            <path d="M6 4h4v16H6z M14 4h4v16h-4z"/>
           </svg>
           <span class="att-name">${innerHtml}</span>
-        </div>
+          <span class="markdown-video-retry">${md.utils.escapeHtml(t('common.retry'))}</span>
+        </button>
       </div>`
     }
 
@@ -532,8 +535,29 @@ onBeforeUnmount(() => {
   renderGeneration += 1
 })
 
+function handleVideoEvent(event: Event) {
+  const video = event.target
+  if (!(video instanceof HTMLVideoElement)) return
+  video.toggleAttribute('data-failed', !!video.error)
+  video.toggleAttribute('data-playing', !video.paused)
+}
+
 async function handleMarkdownClick(event: MouseEvent): Promise<void> {
   const target = event.target as HTMLElement
+  const video = target.closest('.markdown-video-footer')?.closest('.markdown-video-container')?.querySelector('video')
+  if (video) {
+    event.stopPropagation()
+    if (video.error) video.load()
+    if (!video.paused) return video.pause()
+    try {
+      await video.play()
+    } catch (error) {
+      if (video.isConnected && !(error instanceof DOMException && error.name === 'AbortError')) {
+        message.error(t('files.previewFailed'))
+      }
+    }
+    return
+  }
   const link = target.closest('a') as HTMLAnchorElement | null
   const href = link?.getAttribute('href') || ''
   const isWebLink = /^(?:https?:)?\/\//i.test(href)
@@ -641,7 +665,11 @@ async function handleMarkdownClick(event: MouseEvent): Promise<void> {
 </script>
 
 <template>
-  <div ref="markdownBody" class="markdown-body" dir="auto" v-html="renderedHtml" @click="handleMarkdownClick"></div>
+  <div
+    ref="markdownBody" class="markdown-body" dir="auto" v-markdown-html="renderedHtml"
+    @click="handleMarkdownClick" @play.capture="handleVideoEvent" @pause.capture="handleVideoEvent"
+    @error.capture="handleVideoEvent" @loadedmetadata.capture="handleVideoEvent"
+  ></div>
   <ImagePreviewOverlay
     v-if="previewUrl"
     :src="previewUrl"
@@ -758,6 +786,7 @@ async function handleMarkdownClick(event: MouseEvent): Promise<void> {
 
   .markdown-video-container {
     margin: 12px 0;
+    max-width: 640px;
     border-radius: $radius-sm;
     overflow: hidden;
     background: #000;
@@ -772,14 +801,30 @@ async function handleMarkdownClick(event: MouseEvent): Promise<void> {
     object-fit: contain;
   }
 
+  .markdown-video:not([data-failed]) + .markdown-video-footer .markdown-video-retry,
+  .markdown-video:not([data-playing]) + .markdown-video-footer path,
+  .markdown-video[data-playing] + .markdown-video-footer polygon {
+    display: none;
+  }
+
   .markdown-video-footer {
     display: flex;
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    text-align: start;
+    border: none;
+    cursor: pointer;
     align-items: center;
     gap: calc(8px * var(--spacing-scale, 1));
     padding: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
     background: rgba(0, 0, 0, 0.85);
     color: #fff;
     font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+
+    &:hover .att-name, &:focus-visible .att-name {
+      text-decoration: underline;
+    }
 
     .att-name {
       flex: 1;

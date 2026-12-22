@@ -100,6 +100,8 @@ export interface Attachment {
 export interface Message {
   personTaskReturn?: import('@/api/person').PersonTaskReturn
   storedMessageId?: number
+  /** Keep mounted content (e.g. a playing video) when a live ID becomes a stored ID. */
+  renderKey?: string
   taskPlan?: TaskPlanSnapshot
   id: string
   role: 'user' | 'assistant' | 'system' | 'tool' | 'command'
@@ -538,6 +540,12 @@ function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
+function assignPersistedMessageId(message: Message, persistedId: string) {
+  if (message.id === persistedId) return
+  message.renderKey ??= message.id
+  message.id = persistedId
+}
+
 export function alignWorkspaceChangeAssistantMessage(
   messages: Message[],
   change: WorkspaceRunChangeSummary | null | undefined,
@@ -554,7 +562,7 @@ export function alignWorkspaceChangeAssistantMessage(
   const message = messages.find(item => item.id === currentAssistantMessageId)
   const idAlreadyLoaded = messages.some(item => item.id === persistedAssistantMessageId)
   if (message && !idAlreadyLoaded) {
-    message.id = persistedAssistantMessageId
+    assignPersistedMessageId(message, persistedAssistantMessageId)
     return persistedAssistantMessageId
   }
   return idAlreadyLoaded ? persistedAssistantMessageId : currentAssistantMessageId
@@ -1146,6 +1154,13 @@ function mapHermesMessages(msgs: HermesMessage[], taskPlans: unknown[] = [], pre
     })
   }
   const restored = mergeTaskPlanMessages(result, taskPlans)
+  const renderKeys = new Map(previous.filter(m => m.renderKey).map(m => [m.id, m.renderKey]))
+  if (renderKeys.size) {
+    for (const message of restored) {
+      const key = renderKeys.get(message.id)
+      if (key) message.renderKey = key
+    }
+  }
   const restoredIds = new Set(restored.map(message => message.id))
   return mergeTaskPlanMessages(restored, previous.filter(message => message.taskPlan && restoredIds.has(message.id)).map(message => message.taskPlan))
 }
@@ -1807,7 +1822,7 @@ function createChatState(scopedSessionId?: string) {
         target.messages.push(message)
       }
       if (message) {
-        if (persistedId && !target.messages.some(m => m !== message && m.id === persistedId)) message.id = persistedId
+        if (persistedId && !target.messages.some(m => m !== message && m.id === persistedId)) assignPersistedMessageId(message, persistedId)
         if (summary) message.runUsage = summary
         if (taskReturn) message.personTaskReturn = taskReturn
       }
