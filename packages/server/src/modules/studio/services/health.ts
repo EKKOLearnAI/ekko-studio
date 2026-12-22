@@ -1,7 +1,43 @@
+import { existsSync, readFileSync } from 'fs'
+import { join } from 'path'
 import { readStudioPackageInfo } from './package-info'
-import type { StudioHealthDependencies } from '../contracts/health'
+import { getActiveProfileDir } from '../../hermes/services/profiles/profile'
+import type { GatewayHealthStatus, StudioHealthDependencies } from '../contracts/health'
 
 declare const __APP_VERSION__: string
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isFinite(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err: any) {
+    return err?.code === 'EPERM'
+  }
+}
+
+/**
+ * Reports the Hermes gateway state for a profile without spawning a CLI process.
+ * A missing or unreadable state file is `unknown`; a recorded live process is
+ * `running`; a stopped state or a recorded process that no longer exists is
+ * `stopped`.
+ */
+export function readGatewayHealthStatus(profileDir = getActiveProfileDir()): GatewayHealthStatus {
+  const statePath = join(profileDir, 'gateway_state.json')
+  if (!existsSync(statePath)) return 'unknown'
+  try {
+    const data = JSON.parse(readFileSync(statePath, 'utf-8')) as { gateway_state?: unknown; pid?: unknown }
+    const state = String(data?.gateway_state || '').trim().toLowerCase()
+    const pid = typeof data?.pid === 'number' ? data.pid : Number.parseInt(String(data?.pid || ''), 10)
+    if (state === 'running' || state === 'starting') {
+      return isProcessAlive(pid) ? 'running' : 'stopped'
+    }
+    if (state === 'stopped' || state === 'exited' || state === 'failed') return 'stopped'
+    return 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
 
 function isUpdateCheckDisabled(): boolean {
   const raw = (process.env.HERMES_WEB_UI_DISABLE_UPDATE_CHECK || '').trim().toLowerCase()
@@ -67,17 +103,29 @@ export class StudioHealthService {
     setInterval(() => this.checkLatestVersion(), 30 * 60 * 1000)
   }
 
+  private async resolveGatewayStatus(): Promise<GatewayHealthStatus> {
+    const provided = this.dependencies.getGatewayStatus
+    if (!provided) return readGatewayHealthStatus()
+    try {
+      const status = await provided()
+      return status === 'running' || status === 'stopped' || status === 'unknown' ? status : 'unknown'
+    } catch {
+      return 'unknown'
+    }
+  }
+
   async snapshot() {
     const rawVersion = await this.dependencies.getPrimaryAgentVersion()
     const primaryAgentVersion = rawVersion.split('\n')[0].replace('Hermes Agent ', '') || ''
     const agentBridge = await this.dependencies.getPrimaryAgentBridgeHealth()
+    const gateway = await this.resolveGatewayStatus()
     const updateCheckDisabled = isUpdateCheckDisabled()
 
     return {
       status: 'ok',
       platform: this.dependencies.platform,
       version: primaryAgentVersion,
-      gateway: 'running',
+      gateway,
       webui_version: this.localVersion,
       webui_latest: updateCheckDisabled ? '' : this.cachedLatestVersion,
       webui_update_available: updateCheckDisabled

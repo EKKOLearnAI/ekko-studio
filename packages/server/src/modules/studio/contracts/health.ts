@@ -13,9 +13,12 @@ export type AgentBridgeHealthPayload = {
   error?: string
 }
 
+export type GatewayHealthStatus = 'running' | 'stopped' | 'unknown'
+
 export interface StudioHealthDependencies {
   platform: string
   getPrimaryAgentVersion(): Promise<string>
   getPrimaryAgentBridgeHealth(): Promise<AgentBridgeHealthPayload>
   isDockerContainer(): boolean
+  getGatewayStatus?(): Promise<GatewayHealthStatus> | GatewayHealthStatus
 }
