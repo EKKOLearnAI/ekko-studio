@@ -33,6 +33,23 @@ const writeApprovalMessages = {
 }
 
 export default {
+  runtimeVersions: {
+    transfer: {
+      fallback: 'Geçici hatalarda diğer resmi kaynağa geç',
+      custom: 'Özel kaynak',
+      retryAt: 'Yeniden deneme zamanı {time}',
+      limited: 'Çok fazla istek. Bekleyin veya kaynağı değiştirin.',
+      network: 'Bağlantı kesildi veya zaman aşımı oldu. Yeniden deneyin veya kaynağı değiştirin.',
+      missing: 'Dosya bulunamadı. Sürümü kontrol edin.',
+      denied: 'Erişim reddedildi. İzinleri kontrol edin.',
+      invalid: 'Geçersiz bildirim veya yanıt. Kaynağı kontrol edin.',
+      checksum: 'Sağlama toplamı eşleşmiyor. Kaynağı denetleyip yeniden deneyin.',
+      disk: 'Disk alanını ve izinleri kontrol edin.',
+      extract: 'Çıkarma veya doğrulama başarısız. Arşivi kontrol edin.',
+      install: 'Kurulum başarısız. Hedef klasörü kontrol edin.',
+      http: 'İndirme başarısız. Tekrar deneyin veya kaynağı değiştirin.',
+    },
+  },
   starInvitation: {
     title: "Ekko Studio’ya yıldız vermek ister misiniz?",
     body: "Studio işinize yaradıysa GitHub’da bir yıldız vererek başkalarının da projeyi keşfetmesine yardımcı olabilirsiniz.",

@@ -905,6 +905,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: 'Bei vorübergehenden Fehlern zur anderen offiziellen Quelle wechseln',
+      custom: 'Eigene Quelle',
+      retryAt: 'Neuer Versuch um {time}',
+      limited: 'Zu viele Anfragen. Später versuchen oder Quelle wechseln.',
+      network: 'Verbindung unterbrochen oder Zeitüberschreitung. Erneut versuchen oder Quelle wechseln.',
+      missing: 'Datei nicht gefunden. Version prüfen.',
+      denied: 'Zugriff verweigert. Berechtigungen prüfen.',
+      invalid: 'Ungültiges Manifest oder ungültige Antwort. Quelle prüfen.',
+      checksum: 'Prüfsumme stimmt nicht. Quelle prüfen und erneut versuchen.',
+      disk: 'Speicherplatz und Dateirechte prüfen.',
+      extract: 'Entpacken oder Prüfung fehlgeschlagen. Archiv prüfen.',
+      install: 'Installation fehlgeschlagen. Zielverzeichnis prüfen.',
+      http: 'Download fehlgeschlagen. Erneut versuchen oder Quelle wechseln.',
+    },
     title: 'Versionsverwaltung',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: 'Aktuelle Hermes Agent-Version',

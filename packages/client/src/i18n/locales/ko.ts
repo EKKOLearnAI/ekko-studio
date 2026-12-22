@@ -905,6 +905,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: '일시적 오류 시 다른 공식 소스로 전환',
+      custom: '사용자 지정 소스',
+      retryAt: '재시도 시간 {time}',
+      limited: '요청이 제한되었습니다. 나중에 재시도하거나 소스를 변경하세요.',
+      network: '연결이 끊기거나 시간이 초과되었습니다. 재시도하거나 소스를 변경하세요.',
+      missing: '파일을 찾을 수 없습니다. 버전을 확인하세요.',
+      denied: '접근이 거부되었습니다. 권한을 확인하세요.',
+      invalid: '매니페스트 또는 응답이 잘못되었습니다. 소스를 확인하세요.',
+      checksum: '체크섬 불일치. 소스를 확인하고 재시도하세요.',
+      disk: '디스크 공간과 파일 권한을 확인하세요.',
+      extract: '압축 해제 또는 검증 실패. 패키지를 확인하고 재시도하세요.',
+      install: '설치 실패. 대상 폴더를 확인하세요.',
+      http: '다운로드 실패. 재시도하거나 소스를 변경하세요.',
+    },
     title: '버전 관리',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: '현재 Hermes Agent 버전',

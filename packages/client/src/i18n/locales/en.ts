@@ -893,6 +893,21 @@ export default {
   },
 
   runtimeVersions: {
+    transfer: {
+      fallback: 'Switch to the other official source on temporary failures',
+      custom: 'Custom source',
+      retryAt: 'Retry at {time}',
+      limited: 'Rate limited. Try later or switch sources.',
+      network: 'Connection lost or timed out. Retry or switch sources.',
+      missing: 'File not found. Check the version.',
+      denied: 'Access denied. Check permissions.',
+      invalid: 'Invalid manifest or response. Check the source.',
+      checksum: 'Checksum mismatch. Check the source and retry.',
+      disk: 'Check disk space and file permissions.',
+      extract: 'Extraction or package validation failed. Check the archive and retry.',
+      install: 'Installation failed. Check the destination and retry.',
+      http: 'Download failed. Retry or switch sources.',
+    },
     title: 'Version Management',
     runtimeTitle: 'Hermes Runtime',
     currentHermesAgentVersion: 'Current Hermes Agent version',

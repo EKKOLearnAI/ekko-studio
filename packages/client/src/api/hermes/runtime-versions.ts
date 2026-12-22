@@ -57,6 +57,11 @@ export interface VersionDownloadJob {
   stage: VersionDownloadStage
   message: string
   error: string
+  errorCode?: string
+  failedStage?: VersionDownloadStage
+  httpStatus?: number
+  customSource?: boolean
+  retryAt?: number
   percent?: number
   receivedBytes?: number
   totalBytes?: number
@@ -71,6 +76,7 @@ export interface RuntimeVersionStatus {
   activeVersionPath: string
   remoteManifestUrl: string
   remoteError: string
+  canFallback?: boolean
   hermes: {
     activeVersion: string
     agentVersion: string
@@ -126,10 +132,10 @@ export async function activateWebUiVersion(version: string): Promise<{ success: 
   })
 }
 
-export async function downloadRuntimeVersion(version: string, source: VersionDownloadSource): Promise<{ success: boolean; job: VersionDownloadJob }> {
+export async function downloadRuntimeVersion(version: string, source: VersionDownloadSource, allowFallback = true): Promise<{ success: boolean; job: VersionDownloadJob }> {
   return request<{ success: boolean; job: VersionDownloadJob }>('/api/hermes/runtime-versions/runtime/download', {
     method: 'POST',
-    body: JSON.stringify({ version, source }),
+    body: JSON.stringify({ version, source, allowFallback }),
   })
 }
 
@@ -145,10 +151,10 @@ export async function restartWebUiAfterRuntimeChange(): Promise<{ success: boole
   })
 }
 
-export async function downloadWebUiVersion(version: string, source: VersionDownloadSource): Promise<{ success: boolean; job: VersionDownloadJob }> {
+export async function downloadWebUiVersion(version: string, source: VersionDownloadSource, allowFallback = true): Promise<{ success: boolean; job: VersionDownloadJob }> {
   return request<{ success: boolean; job: VersionDownloadJob }>('/api/hermes/runtime-versions/webui/download', {
     method: 'POST',
-    body: JSON.stringify({ version, source }),
+    body: JSON.stringify({ version, source, allowFallback }),
   })
 }
 

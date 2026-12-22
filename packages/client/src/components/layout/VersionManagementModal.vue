@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NSpin, NAlert, NButton, NDrawer, NDrawerContent, NPopconfirm, NProgress, NTag, useMessage } from 'naive-ui'
+import { NCheckbox, NSpin, NAlert, NButton, NDrawer, NDrawerContent, NPopconfirm, NProgress, NTag, useMessage } from 'naive-ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -29,6 +29,7 @@ const message = useMessage()
 const { requestRuntimeRestart, checkRuntimeDownloads } = useRuntimeRestartPrompt()
 
 const status = ref<RuntimeVersionStatus | null>(null)
+const allowFallback = ref(true)
 const jobs = ref<VersionDownloadJob[]>([])
 const loading = ref(false)
 const actionLoading = ref<Record<string, boolean>>({})
@@ -206,7 +207,21 @@ function displayHermesAgentVersion(value?: string): string {
   return value?.split('·')[0]?.trim() || '-'
 }
 
+function retryTime(job: VersionDownloadJob): string {
+  return job.retryAt ? t('runtimeVersions.transfer.retryAt', { time: new Date(job.retryAt).toLocaleString() }) : ''
+}
+
+function jobFailure(job: VersionDownloadJob): string {
+  return [
+    job.failedStage && t(`runtimeVersions.jobStageStatus.${job.failedStage}`),
+    job.httpStatus && `HTTP ${job.httpStatus}`,
+    t(`runtimeVersions.transfer.${job.errorCode || 'http'}`),
+    retryTime(job),
+  ].filter(Boolean).join(' · ')
+}
+
 function jobProgressText(job: VersionDownloadJob): string {
+  if (job.retryAt) return retryTime(job)
   if (job.receivedBytes && job.totalBytes) {
     return `${formatBytes(job.receivedBytes)} / ${formatBytes(job.totalBytes)}`
   }
@@ -216,7 +231,7 @@ function jobProgressText(job: VersionDownloadJob): string {
 
 async function startRuntimeDownload(version: string, source: VersionDownloadSource) {
   await runAction(`download-runtime-${source}-${version}`, async () => {
-    const response = await downloadRuntimeVersion(version, source)
+    const response = await downloadRuntimeVersion(version, source, allowFallback.value)
     jobs.value = [response.job, ...jobs.value.filter(job => job.id !== response.job.id)]
     checkRuntimeDownloads()
     message.success(t('runtimeVersions.downloadStarted'))
@@ -398,6 +413,9 @@ async function removeRuntime(version: string) {
           >
             {{ t('runtimeVersions.runtimeActivationFailed') }}: {{ status.hermes.activationError }}
           </NAlert>
+          <NCheckbox v-if="status?.canFallback" v-model:checked="allowFallback">
+            {{ t('runtimeVersions.transfer.fallback') }}
+          </NCheckbox>
           <div class="version-list">
             <div v-for="version in runtimeVersions" :key="`runtime-${version}`" class="version-row">
               <div class="version-main">
@@ -473,7 +491,7 @@ async function removeRuntime(version: string) {
           <div class="job-list">
             <div v-for="job in runtimeJobs.slice(0, 6)" :key="job.id" class="job-row">
               <div class="job-main">
-                <span>{{ t('runtimeVersions.runtimeTitle') }} {{ job.version }} · {{ sourceLabel(job.source) }}</span>
+                <span>{{ t('runtimeVersions.runtimeTitle') }} {{ job.version }} · {{ job.customSource ? t('runtimeVersions.transfer.custom') : sourceLabel(job.source) }}</span>
                 <div v-if="job.status === 'running' || job.status === 'queued'" class="job-progress">
                   <NProgress
                     type="line"
@@ -483,7 +501,7 @@ async function removeRuntime(version: string) {
                   />
                   <small>{{ jobProgressText(job) }}</small>
                 </div>
-                <small v-if="job.error">{{ job.error }}</small>
+                <small v-if="job.status === 'failed'">{{ jobFailure(job) }}</small>
               </div>
               <NTag size="small" :type="jobType(job.status)" :bordered="false">{{ jobLabel(job) }}</NTag>
             </div>
