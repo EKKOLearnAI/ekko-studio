@@ -3675,6 +3675,12 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_48_1: "Las descargas de Hermes Runtime y Web UI permiten reanudar, reintentar ante límites y cambiar entre fuentes oficiales; muestran la fuente y el estado. Las fuentes personalizadas no cambian automáticamente. (#4105)",
+    new_0_8_48_2: "Se corrigió el bloqueo de la sesión principal cuando fallaba la entrega de resultados de Hermes con el cliente desconectado. Los inicios fallidos conservan el contexto y se reintentan. (#4093)",
+    new_0_8_48_3: "El servidor predeterminado de APIKey pasa a ai.api.tm. La configuración anterior se respalda y migra al iniciar, conservando claves y otros proveedores. (#4094)",
+    new_0_8_48_4: "El estado del agente distingue entre una CLI ausente y la falta de Node o npm. (#4100)",
+    new_0_8_48_5: "Studio restringe los permisos del directorio de datos en sistemas compatibles. Si falla, registra una advertencia y continúa el inicio. (#4086)",
+    new_0_8_48_6: "Se actualizaron dependencias como axios y ws con correcciones de seguridad. (#4103)",
     new_0_8_47_1: "Haz clic derecho en una imagen en la vista previa de chats, adjuntos, flujos de trabajo o el panel de archivos para descargarla sin cerrar la vista previa. (#4062)",
     new_0_8_47_2: "Al ejecutar Hermes en el escritorio, Python ya no escribe cachés de bytecode en los recursos firmados de la aplicación. (#4070)",
     new_0_8_47_3: "Al cambiar de perfil en la barra lateral, los chats nuevos y la lista de sesiones usan el perfil seleccionado. Los enlaces antiguos y los formularios guardados ya no recuperan el modelo ni las credenciales manuales del perfil anterior. (#4073)",

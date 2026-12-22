@@ -3675,6 +3675,12 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_48_1: "Les téléchargements de Hermes Runtime et de l’interface Web peuvent reprendre après interruption, réessayer après limitation et changer de source officielle. La source et l’état sont affichés ; les sources personnalisées ne basculent pas automatiquement. (#4105)",
+    new_0_8_48_2: "Correction du blocage de la session parente lorsque le retour d’une tâche Hermes échouait hors ligne. Les démarrages échoués conservent le contexte et sont réessayés. (#4093)",
+    new_0_8_48_3: "Le serveur APIKey par défaut devient ai.api.tm. Les anciens réglages sont sauvegardés et migrés au démarrage, en conservant les clés et les autres fournisseurs. (#4094)",
+    new_0_8_48_4: "L’état de l’agent distingue désormais une CLI absente de Node ou npm manquant. (#4100)",
+    new_0_8_48_5: "Studio limite les permissions du répertoire de données sur les systèmes compatibles. En cas d’échec, un avertissement est enregistré et le démarrage continue. (#4086)",
+    new_0_8_48_6: "Mise à jour des dépendances dont axios et ws avec des correctifs de sécurité. (#4103)",
     new_0_8_47_1: "Un clic droit sur une image en aperçu dans une discussion, une pièce jointe, un workflow ou le panneau de fichiers permet de la télécharger. L’aperçu reste ouvert. (#4062)",
     new_0_8_47_2: "Lorsque Hermes s’exécute sur ordinateur, Python n’écrit plus de cache de bytecode dans les ressources signées de l’application. (#4070)",
     new_0_8_47_3: "Après un changement de profil dans la barre latérale, les nouvelles discussions et la liste des sessions utilisent le profil choisi. Les anciens liens et formulaires enregistrés ne reprennent plus le modèle ni les identifiants saisis dans le profil précédent. (#4073)",

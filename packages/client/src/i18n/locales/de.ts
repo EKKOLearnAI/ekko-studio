@@ -3675,6 +3675,12 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_48_1: "Downloads von Hermes Runtime und Web UI unterstützen Fortsetzen, Wiederholung bei Begrenzung und Wechsel zwischen offiziellen Quellen. Quelle und Wiederholungsstatus werden angezeigt; eigene Quellen wechseln nicht automatisch. (#4105)",
+    new_0_8_48_2: "Ein Fehler bei der Rückgabe von Hermes-Hintergrundaufgaben bei offline geschaltetem Client wurde behoben. Fehlgeschlagene Starts behalten den Kontext und werden erneut versucht. (#4093)",
+    new_0_8_48_3: "Der APIKey-Standardserver ist jetzt ai.api.tm. Alte Einstellungen werden beim Start gesichert und migriert; Schlüssel und andere Anbieter bleiben erhalten. (#4094)",
+    new_0_8_48_4: "Der Agent-Status unterscheidet eine fehlende CLI von fehlendem Node oder npm. (#4100)",
+    new_0_8_48_5: "Studio beschränkt auf unterstützten Systemen die Zugriffsrechte des Datenverzeichnisses. Bei Fehlern wird gewarnt und der Start fortgesetzt. (#4086)",
+    new_0_8_48_6: "Abhängigkeiten einschließlich axios und ws wurden mit Sicherheitskorrekturen aktualisiert. (#4103)",
     new_0_8_47_1: "Bildvorschauen in Chats, Anhängen, Workflows und im Dateibereich lassen sich per Rechtsklick herunterladen. Die Vorschau bleibt danach geöffnet. (#4062)",
     new_0_8_47_2: "Beim Ausführen von Hermes schreibt Python keine Bytecode-Caches mehr in die signierten Ressourcen der Desktop-App. (#4070)",
     new_0_8_47_3: "Nach einem Profilwechsel in der Seitenleiste verwenden neue Chats und die Sitzungsliste das gewählte Profil. Alte Links und gespeicherte Formulare übernehmen weder das vorherige Modell noch manuell eingegebene Zugangsdaten. (#4073)",
