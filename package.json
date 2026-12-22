@@ -184,7 +184,7 @@
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.8",
     "vue-virtual-scroller": "^3.0.4",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "overrides": {
     "sherpa-onnx-darwin-arm64": "1.13.3",
