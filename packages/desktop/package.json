@@ -8,7 +8,7 @@
     "name": "Ekko Studio Contributors",
     "email": "noreply@hermes-studio.local"
   },
-  "license": "BSL-1.1",
+  "license": "MIT",
   "private": true,
   "main": "dist/main/entry.js",
   "scripts": {

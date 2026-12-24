@@ -58,7 +58,7 @@ jobs:
           manifest="hermes-web-ui-${version}.json"
           mkdir -p release/webui /tmp/hermes-web-ui-package/webui
 
-          cp package.json package-lock.json /tmp/hermes-web-ui-package/webui/
+          cp package.json package-lock.json LICENSE /tmp/hermes-web-ui-package/webui/
           cp -R bin dist node_modules /tmp/hermes-web-ui-package/webui/
 
           tar -czf "release/webui/${asset}" -C /tmp/hermes-web-ui-package webui

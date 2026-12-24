@@ -47,6 +47,7 @@ extraResources:
     to: "webui"
     filter:
       - "package.json"
+      - "LICENSE"
       - "bin/**"
       - "dist/**"
       - "!packages/desktop/**"

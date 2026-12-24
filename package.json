@@ -7,7 +7,7 @@
     "url": "https://github.com/EKKOLearnAI/ekko-studio.git"
   },
   "homepage": "https://ekkostudio.xyz",
-  "license": "BSL-1.1",
+  "license": "MIT",
   "engines": {
     "node": ">=23.0.0"
   },

@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/ekko-studio"><img src="https://img.shields.io/npm/v/ekko-studio?style=flat-square&color=blue" alt="npm version"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/ekko-studio?style=flat-square" alt="license"/></a>
+  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License"/></a>
   <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="stars"/></a>
 </p>
 
@@ -582,11 +582,10 @@ full ownership tree, dependency rules, and API migration contract, see
 
 ## License
 
-[BSL-1.1](./LICENSE)
-
-The license covers Ekko Studio, the `hermes-web-ui` npm package and CLI,
-desktop applications, firmware, release
-artifacts, documentation, and associated files in this repository.
+Ekko Studio uses the [MIT License](./LICENSE). This covers the desktop and web
+apps, server, `ekko-studio` and `hermes-web-ui` npm packages and CLIs, firmware,
+release artifacts, and documentation in this repository. Third-party components
+and other materials with separate license notices retain their own terms.
 
 The MCP entry point is `bin/ekko-studio-mcp.mjs`; tools use the `ekko_studio_*` prefix. Existing `hermes-studio-mcp` / `hermes-web-ui-mcp` commands and `hermes_studio_*` calls remain compatible. Restart the MCP client to discover the new tool names. Studio migrates managed server configurations to `ekko-studio-api`, `ekko-studio-plugins`, `ekko-studio-browser`, `ekko-studio-devices`, `ekko-studio-use`, and `ekko-studio-interaction`.
 

@@ -136,6 +136,7 @@ export default async function verifyPackagedWebUi(context) {
   const sharpRoots = sharpRuntimeRoots(webUiRoot, context.electronPlatformName, targetArchName(context.arch))
   const required = [
     join(webUiRoot, 'package.json'),
+    join(webUiRoot, 'LICENSE'),
     join(webUiRoot, 'bin', 'hermes-web-ui.mjs'),
     join(webUiRoot, 'bin', 'studio-home.mjs'),
     join(webUiRoot, 'dist', 'server', 'index.js'),
