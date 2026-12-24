@@ -60,6 +60,48 @@ function chat() {
   return store
 }
 
+it.each([1, 100, 101])('keeps a %i-character streamed reply after a completed tool and a late failure', async length => {
+  const store = chat()
+  await store.sendMessage('list tasks')
+  const receive = transport.start.mock.calls[0]![1]
+  const text = '好'.repeat(length)
+  receive({ event: 'message.delta', delta: 'Checking' })
+  receive({ event: 'tool.started', tool_call_id: 'list', tool: 'tasks' })
+  receive({ event: 'tool.completed', tool_call_id: 'list', output: 'done' })
+  receive({ event: 'message.delta', delta: text })
+  const failure = { event: 'run.failed', error: 'interrupted' }
+  receive(failure)
+  receive(failure)
+  expect(store.messages.slice(1)).toMatchObject([
+    { role: 'assistant', content: 'Checking', isStreaming: false },
+    { role: 'tool', toolStatus: 'done', toolResult: 'done' },
+    { role: 'assistant', content: text, isStreaming: false },
+    { role: 'assistant', systemType: 'error', content: 'Error: interrupted' },
+  ])
+  expect(store.isStreaming).toBe(false)
+})
+
+it.each(['', '  '])('reuses an empty streaming placeholder on failure (%j)', async delta => {
+  const store = chat()
+  await store.sendMessage('hello')
+  const receive = transport.start.mock.calls[0]![1]
+  receive({ event: 'message.delta', delta })
+  const id = store.messages.at(-1)?.id
+  receive({ event: 'run.failed', error: 'offline' })
+  expect(store.messages.slice(1)).toMatchObject([
+    { id, role: 'assistant', content: 'Error: offline', isStreaming: false, systemType: 'error' },
+  ])
+})
+
+it('does not append an error for an intentional queue interruption', async () => {
+  const store = chat()
+  await store.sendMessage('hello')
+  const receive = transport.start.mock.calls[0]![1]
+  receive({ event: 'message.delta', delta: 'OK' })
+  receive({ event: 'run.failed', interrupted: true, stop_reason: 'queue_insertion' })
+  expect(store.messages.slice(1)).toMatchObject([{ role: 'assistant', content: 'OK', isStreaming: false }])
+})
+
 it('does not dispatch an attachment message after Stop during upload', async () => {
   const upload = deferred<ReturnType<typeof uploadResponse>>()
   fetchMock.mockReturnValueOnce(upload.promise)

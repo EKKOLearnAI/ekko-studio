@@ -1019,7 +1019,7 @@ function responseMessagesForTurn() {
 function processResponseMessages() {
   const responseMessages = responseMessagesForTurn()
   for (const message of responseMessages) {
-    if (message.role === 'assistant') {
+    if (message.role === 'assistant' && message.systemType !== 'error') {
       const content = message.content || ''
       const progress = processedAssistantText.get(message) || processedAssistantIds.get(message.id)
         || { message, text: '' }
@@ -1056,7 +1056,7 @@ function finishResponseIfReady() {
   if (chatStore.isStreaming || responseFinalizing) return
   const responseMessages = responseMessagesForTurn()
   const response = [...responseMessages].reverse().find(message =>
-    message.role === 'assistant' && Boolean(message.content.trim()),
+    message.role === 'assistant' && message.systemType !== 'error' && Boolean(message.content.trim()),
   )
   if (!response) {
     const failure = [...responseMessages].reverse().find(message =>

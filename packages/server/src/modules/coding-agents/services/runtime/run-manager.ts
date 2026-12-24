@@ -594,8 +594,8 @@ function appendChildStderr(run: ManagedCodingAgentRun, chunk: Buffer): string {
   return text.trim()
 }
 
-function exitErrorMessage(agentName: string, code: number | null, stderr?: string): string {
-  const message = `${agentName} exited with code ${code ?? 'unknown'}`
+function exitErrorMessage(agentName: string, code: number | null, stderr?: string, signal?: NodeJS.Signals | null): string {
+  const message = signal ? `${agentName} terminated by ${signal}` : `${agentName} exited with code ${code ?? 'unknown'}`
   const detail = String(stderr || '').trim()
   return detail ? `${message}: ${detail}` : message
 }
@@ -610,16 +610,16 @@ function appendedTextDelta(existing: string, next: string): string {
   return next
 }
 
-function terminateChildProcess(child?: ChildProcess) {
+function terminateChildProcess(child?: ChildProcess): NodeJS.Signals | undefined {
   if (!child || !child.pid || !childIsRunning(child)) return
   if (process.platform === 'win32') {
     try { killOwnedProcessTree(child.pid, () => { child.kill() }) } catch {}
     return
   }
   try {
-    process.kill(-child.pid, 'SIGINT')
+    if (process.kill(-child.pid, 'SIGINT')) return 'SIGINT'
   } catch {
-    try { process.kill(child.pid, 'SIGINT') } catch {}
+    try { if (process.kill(child.pid, 'SIGINT')) return 'SIGINT' } catch {}
   }
 }
 
@@ -3472,6 +3472,9 @@ export class CodingAgentRunManager {
     })
     run.currentChild = child
 
+    // Keep the protocol result and the signal actually sent local to this child.
+    let turnStatus: string | undefined
+    let cleanupSignal: NodeJS.Signals | undefined
     let stdoutBuffer = ''
     if (!appServer) child.stdout?.on('data', (chunk: Buffer) => {
       this.touch(run)
@@ -3498,12 +3501,18 @@ export class CodingAgentRunManager {
           threadId: run.nativeResumeReady ? run.launch.agentNativeSessionId : undefined,
           cwd: run.launch.workspaceDir, model: run.launch.model, effort: run.launch.reasoningEffort, instructions: promptArgument || undefined, text: input, images,
         }, request => this.requestCodingAgentApproval(run, request), frame => {
+          if (run.currentChild !== child || run.exited || run.stoppedByUser) return
+          // The approval adapter has already matched the thread and turn IDs.
+          if (frame.method === 'turn/completed') turnStatus = frame.params.turn.status
           this.touch(run)
           this.handleCodexExecLine(run, JSON.stringify(frame))
-        }, () => { if (childIsRunning(child)) {
-          run.currentChildKillTimer = setTimeout(() => terminateChildProcess(child), 1500)
+        }, () => {
+          if (run.currentChild !== child || !childIsRunning(child) || run.exited || run.stoppedByUser) return
+          run.currentChildKillTimer = setTimeout(() => {
+            if (run.currentChild === child) cleanupSignal = terminateChildProcess(child)
+          }, 1500)
           run.currentChildKillTimer.unref()
-        } })
+        })
       } else child.stdin.end(`${input}\n`)
     }
 
@@ -3530,12 +3539,14 @@ export class CodingAgentRunManager {
 
     // Native stdout owns global usage. Drain it before final accounting and
     // model lookup; `exit` can precede the last JSONL bytes.
-    child.on(appServer || run.launch.mode === 'global' ? 'close' : 'exit', (code: number | null) => {
+    child.on(appServer || run.launch.mode === 'global' ? 'close' : 'exit', (code: number | null, signal: NodeJS.Signals | null) => {
+      if (run.currentChild !== child) return
       if (stdoutBuffer.trim()) this.handleCodexExecLine(run, stdoutBuffer)
       if (run.currentChildKillTimer) clearTimeout(run.currentChildKillTimer)
       run.currentChildKillTimer = undefined
       run.currentChild = undefined
-      logger.info({ runId: run.id, sessionId: run.launch.sessionId, code }, '[coding-agent-run] codex exec exited')
+      const exit = { code, signal, turnStatus, cleanupSignal }
+      logger.info({ runId: run.id, sessionId: run.launch.sessionId, appServer, ...exit }, '[coding-agent-run] codex exec exited')
       const nativeSessionId = run.launch.agentNativeSessionId
       if (run.launch.mode === 'global' && nativeSessionId && run.nativeTurnStartedAt) {
         const home = run.launch.env?.CODEX_HOME || process.env.CODEX_HOME || join(getCodingAgentGlobalHome(), '.codex')
@@ -3551,27 +3562,34 @@ export class CodingAgentRunManager {
             }
             return
           }
-          this.finishCodexExecTurn(run, code)
+          this.finishCodexExecTurn(run, exit)
         }).catch(err => {
           run.nativeCompletionPending = false
           logger.warn({ err, runId: run.id }, '[coding-agent-run] failed to read native model metadata')
-          if (!run.exited && !run.stoppedByUser) this.finishCodexExecTurn(run, code)
+          if (!run.exited && !run.stoppedByUser) this.finishCodexExecTurn(run, exit)
         })
-      } else this.finishCodexExecTurn(run, code)
+      } else this.finishCodexExecTurn(run, exit)
     })
   }
 
-  private finishCodexExecTurn(run: ManagedCodingAgentRun, code: number | null) {
-    if (run.stoppedByUser) return
+  private finishCodexExecTurn(run: ManagedCodingAgentRun, exit: {
+    code: number | null
+    signal: NodeJS.Signals | null
+    turnStatus?: string
+    cleanupSignal?: NodeJS.Signals
+  }) {
+    if (run.exited || run.stoppedByUser) return
     if (run.pendingChatCompletionEvent) {
       void this.emitAndMarkPrintChatRunCompletedAfterUsage(run, run.pendingChatCompletionEvent, run.pendingChatCompletionPayload)
       return
     }
-    if (code === 0 && !run.codexTurnFailed) {
+    const { code, signal, turnStatus, cleanupSignal } = exit
+    const cleanedUp = turnStatus === 'completed' && code === null && signal != null && signal === cleanupSignal
+    if ((code === 0 || cleanedUp) && !run.codexTurnFailed) {
       this.completeCodexExecTurn(run, run.codexPendingUsage)
       return
     }
-    const error = run.codexPendingError || exitErrorMessage('Codex', code, run.currentChildStderr)
+    const error = run.codexPendingError || exitErrorMessage('Codex', code, run.currentChildStderr, signal)
     this.recoverNativeSessionAfterContextOverflow(run, error, 'recover')
     this.handleClaudePrintResponseEvent(run, {
       type: 'response.failed',
