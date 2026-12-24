@@ -56,7 +56,10 @@ export function startCodexApprovalTurn(child: ChildProcess, input: TurnInput, ap
   }
   const startup = setTimeout(() => finish('Codex app-server did not start the turn'), 60_000)
   startup.unref()
-  child.once('close', () => { if (!finished) finish('Codex app-server closed before turn completion'); reader.close() })
+  child.once('close', (_code, signal) => {
+    if (!finished) finish('Codex app-server closed before turn completion' + (signal ? ` (${signal})` : ''))
+    reader.close()
+  })
   const policy = input.fullAccess
     ? { approvalPolicy: 'never', sandbox: 'danger-full-access' }
     : { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: 'read-only' }

@@ -432,6 +432,13 @@ describe('realtime voice message alignment', () => {
     expect(spoken()).toEqual(['First sentence.', 'Tail'])
   })
 
+  it('shows a failure without speaking the error as a reply when no text arrived', async () => {
+    event('run.failed', { error: 'Connection lost' })
+    await settle()
+    expect(wrapper.text()).toContain('Error: Connection lost')
+    expect(spoken()).toEqual([])
+  })
+
   it.each(['run.failed', 'abort.completed'])('does not replay earlier sentences on %s', async (terminal) => {
     event('message.delta', { delta: 'First sentence. Tail' })
     await settle()
