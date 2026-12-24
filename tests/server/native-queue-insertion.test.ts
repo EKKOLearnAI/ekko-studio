@@ -32,7 +32,7 @@ async function agyTurn(permissionMode: 'ask' | 'full_access') {
   const home = newMarker()
   const cwd = join(home, '.gemini/config')
   mkdirSync(cwd, { recursive: true })
-  await prepareAntigravityHook(join(home, 'native'), home, '1.5.31')
+  await prepareAntigravityHook(join(home, 'native'), home, true)
   const command = JSON.parse(readFileSync(join(cwd, 'hooks.json'), 'utf8'))['ekko-studio-safe-insert'].PreInvocation[0].command
   const logDir = join(home, '.gemini/antigravity-cli/brain/main/.system_generated/logs')
   mkdirSync(logDir, { recursive: true })
@@ -61,14 +61,28 @@ async function agyTurn(permissionMode: 'ask' | 'full_access') {
     return { settle, withdraw }
   }
   expect(state.queueSteering).toBeUndefined()
-  expect(await hook(0)).toEqual({})
-  expect(state.queueSteering.turnId).toBe('turn')
   return { state, turn, transcript, hook, text, enqueue }
 }
+
+it('withholds AGY insertion when the main hook handshake or transcript is unavailable', async () => {
+  const { state, turn, transcript, hook } = await agyTurn('full_access')
+  try {
+    expect(await hook(0, { conversationId: 'child' })).toEqual({})
+    expect(await hook(0, { initialNumSteps: undefined })).toEqual({})
+    expect(await hook(0, { invocationNum: '0' })).toEqual({})
+    expect(state.queueSteering).toBeUndefined()
+    rmSync(transcript)
+    expect(await hook(0)).toEqual({})
+    expect(await hook(1)).toEqual({})
+    expect(state.queueSteering).toBeUndefined()
+  } finally { turn.close() }
+})
 
 it('claims at most once after all foreground AGY tools, and waits for the native ACP user echo', async () => {
   const { state, turn, hook, text, enqueue } = await agyTurn('ask')
   try {
+    expect(await hook(0)).toEqual({})
+    expect(state.queueSteering.turnId).toBe('turn')
     const cancelled = enqueue('withdraw')
     expect(state.queueInsertion.withdrawSteering()).toBe(true)
     expect(cancelled.withdraw()).toBe(false)
@@ -115,6 +129,7 @@ it('requires a new indexed native AGY user record and never retries an unconfirm
     return turn.stream(event)
   }
   try {
+    expect(await hook(0)).toEqual({})
     record(3)
     const first = enqueue('a')
     await hook(1)

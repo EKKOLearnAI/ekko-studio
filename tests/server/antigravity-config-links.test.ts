@@ -54,7 +54,7 @@ it.each(['global', 'scoped'])('merges %s hooks without writing through old links
   await writeFile(source, JSON.stringify(user))
   await mkdir(join(rootDir, '.gemini/config'), { recursive: true })
   await native.symlink(source, target)
-  const input = { home, rootDir, systemPrompt: '', managedMcp: {}, steeringVersion: '1.5.31',
+  const input = { home, rootDir, systemPrompt: '', managedMcp: {}, enableQueueHook: true,
     externalModel: mode === 'scoped' ? { baseUrl: 'http://localhost', token: 'synthetic' } : undefined }
   await prepareAntigravityRuntime(input)
   const result = await prepareAntigravityRuntime(input)
@@ -65,9 +65,18 @@ it.each(['global', 'scoped'])('merges %s hooks without writing through old links
   expect(Object.keys(hooks)).toHaveLength(2)
   expect(hooks[name + '-studio'].PreInvocation[0].command).toContain('studio-agy-queue-hook.mjs')
   expect(await readFile(source, 'utf8')).toBe(JSON.stringify(user))
-  const older = await prepareAntigravityRuntime({ ...input, steeringVersion: '1.5.30' })
-  expect(older.files.some(file => file.key === 'agy-steering')).toBe(false)
+  const disabled = await prepareAntigravityRuntime({ ...input, enableQueueHook: false })
+  expect(disabled.files.some(file => file.key === 'agy-steering')).toBe(false)
   expect(await readFile(target, 'utf8')).toBe(JSON.stringify(user))
+})
+
+it('keeps the queue hook opt-in even when reusing a previously enabled runtime', async () => {
+  const input = { home, rootDir, systemPrompt: '', managedMcp: {} }
+  const enabled = await prepareAntigravityRuntime({ ...input, enableQueueHook: true })
+  expect(enabled.files.some(file => file.key === 'agy-steering')).toBe(true)
+  const disabled = await prepareAntigravityRuntime(input)
+  expect(disabled.files.some(file => file.key === 'agy-steering')).toBe(false)
+  await expect(lstat(join(rootDir, '.gemini/config/hooks.json'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it('does not install a hook into the real home, including through a directory alias', async () => {
@@ -81,7 +90,7 @@ it('keeps native hooks when the optional Studio script cannot be installed', asy
   const original = '{"user":{"PreInvocation":[{"type":"command","command":"custom"}]}}'
   await writeFile(join(home, '.gemini/config/hooks.json'), original)
   await mkdir(join(rootDir, 'studio-agy-queue-hook.mjs'), { recursive: true })
-  const result = await prepareAntigravityRuntime({ home, rootDir, systemPrompt: '', managedMcp: {}, steeringVersion: '1.5.31' })
+  const result = await prepareAntigravityRuntime({ home, rootDir, systemPrompt: '', managedMcp: {}, enableQueueHook: true })
   expect(result.files.some(file => file.key === 'agy-steering')).toBe(false)
   expect(await readFile(join(rootDir, '.gemini/config/hooks.json'), 'utf8')).toBe(original)
 })

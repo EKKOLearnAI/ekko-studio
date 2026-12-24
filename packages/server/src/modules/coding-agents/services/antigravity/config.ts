@@ -43,7 +43,7 @@ export async function prepareAntigravityRuntime(input: {
   systemPrompt: string
   managedMcp: Record<string, unknown>
   permissionMode?: string
-  steeringVersion?: string
+  enableQueueHook?: boolean
   externalModel?: { baseUrl: string; token: string }
 }): Promise<{ env: Record<string, string>; files: Array<{ key: string; path: string; absolutePath: string }>; promptFile: string }> {
   const source = join(input.home, '.gemini')
@@ -86,7 +86,7 @@ export async function prepareAntigravityRuntime(input: {
       await shareNativeEntry(join(source, directory, entry.name), join(shadow, directory, entry.name), entry.isDirectory())
     }
   }
-  const steering = await prepareAntigravityHook(source, input.rootDir, input.steeringVersion)
+  const steering = await prepareAntigravityHook(source, input.rootDir, input.enableQueueHook)
   const settings = await readFile(join(source, 'antigravity-cli', 'settings.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
     return ANTIGRAVITY_DEFAULT_SETTINGS
