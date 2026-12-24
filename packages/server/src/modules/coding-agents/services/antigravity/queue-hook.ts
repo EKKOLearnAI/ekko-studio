@@ -43,7 +43,7 @@ async function replacePrivateFile(path: string, content: string) {
   try { await rename(temp, path) } finally { await rm(temp, { force: true }) }
 }
 
-export async function prepareAntigravityHook(source: string, root: string, version?: string) {
+export async function prepareAntigravityHook(source: string, root: string, enabled = false) {
   const path = join(root, '.gemini', 'config', 'hooks.json')
   const original = await readFile(join(source, 'config', 'hooks.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
@@ -54,8 +54,9 @@ export async function prepareAntigravityHook(source: string, root: string, versi
   const command = antigravityHookCommand(node, process.platform, node === process.execPath && !!process.versions.electron)
   let hooks
   try { hooks = JSON.parse(original?.replace(/^\uFEFF/, '') ?? '{}') } catch { /* preserve invalid config verbatim */ }
-  // Only advertise the version whose event and transcript formats were verified.
-  if (version === '1.5.31' && command && hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
+  // Installation only enables the probe. The main session must still send a
+  // valid first PreInvocation before startAntigravitySteering offers insertion.
+  if (enabled && command && hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
     let name = 'ekko-studio-safe-insert'
     while (Object.hasOwn(hooks, name)) name += '-studio'
     hooks[name] = { PreInvocation: [{ type: 'command', command }] }

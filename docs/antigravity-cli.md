@@ -22,6 +22,19 @@ research directory and verified against the official SHA-512 manifest.
 - Queueing/insertion, cancellation, idle disposal, workspace diff tracking and
   server shutdown use the shared coding-agent run manager.
 
+## Safe queue insertion
+
+Studio prepares a private `PreInvocation` hook for isolated single chats
+regardless of the AGY version. Each turn must receive a valid first hook call
+from the main conversation before Studio offers safe insertion for eligible
+plain text. Stream JSON also requires the native transcript to be available.
+
+Once all foreground tools finish, the next invocation can claim the selected
+message. ACP confirms delivery with a user echo. Stream JSON requires a matching
+user step and a new transcript record. An unclaimed message stays queued.
+If the claim has no receipt, Studio reports unconfirmed delivery and suppresses
+automatic retries.
+
 ## Native configuration and isolation
 
 User settings: `~/.gemini/antigravity-cli/settings.json`.
