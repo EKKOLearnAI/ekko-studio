@@ -59,7 +59,7 @@ This is the same binary and filename as the published development preview, under
 - [Complete corresponding source](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/tree/473f3daec09da9cf829c6168a4c346279a5ec6ea/source)
 - [Build, modify and relink](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/blob/473f3daec09da9cf829c6168a4c346279a5ec6ea/RELINK.md)
 - [Third-party notices](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/blob/473f3daec09da9cf829c6168a4c346279a5ec6ea/THIRD_PARTY_NOTICES.md)
-- [Ekko BSL 1.1 text](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/blob/473f3daec09da9cf829c6168a4c346279a5ec6ea/LICENSE)
+- [License for the pinned Cardputer-Adv firmware release](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/blob/473f3daec09da9cf829c6168a4c346279a5ec6ea/LICENSE)
 - [Arduino LGPL text](https://github.com/thursdaycapital/ekko-cardputer-adv-stock-lan/blob/473f3daec09da9cf829c6168a4c346279a5ec6ea/source/arduino-esp32-2.0.17/LICENSE.md)
 
-Each third-party component or asset retains its own notices; the root license does not replace those terms or imply endorsement by the hardware or Agent brands. Private credentials, device codes, recordings and full Flash backups are not included.
+Ekko Studio uses the [MIT License](../../../../LICENSE). The linked firmware release and third-party components retain their own terms and notices. No endorsement by hardware or Agent brands is implied. Private credentials, device codes, recordings and full Flash backups are not included.

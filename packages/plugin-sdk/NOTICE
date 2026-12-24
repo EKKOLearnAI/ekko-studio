@@ -4,9 +4,9 @@ Studio Plugin SDK licensing
 The SDK implementation, public types, harness, templates and all included SDK
 guides are made available under the MIT license in LICENSE. This includes
 docs/STUDIO_CTX.md and docs/STUDIO_RETURNS.md.
-This license grant is limited to the SDK. Studio host/core code remains governed
-by the Studio repository license. Downloaded applications and npm dependencies
-retain their own licenses.
+The Studio host and core are also available under the MIT license in the
+Studio repository. Downloaded applications and npm dependencies retain
+their own licenses.
 
 Source and contributor attribution
 ---------------------------------

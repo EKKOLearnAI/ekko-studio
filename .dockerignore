@@ -1,5 +1,6 @@
 # Only the inputs used by npm ci, the production build and the runtime entrypoints.
 **
+!LICENSE
 !package*.json
 !tsconfig*.json
 !vite.config.ts

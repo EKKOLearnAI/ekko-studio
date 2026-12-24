@@ -72,7 +72,7 @@ SDK 代码、类型、harness、模板和全部宿主指南统一采用独立 MI
 STUDIO_CTX.md、STUDIO_RETURNS.md，见 SDK 根目录 LICENSE；来源与贡献者署名见 NOTICE。
 创建插件和发行 CLI 会一并复制 SDK LICENSE、NOTICE；插件 docs 下也保留
 SDK-LICENSE 和 SDK-NOTICE，完整许可文本与署名不得遗漏。
-Studio 核心许可保持原范围；插件业务代码的许可由插件作者自行选择。
+Studio 核心也采用 MIT 许可。插件作者可自行选择插件业务代码的许可证。
 
 ## 国际化为新版项目必需检查
 

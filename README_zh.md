@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/ekko-studio"><img src="https://img.shields.io/npm/v/ekko-studio?style=flat-square&color=blue" alt="npm 版本"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/ekko-studio?style=flat-square" alt="许可证"/></a>
+  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT 许可证"/></a>
   <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="Star"/></a>
 </p>
 
@@ -550,10 +550,9 @@ Studio 状态与 Hermes Agent 状态彼此独立。Studio 默认使用
 
 ## 许可证
 
-[BSL-1.1](./LICENSE)
-
-该许可证覆盖 Ekko Studio、`hermes-web-ui` npm 包和 CLI、桌面应用、
-固件、发布产物、文档以及本仓库内的关联文件。
+Ekko Studio 采用 [MIT 许可证](./LICENSE)，适用于本仓库中的桌面应用、Web 应用、
+服务端、`ekko-studio` 和 `hermes-web-ui` 两个 npm 包及其命令行工具、固件、发布产物和文档。
+第三方组件及其他单独标明许可的内容遵循各自的许可条款。
 
 MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-plugins`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。
 

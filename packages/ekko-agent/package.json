@@ -4,6 +4,7 @@
   "private": true,
   "type": "commonjs",
   "description": "Standalone Ekko Agent runtime embedded in Ekko Studio.",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/EKKOLearnAI/ekko-studio.git",
