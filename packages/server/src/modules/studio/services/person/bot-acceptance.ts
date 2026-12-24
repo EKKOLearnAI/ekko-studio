@@ -15,6 +15,7 @@ import { savePersonTaskOrigin } from './delivery'
 import { linkPersonStageTask } from '../../repositories/person-stage-store'
 import { requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { normalizeBotAcceptanceDecision } from './acceptance-decision'
+import { acceptanceDeadline, acceptanceDeadlineExpired, acceptanceRunMinutes, scheduleAcceptanceTimeout } from './acceptance-timeout'
 
 type Input = Parameters<ReturnType<typeof personRuntime>['execute']>[0]
 const terminal = new Set(['passed','failed','blocked','interrupted'])
@@ -45,7 +46,7 @@ export function queueBotVerification(userId: number, task: PersonTask, origin?: 
   if (!a) throw personError('No development result to verify',409)
   const {run,receipt,config}=currentParent(userId,a.execution_id)
   if (run.state!=='finished' || !['awaiting_dispatch','awaiting_review'].includes(receipt.state)) throw personError('Wait for a development result, or repair the reported defects first',409)
-  if (!receipt.deadline || receipt.deadline<=Date.now() || receipt.attempt>=config.max_attempts) throw personError('Acceptance budget exhausted; inspect and explicitly continue development',409)
+  if (acceptanceDeadlineExpired(receipt.deadline) || receipt.attempt>=config.max_attempts) throw personError('Acceptance budget exhausted; inspect and explicitly continue development',409)
   const db=personDb(), old=link(task.id)
   const reviewerSession=requireProjectPeer(userId,task.session_id,config.reviewer_session_id || task.session_id).id
   let verifier: PersonTask
@@ -76,23 +77,31 @@ export function queueBotVerification(userId: number, task: PersonTask, origin?: 
   personEvent(run,'acceptance.task_dispatched',{task_id:verifier.id,execution_id:execution.id,ordinal})
   return {task:getPersonTask(userId,verifier.id),execution}
 }
-async function bounded(run: PersonExecution,input: Input,deadline: number,check:()=>unknown,work:(input:Input)=>ReturnType<ReturnType<typeof personRuntime>['execute']>) {
-  const controller=new AbortController(), signal=AbortSignal.any([input.signal,controller.signal])
-  const timer=setTimeout(()=>controller.abort(new Error('Acceptance time budget exhausted')),Math.max(0,deadline-Date.now()));timer.unref()
+async function bounded(input: Input, deadline: number, check: () => unknown, work: ReturnType<typeof personRuntime>['execute']) {
+  const controller = new AbortController()
+  const signal = AbortSignal.any([input.signal, controller.signal])
+  const expire = () => controller.abort(new Error('Acceptance time budget exhausted'))
+  const timer = scheduleAcceptanceTimeout(deadline, expire)
+  const current = () => {
+    check()
+    if (acceptanceDeadlineExpired(deadline)) expire()
+    signal.throwIfAborted()
+  }
   try {
-    check();if (signal.aborted) throw signal.reason
-    const result=await work({...input,signal,waitForTermination:true,taskTimeoutMinutes:Math.min(input.taskTimeoutMinutes===-1?Infinity:input.taskTimeoutMinutes,Math.max(0.001,(deadline-Date.now())/60_000))})
-    check();if(signal.aborted)throw signal.reason
+    current()
+    const result = await work({ ...input, signal, waitForTermination: true,
+      taskTimeoutMinutes: acceptanceRunMinutes(deadline, input.taskTimeoutMinutes) })
+    current()
     return result
-  } finally {clearTimeout(timer)}
+  } finally { clearTimeout(timer) }
 }
 export async function executeBotDevelopment(run: PersonExecution,input: Input,check:()=>unknown) {
   const a=getPersonAcceptance(run.id)!,config=JSON.parse(a.snapshot_json).requirements.acceptance as PersonAcceptanceConfig
-  const deadline=a.deadline || Date.now()+config.timeout_minutes*60_000
+  const deadline = acceptanceDeadline(a.deadline, config.timeout_minutes)
   personDb().prepare('UPDATE person_acceptance SET deadline=?,active_session_id=? WHERE execution_id=?').run(deadline,run.session_id,run.id)
   setPersonAcceptance(run,'developing')
   try {
-    const result=await bounded(run,input,deadline,check,i=>personRuntime().execute({...i,purpose:'development'}))
+    const result=await bounded(input,deadline,check,i=>personRuntime().execute({...i,purpose:'development'}))
     if (!result.ok || result.interrupted || !result.output?.trim()) throw new Error(result.error || 'Development returned no usable result')
     personDb().prepare('UPDATE person_acceptance SET worker_output=? WHERE execution_id=?').run(result.output.slice(0,2_000_000),run.id)
     setPersonAcceptance(run,'awaiting_dispatch',automaticAcceptance(a)?'Development returned; host will dispatch the linked acceptance task':'Development returned; Bot must dispatch the linked acceptance task')
@@ -115,7 +124,7 @@ export async function executeBotVerification(run: PersonExecution,input: Input,c
     const previous=db.prepare("SELECT v.ordinal,v.raw_output,v.report_json,v.error FROM person_acceptance_attempts v JOIN person_acceptance a ON a.execution_id=v.execution_id WHERE a.cycle_id=? AND v.id!=? ORDER BY v.ordinal").all(receipt.cycle_id,attempt.id)
     const prompt=botVerificationPrompt(JSON.parse(receipt.snapshot_json),receipt.worker_output,directory,previous)
     db.prepare("UPDATE person_acceptance_attempts SET state='running',report_protocol='bot_review',updated_at=? WHERE id=?").run(Date.now(),attempt.id)
-    const result=await bounded(run,{...input,prompt,displayInput:prompt},receipt.deadline,parent,i=>personRuntime().execute({...i,purpose:'verification',onEvent(kind,payload){
+    const result=await bounded({...input,prompt,displayInput:prompt},receipt.deadline,parent,i=>personRuntime().execute({...i,purpose:'verification',onEvent(kind,payload){
       parent()
       if(kind==='run.started'&&typeof payload.run_id==='string'&&payload.run_id)db.prepare('UPDATE person_acceptance_attempts SET run_id=? WHERE id=?').run(payload.run_id,attempt.id)
       input.onEvent(kind,payload)
@@ -143,7 +152,7 @@ export async function executeBotVerification(run: PersonExecution,input: Input,c
 function pendingReview(userId: number, task: PersonTask, verificationExecutionId: unknown) {
   const {run,receipt,config}=currentParent(userId,task.execution_id || '')
   const db=personDb(), attempt=db.prepare('SELECT * FROM person_acceptance_attempts WHERE execution_id=? AND ordinal=?').get(run.id,receipt.attempt)
-  if(run.state!=='finished' || receipt.state!=='awaiting_review' || receipt.deadline<=Date.now()
+  if(run.state!=='finished' || receipt.state!=='awaiting_review' || acceptanceDeadlineExpired(receipt.deadline)
     || !attempt || attempt.state!=='reported' || attempt.report_protocol!=='bot_review'
     || typeof verificationExecutionId!=='string' || verificationExecutionId!==attempt.verification_execution_id) throw personError('Query the current returned verification report before recording a decision',409)
   const verification=getPersonExecution(userId,verificationExecutionId), reviewer=getPersonTask(userId,verification.task_id)

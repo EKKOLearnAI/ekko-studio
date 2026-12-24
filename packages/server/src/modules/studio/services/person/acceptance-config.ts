@@ -16,11 +16,11 @@ export async function parsePersonAcceptance(userId: number, value: unknown, init
     ? personText(raw.verifier_agent_id, 'verifier_agent_id', 100)
     : personText(defaultAgentId, 'verifier_agent_id', 100)
   const reviewer_session_id=raw.reviewer_session_id===undefined?undefined:requirePersonSession(userId,personText(raw.reviewer_session_id,'reviewer_session_id',100)).id
-  const max_attempts = raw.max_attempts ?? 3, timeout_minutes = raw.timeout_minutes ?? 30
+  const max_attempts = raw.max_attempts ?? 3, timeout_minutes = raw.timeout_minutes
   if (!Number.isSafeInteger(max_attempts) || Number(max_attempts) < 1 || Number(max_attempts) > 5) throw personError('Acceptance max_attempts must be 1–5')
-  if (!Number.isSafeInteger(timeout_minutes) || Number(timeout_minutes) < 1 || Number(timeout_minutes) > 120) throw personError('Acceptance timeout_minutes must be 1–120')
+  if (timeout_minutes !== undefined && (typeof timeout_minutes !== 'number' || !Number.isSafeInteger(timeout_minutes) || timeout_minutes < 1 || timeout_minutes > 120)) throw personError('Acceptance timeout_minutes must be 1–120')
   return { enabled: true, orchestration: 'bot_tasks', progression: 'automatic', initial_goal: initialGoal, criteria, verifier_agent_id,reviewer_session_id,
-    verifier_selection: await selectPersonExecutionAgent(userId, verifier_agent_id), max_attempts: Number(max_attempts), timeout_minutes: Number(timeout_minutes) }
+    verifier_selection: await selectPersonExecutionAgent(userId, verifier_agent_id), max_attempts: Number(max_attempts), timeout_minutes }
 }
 
 /** Host-owned transcript anchor; never accept an agent-supplied claim of the original user request. */

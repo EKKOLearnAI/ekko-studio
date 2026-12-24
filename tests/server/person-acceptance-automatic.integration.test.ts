@@ -27,6 +27,90 @@ async function pump(check:()=>void) {
   await vi.waitFor(async()=>{await f.runner.tickPersonWork();check()},{timeout:6000,interval:15})
 }
 const rootReceipt=(taskId:string)=>f.receipt(f.get(taskId).execution_id!)
+const defaultAcceptance = { enabled: true, criteria: acceptance.criteria, verifier_agent_id: acceptance.verifier_agent_id }
+
+it('gives development, verification, repair and re-verification their own account limits across restart', async () => {
+  await decideReports()
+  f.worker('41', '42')
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const worker = f.execute.getMockImplementation()!
+  f.execute.mockImplementation(async input => {
+    const result = await worker(input)
+    now += 31 * 60_000
+    return result
+  })
+  const { task } = await f.create({ acceptance: defaultAcceptance })
+  expect(JSON.parse(task.requirements_json).acceptance).not.toHaveProperty('timeout_minutes')
+  await f.run(task.id)
+  await f.reopen()
+  const account = f.store.personSettings(1)
+  f.store.savePersonSettings(1, { ...account.settings, taskTimeoutMinutes: 45 }, account.revision)
+  await pump(() => expect(f.get(task.id).status).toBe('completed'))
+  expect(f.execute.mock.calls.map(([input]) => [input.purpose, input.taskTimeoutMinutes])).toEqual([
+    ['development', 60], ['verification', 45], ['development', 45], ['verification', 45],
+  ])
+  expect(rootReceipt(task.id)).toMatchObject({ state: 'passed', attempt: 2 })
+})
+
+it.each([false, true])('only an explicit cycle limit stops an unlimited run at 30 minutes (explicit=%s)', async explicit => {
+  const account = f.store.personSettings(1)
+  f.store.savePersonSettings(1, { ...account.settings, taskTimeoutMinutes: -1 }, account.revision)
+  const { task } = await f.create({ acceptance: explicit ? { ...defaultAcceptance, timeout_minutes: 30 } : defaultAcceptance })
+  const finish = Promise.withResolvers<{ok: boolean; output: string}>()
+  f.execute.mockImplementationOnce(async input => {
+    input.onEvent('run.started', { run_id: randomUUID() })
+    input.signal.addEventListener('abort', () => finish.resolve({ ok: false, output: '' }), { once: true })
+    return finish.promise
+  })
+  vi.useFakeTimers()
+  try {
+    await f.runner.tickPersonWork()
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1)
+    const [input] = f.execute.mock.calls[0]
+    expect(input.taskTimeoutMinutes).toBe(explicit ? 30 : -1)
+    expect(input.signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(input.signal.aborted).toBe(explicit)
+    if (explicit) {
+      expect(rootReceipt(task.id)).toMatchObject({ state: 'blocked', reason: expect.stringContaining('Acceptance time budget exhausted') })
+    } else {
+      await vi.advanceTimersByTimeAsync(31 * 60_000)
+      expect(f.get(task.id).execution_state).toBe('running')
+      finish.resolve({ ok: true, output: 'Ready for verification' })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(rootReceipt(task.id).state).toBe('awaiting_dispatch')
+    }
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('keeps started follow-ups in the next review after interruption without a deadline', async () => {
+  const { task } = await f.create({ acceptance: defaultAcceptance, start: false })
+  const followUp = (text: string) => f.chat.continuePersonTask(1, task.id, {
+    expected_revision: f.get(task.id).revision, idempotency_key: randomUUID(), input: [{ type: 'text', text }],
+  })
+  const stop = async () => {
+    const current = f.get(task.id)
+    await f.tasks.applyPersonTask(1, { action: 'stop', task_id: task.id, execution_id: current.execution_id,
+      expected_revision: current.revision, idempotency_key: randomUUID() })
+    await f.settle(task.id)
+  }
+  await followUp('Discard this queued input')
+  await stop()
+  await followUp('Retain this requirement')
+  f.execute.mockImplementationOnce(input => new Promise(resolve => {
+    input.onEvent('run.started', { run_id: randomUUID() })
+    input.signal.addEventListener('abort', () => resolve({ ok: false }), { once: true })
+  }))
+  await f.runner.tickPersonWork()
+  await vi.waitFor(() => expect(f.get(task.id).execution_state).toBe('running'))
+  await stop()
+  const resumed = await followUp('Continue')
+  const snapshot = JSON.parse(String(f.receipt(resumed.execution.id).snapshot_json))
+  expect(snapshot.prior_inputs).toEqual([[{ type: 'text', text: 'Retain this requirement' }]])
+})
 
 it.each([false,true])('automatically repairs and re-verifies without Bot routing tool calls; external reviewer=%s',async external=>{
   await decideReports();f.worker('41','42')
@@ -182,9 +266,9 @@ it('keeps an automatic stage child bound to its stage through repair and permits
   await expect(controlPersonFlow(1,{action:'complete',flow_id:flow.id,expected_revision:getPersonFlow(1,flow.id).revision,idempotency_key:randomUUID()},origin)).resolves.toBeDefined()
 })
 
-it('stops after the shared round budget instead of creating replacement work',async()=>{
+it.each([false, true])('stops after the shared round budget (explicit deadline=%s)',async explicit=>{
   await decideReports();f.worker('41','41')
-  const {task}=await f.create({acceptance:{...acceptance,max_attempts:2}})
+  const {task}=await f.create({acceptance:{...(explicit ? acceptance : defaultAcceptance),max_attempts:2}})
   await pump(()=>expect(rootReceipt(task.id).state).toBe('failed'))
   expect(rootReceipt(task.id).attempt).toBe(2);expect(f.get(task.id).status).toBe('open')
   for(let i=0;i<4;i++)await f.runner.tickPersonWork()

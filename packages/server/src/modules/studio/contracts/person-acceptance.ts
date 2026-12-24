@@ -11,7 +11,7 @@ export interface PersonAcceptanceConfig {
   reviewer_session_id?: string
   verifier_selection: PersonSelection
   max_attempts: number
-  timeout_minutes: number
+  timeout_minutes?: number
 }
 export type PersonAcceptanceState = 'pending' | 'developing' | 'verifying' | 'repairing' | 'awaiting_dispatch' | 'verification_pending' | 'awaiting_review' | 'repair_required' | 'passed' | 'failed' | 'blocked' | 'interrupted'
 export interface PersonAcceptance {
@@ -20,6 +20,7 @@ export interface PersonAcceptance {
   state: PersonAcceptanceState
   snapshot_json: string
   attempt: number
+  /** 0 before the cycle starts, -1 for no cycle limit, otherwise a Unix timestamp in ms. */
   deadline: number
   active_session_id: string
   worker_output: string
@@ -89,6 +90,6 @@ export const personAcceptanceInputSchema = {
     verifier_agent_id: { type: 'string', minLength: 1, maxLength: 100, description: 'Required when enabled. Capable saved preset from bot_agents_list; may equal developer agent_id (fresh verification session).' },
     reviewer_session_id: { type:'string',minLength:1,maxLength:100,description:'When the user names another Bot to review (e.g. 让暖暖验收), resolve it with bot_sessions_query and bind its exact session_id. That Bot receives the review and records the decision; the host automatically sends product defects to the original developer task for repair. A worker preset is not a Bot identity. Omit for review by the current Bot.' },
     max_attempts: { type: 'integer', minimum: 1, maximum: 5 },
-    timeout_minutes: { type: 'integer', minimum: 1, maximum: 120 },
+    timeout_minutes: { type: 'integer', minimum: 1, maximum: 120, description: 'Optional total minutes for development, verification and repairs combined. Omit unless the user requests a total time limit. Each run still follows the Bot account time limit.' },
   }, required: ['enabled'],
 } as const

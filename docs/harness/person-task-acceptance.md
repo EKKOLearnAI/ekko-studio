@@ -7,12 +7,24 @@ the original execution, result callback and completion path.
 ## Configure
 
 Supply `acceptance: {enabled:true, criteria:["observable check"],
-verifier_agent_id:"saved-preset", max_attempts:3, timeout_minutes:30}` on
+verifier_agent_id:"saved-preset", max_attempts:3}` on
 create/adopt, or configure_acceptance on an open unexecuted task. Criteria (1–20), original goal/request and the
-verifier selection are retained. Attempts are 1–5, minutes 1–120. Settings cannot
+verifier selection are retained. Attempts are 1–5 and default to 3. Settings cannot
 be weakened/removed after first execution. The routing model interprets explicit
 requests such as `写一个html，然后验收一下看好不好看`; confirm activation from
 `acceptance_enabled`. Direct API callers must supply their own explicit opt-in.
+
+By default each development, verification, repair and re-verification run uses
+the account's current `taskTimeoutMinutes` (60 by default, -1 for unlimited).
+There is no default deadline for the whole cycle. Set `acceptance.timeout_minutes`
+only for an explicit overall limit of 1–120 minutes. It starts when development
+begins and includes time waiting for review. Each run then ends at the earlier
+of its own limit and the cycle deadline.
+
+Existing tasks keep their saved limits, including 30 minutes saved by earlier
+versions. Those records do not distinguish an explicit 30 from the old default.
+The stored `deadline` is 0 before the cycle starts, -1 for a cycle without an
+overall limit, or a Unix timestamp in milliseconds.
 
 For a named reviewing Bot such as `让暖暖验收`, resolve the actual account
 conversation and set `reviewer_session_id`. This is separate from
@@ -56,14 +68,14 @@ Development may perform build checks; independent acceptance is a separate job.
    required for dispatch, repair or re-verification.
 6. A validated pass completes both goals and returns the final result to the
    original developer Bot. Blocked/interrupted/failed states stop progression;
-   they never create replacement tasks. The round limit and total deadline
+   they never create replacement tasks. The round limit and any explicit deadline
    carry across repair rounds. Schedule repairs retain their original occurrence
    identity, and stage children retain their stage binding and completion gate.
 7. A reviewing Bot reply without a recorded decision is not completion. The host
    retries the saved report at most three Bot decision turns (including provider
    failures), persisted per verification attempt; this does not rerun the native
    verifier or developer. Exhaustion blocks the task and returns a concrete
-   reason to the original Bot. The total acceptance deadline still applies.
+   reason to the original Bot. Any configured deadline still applies.
 
 The host advances only durable, current states. The existing task operation
 revision/execution fences and deterministic operation keys prevent duplicate
@@ -144,10 +156,10 @@ Finishing development is not overall completion. Runtime success or the develope
 claiming a pass cannot satisfy this gate. A failed verification procedure can
 finish its execution while both task goals remain open for repair/recheck.
 
-Attempts and total deadline carry across repair rounds. Each dispatched
-review consumes an attempt; correcting invalid Bot tool arguments does not spend
-another Agent run. Waiting for Bot review shares the total deadline. The automatic repair loop is bounded by these same persisted limits;
-every repair and review has its own visible execution. Exhaustion/blocked/interrupted states retain reasons
+Attempts and any configured deadline carry across repair rounds. Each dispatched
+review consumes an attempt. Correcting invalid Bot tool arguments does not spend
+another Agent run. Every repair and review has its own visible execution.
+Exhaustion/blocked/interrupted states retain reasons
 and original evidence. An explicit new user continuation after a terminal failure
 starts a fresh cycle; background callbacks cannot reset that budget themselves.
 
@@ -158,7 +170,7 @@ survive restart. In-flight
 native development/verification is fenced, stopped and recorded interrupted;
 explicit continuation is required, never silent replay. Stopping/closing the
 parent fences its linked verifier. Late/stale results cannot complete a stopped
-or newer task revision. Lost Bot dispatch also has a deadline. Clearing an owned
+or newer task revision. Lost Bot dispatch respects the saved deadline when present. Clearing an owned
 conversation removes its linked receipts/tasks without affecting other owners.
 
 Schema additions preserve existing rows. Receipts existing before this change
