@@ -1,6 +1,7 @@
 import { personAcceptanceDetail, getPersonAcceptance } from '../../repositories/person-acceptance-store'
 import { queueBotVerification, automaticAcceptance, consumeAcceptanceDelivery } from './bot-acceptance'
 import { acceptanceFindings } from './acceptance-prompt'
+import { acceptanceDeadlineExpired } from './acceptance-timeout'
 import { personError, personRevision, personText } from '../../contracts/person'
 import type { ContentBlock } from '../../contracts/runs/session'
 import type { PersonExecution, PersonTask, PersonTaskOrigin } from '../../contracts/person'
@@ -98,7 +99,7 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     if(acceptance?.orchestration==='bot_tasks'&&acceptance.state==='repair_required') {
       const report=JSON.parse(acceptance.reason)
       const config=JSON.parse(acceptance.snapshot_json).requirements.acceptance
-      if (automaticAcceptance(acceptance) && (acceptance.deadline<=Date.now() || acceptance.attempt>=config.max_attempts)) throw personError('Acceptance budget exhausted; inspect and explicitly continue',409)
+      if (automaticAcceptance(acceptance) && (acceptanceDeadlineExpired(acceptance.deadline) || acceptance.attempt>=config.max_attempts)) throw personError('Acceptance budget exhausted; inspect and explicitly continue',409)
       const directory=resolve(getPersonExecution(userId,acceptance.execution_id).workspace,'.studio-acceptance',acceptance.execution_id,String(acceptance.attempt))
       input.unshift({type:'text',text:`## Independent review feedback\n\nContinue this same development task and fix the specific defects below. Deliver updated artifacts, paths and development checks. Independent re-verification follows your result.\n\n${acceptanceFindings(report,config,true,directory)}`})
     }

@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { executeBotDevelopment } from './bot-acceptance'
+import { acceptanceDeadline, acceptanceDeadlineExpired, acceptanceRunMinutes, scheduleAcceptanceTimeout } from './acceptance-timeout'
 import { mkdir, realpath, readFile, stat } from 'node:fs/promises'
 import { resolve, relative, isAbsolute } from 'node:path'
 import type { PersonExecution } from '../../contracts/person'
@@ -77,10 +78,10 @@ export async function executePersonAcceptance(run: PersonExecution, input: Execu
   const snapshot = JSON.parse(receipt.snapshot_json)
   const config = snapshot.requirements.acceptance as PersonAcceptanceConfig
   const controller = new AbortController()
-  const deadline = receipt.deadline || Date.now() + config.timeout_minutes * 60_000
+  const deadline = acceptanceDeadline(receipt.deadline, config.timeout_minutes)
   personDb().prepare('UPDATE person_acceptance SET deadline=? WHERE execution_id=?').run(deadline,run.id)
   const signal = AbortSignal.any([input.signal,controller.signal])
-  const timeout = setTimeout(() => {
+  const timeout = scheduleAcceptanceTimeout(deadline, () => {
     try {
       checkCurrent()
       const reason = 'Acceptance total time limit reached; inspect and explicitly continue'
@@ -89,10 +90,13 @@ export async function executePersonAcceptance(run: PersonExecution, input: Execu
       personDb().prepare("UPDATE person_acceptance_attempts SET state='error',error=?,updated_at=? WHERE execution_id=? AND state='running'").run(reason,Date.now(),run.id)
       controller.abort(new Error(reason))
     } catch { /* A stopped or replaced task already has its durable intent. */ }
-  },Math.max(0,deadline-Date.now()))
-  timeout.unref()
-  const current = () => { checkCurrent(); if (Date.now() >= deadline && !controller.signal.aborted) controller.abort(new Error('Acceptance total time limit reached; inspect and explicitly continue')); if (signal.aborted) throw signal.reason || new Error('Acceptance cancelled') }
-  const remaining = () => Math.min(input.taskTimeoutMinutes === -1 ? Infinity : input.taskTimeoutMinutes,Math.max(0.001,(deadline-Date.now()) / 60_000))
+  })
+  const current = () => {
+    checkCurrent()
+    if (acceptanceDeadlineExpired(deadline) && !controller.signal.aborted) controller.abort(new Error('Acceptance total time limit reached; inspect and explicitly continue'))
+    signal.throwIfAborted()
+  }
+  const remaining = () => acceptanceRunMinutes(deadline, input.taskTimeoutMinutes)
   let workerOutput = '', verifierFeedback = ''
   try {
     current()
