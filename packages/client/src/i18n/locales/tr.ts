@@ -863,7 +863,7 @@ export default {
     emptyState: 'Hermes Aracısı ile bir sohbet başlatın', emptyStateAgent: '{agent} ile bir sohbet başlatın', viewOlderInHistory: 'Geçmişteki eski mesajları görüntüle',
     scrollToBottom: 'En alta kaydır', forkedFrom: 'Şuradan çatallandı:', previousLastMessage: 'Önceki son mesaj', cliEmptyState: 'Bir CLI sohbet oturumu başlatın',
     outlineTitle: 'Konuşma özeti', outlineEmpty: 'Konuşma içeriği yok', outlineUserQuestion: 'Kullanıcı sorusu',
-    inputPlaceholder: 'Mesaj yazın... (Göndermek için Enter, yeni satır için Shift+Enter)', inputPlaceholderMobile: 'Mesaj yazın...', removeAttachment: '{name} ekini kaldır', dropFilesHint: 'Eklemek için dosyaları bırakın', inputHeightResizeHint: 'Sohbet giriş alanını yeniden boyutlandırmak için sürükleyin. Sıfırlamak için çift tıklayın.',
+    inputPlaceholder: 'Mesaj yazın... (Göndermek için Enter, yeni satır için Shift+Enter)', inputPlaceholderMobile: 'Mesaj yazın...', removeAttachment: '{name} ekini kaldır', dropFilesHint: 'Eklemek için dosyaları bırakın', foldersNotAttachable: 'Klasörler eklenemez: {names}', inputHeightResizeHint: 'Sohbet giriş alanını yeniden boyutlandırmak için sürükleyin. Sıfırlamak için çift tıklayın.',
     contextRemaining: 'kaldı', contextClickToEdit: 'Bağlam uzunluğunu düzenlemek için tıklayın', contextEditTitle: 'Bağlam uzunluğunu düzenle',
     contextEditDesc: 'Mevcut model için bağlam uzunluğu sınırını belirleyin (jeton cinsinden)', contextEditPlaceholder: 'Bağlam uzunluğunu girin',
     contextEditSave: 'Kaydet', contextEditCancel: 'İptal', contextEditInvalid: 'Lütfen geçerli bir bağlam uzunluğu girin', contextEditSuccess: 'Bağlam uzunluğu güncellendi', contextEditFailed: 'Güncelleme başarısız oldu',

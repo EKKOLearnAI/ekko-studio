@@ -1359,6 +1359,7 @@ export default {
     inputPlaceholderMobile: '輸入訊息...',
     removeAttachment: '移除附件 {name}',
     dropFilesHint: '放開以新增附件',
+    foldersNotAttachable: '無法附加資料夾：{names}',
     inputHeightResizeHint: '拖曳調整聊天輸入框高度，雙擊可恢復自動高度。',
     slashCommandArgs: {
       message: '<訊息>',

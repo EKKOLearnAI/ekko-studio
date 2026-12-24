@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: 'メッセージを入力...',
     removeAttachment: '添付ファイル {name} を削除',
     dropFilesHint: 'ドロップしてファイルを添付',
+    foldersNotAttachable: 'フォルダーは添付できません: {names}',
     inputHeightResizeHint: 'ドラッグして入力欄の高さを変更。ダブルクリックでリセット。',
     slashCommandArgs: {
       message: '<メッセージ>',

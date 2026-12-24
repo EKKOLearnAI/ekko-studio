@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: 'Nachricht eingeben...',
     removeAttachment: 'Anhang {name} entfernen',
     dropFilesHint: 'Dateien zum Anhängen ablegen',
+    foldersNotAttachable: 'Ordner können nicht angehängt werden: {names}',
     inputHeightResizeHint: 'Zum Andern der Chat-Eingabehohe ziehen, zum Zurucksetzen doppelklicken.',
     slashCommandArgs: {
       message: '<Nachricht>',

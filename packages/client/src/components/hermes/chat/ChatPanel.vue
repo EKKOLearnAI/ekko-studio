@@ -54,6 +54,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provi
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { copyToClipboard } from "@/utils/clipboard";
+import { readDroppedFiles } from "@/utils/dropped-files";
 import FolderPicker from "./FolderPicker.vue";
 import StarIcon from "@/components/common/StarIcon.vue";
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue';
@@ -367,10 +368,12 @@ function handleChatDragLeave(event: DragEvent) {
 function handleChatDrop(event: DragEvent) {
   if (!hasDraggedFiles(event)) return;
   event.preventDefault();
-  const files = Array.from(event.dataTransfer?.files || []);
+  const { files, folders } = readDroppedFiles(event.dataTransfer);
   const target = event.target instanceof Element ? event.target : null;
   resetChatDropState();
-  if (!files.length || target?.closest(".chat-input-area")) return;
+  if (target?.closest(".chat-input-area")) return;
+  if (folders.length) message.warning(t("chat.foldersNotAttachable", { names: folders.join(", ") }));
+  if (!files.length) return;
   chatInputRef.value?.addFiles?.(files);
 }
 

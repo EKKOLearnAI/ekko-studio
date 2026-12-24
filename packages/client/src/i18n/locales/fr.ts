@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: 'Tapez un message...',
     removeAttachment: 'Retirer la pièce jointe {name}',
     dropFilesHint: 'Déposez les fichiers à joindre',
+    foldersNotAttachable: 'Impossible de joindre des dossiers : {names}',
     inputHeightResizeHint: 'Faites glisser pour changer la hauteur du champ de chat, double-cliquez pour reinitialiser.',
     slashCommandArgs: {
       message: '<message>',

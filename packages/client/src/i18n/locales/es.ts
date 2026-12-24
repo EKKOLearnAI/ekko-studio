@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: 'Escribe un mensaje...',
     removeAttachment: 'Quitar archivo adjunto {name}',
     dropFilesHint: 'Suelta archivos para adjuntar',
+    foldersNotAttachable: 'No se pueden adjuntar carpetas: {names}',
     inputHeightResizeHint: 'Arrastra para cambiar la altura del cuadro de chat y haz doble clic para restablecerla.',
     slashCommandArgs: {
       message: '<mensaje>',

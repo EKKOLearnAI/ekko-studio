@@ -1343,6 +1343,7 @@ export default {
     inputPlaceholderMobile: '메시지를 입력하세요...',
     removeAttachment: '첨부 파일 {name} 제거',
     dropFilesHint: '파일을 놓아 첨부',
+    foldersNotAttachable: '폴더는 첨부할 수 없습니다: {names}',
     inputHeightResizeHint: '드래그해서 채팅 입력창 높이를 바꾸고, 더블클릭하면 자동 높이로 돌아갑니다.',
     slashCommandArgs: {
       message: '<메시지>',
