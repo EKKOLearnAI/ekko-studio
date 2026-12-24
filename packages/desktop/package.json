@@ -43,7 +43,7 @@
   "dependencies": {
     "dbus-next": "0.10.2",
     "electron-updater": "^6.3.9",
-    "tar": "^7.5.16",
+    "tar": "^8.0.2",
     "ws": "^8.23.4"
   }
 }
