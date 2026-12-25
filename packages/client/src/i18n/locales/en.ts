@@ -4114,6 +4114,15 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_49_1: "Review this turn’s changes by file and line in one-to-one chats, and collect comments into the draft. Comments not added to the draft are cleared on refresh. (#4109)",
+    new_0_8_49_2: "Video playback is preserved during streaming and message saves; the title can play, pause or retry. (#4110)",
+    new_0_8_49_3: "Dropping folders shows a warning while keeping accompanying files; files dropped around the input are also accepted. (#4111, #4122)",
+    new_0_8_49_4: "Ctrl+N opens New Chat and preserves an existing draft. (#4121)",
+    new_0_8_49_5: "Improved completed Codex turn handling, retaining short streamed replies and showing real errors separately. (#4114)",
+    new_0_8_49_6: "AGY safe insertion in one-to-one chats now depends on the runtime Hook handshake rather than a specific version. (#4115)",
+    new_0_8_49_7: "New Bot independent acceptance runs have no default overall deadline; existing tasks and explicit deadlines are unchanged. (#4113)",
+    new_0_8_49_8: "Ekko Studio changed from BSL 1.1 to MIT; third-party components retain their own licenses. (#4119)",
+    new_0_8_49_9: "Updated the desktop tar dependency to 8.0.2 with security fixes. (#4120)",
     new_0_8_48_1: "Hermes Runtime and Web UI downloads can resume after interruption, retry rate limits and fall back between official sources, with source and retry status shown. Custom sources do not fall back automatically. (#4105)",
     new_0_8_48_2: "Fixed Hermes background results failing while the client is offline and leaving the parent session busy. Failed starts retain context and retry. (#4093)",
     new_0_8_48_3: "The APIKey default upstream is now ai.api.tm. Older settings are backed up and migrated at startup, preserving keys and other providers. (#4094)",
