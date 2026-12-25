@@ -1,19 +1,29 @@
-import { onMounted, onUnmounted } from 'vue'
+import { nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useNewChatRequest } from './useNewChatRequest'
 import { useSessionSearch } from './useSessionSearch'
 
 export function useKeyboard() {
   const router = useRouter()
   const { sessionSearchOpen, openSessionSearch, closeSessionSearch } = useSessionSearch()
+  const { newChatRequested, requestNewChat, clearNewChatRequest } = useNewChatRequest()
+
+  async function openNewChat() {
+    requestNewChat()
+    // A mounted chat panel takes the request right away; other pages open one first.
+    await nextTick()
+    if (!newChatRequested.value) return
+    if (await router.push({ name: 'hermes.chat' })) clearNewChatRequest()
+  }
 
   function handleKeydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey
 
     if (mod && e.key === 'n') {
+      const { meta } = router.currentRoute.value
+      if (meta.public || meta.standaloneChat) return
       e.preventDefault()
-      void import('@/stores/hermes/chat').then(({ useChatStore }) => {
-        useChatStore().newChat()
-      })
+      void openNewChat()
       return
     }
 
