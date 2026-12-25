@@ -36,3 +36,22 @@ test('shows localized Hermes profile remedies only on tagged group errors', asyn
   await expect(bodies.nth(3)).toContainText('Error: unrelated')
   await expect(bodies.nth(4)).toContainText('ordinary reply')
 })
+
+test('group task picker selects existing work, free discussion and a fresh task without carrying it across rooms', async ({ page }) => {
+  const entry = '/@fs/' + resolve('tests/e2e/fixtures/group-task-picker.ts').replaceAll('\\', '/').replace(/^\//, '')
+  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json: {} }))
+  await page.route('**/__group_task_picker__', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><meta charset="utf-8"><div id="app"></div><script type="module" src="${entry}"></script>`,
+  }))
+  await page.goto('/__group_task_picker__')
+  const selected = page.getByTestId('selected')
+  await expect(selected).toHaveText('auto')
+  for (const [label, value] of [['修复验证码 · QA', 'ref:task1'], ['自由讨论', 'free'], ['新建任务', 'new']]) {
+    await page.getByTestId('group-task-picker').locator('.n-select').click()
+    await page.getByText(label, { exact: true }).click()
+    await expect(selected).toHaveText(value)
+  }
+  await page.getByText('切换群聊').click()
+  await expect(selected).toHaveText('auto')
+})

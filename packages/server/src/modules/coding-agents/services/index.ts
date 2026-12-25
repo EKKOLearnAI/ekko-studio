@@ -14,6 +14,7 @@ import { prepareZcodeGlobalModel } from './zcode/runtime-config'
 import { NATIVE_CODING_AGENTS, prepareNativeScopedRuntime, nativeScopedUsesChatCompletions, checkNativeCodingAgentEnvironment, checkNativeCodingAgentPlatform } from './registry/native-agents'
 import { resolveZcodeCommand } from './zcode/installation'
 import { isNativeCodingAgent, nativeCodingAgentSupportsScoped, isGlobalOnlyCodingAgent } from '../../studio/contracts/agents/native-coding-agents'
+import { linkGroupCodexSessions } from './runtime/group-codex-sessions'
 import { prioritizeManagedNpmBin } from './managed-command-path'
 import { readTomlAssignment } from './toml-assignment'
 import { studioMcpCapabilities } from '../../studio/public/runs/mcp-capabilities'
@@ -852,11 +853,13 @@ function getScopedRuntimeConfigRoot(
       const digest = createHash('sha256').update(value).digest('hex').slice(0, 12)
       return `${readable}_${digest}`
     }
+    const taskSession = id === 'codex' && input.agentSessionId?.startsWith('coding_agent_gc_')
     return join(
       rootDir,
       'group-chat',
       stableSegment(groupRoomId),
       stableSegment(groupAgentId),
+      ...(taskSession ? ['tasks', stableSegment(input.agentSessionId!)] : []),
       ...(input.studioMcpTokenFile ? ['runs', createHash('sha256').update(input.studioMcpTokenFile).digest('hex').slice(0, 24)] : []),
     )
   }
@@ -3344,6 +3347,9 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
       args = ['--settings', JSON.stringify({ hooks: claudeQueueHooks() }), '--append-system-prompt-file', promptFile, '--mcp-config', mcpPath, ...(input.permissionMode === 'ask' ? ['--permission-mode', 'default'] : CLAUDE_CODE_SKIP_PERMISSIONS_ARGS)]
       if (reasoningEffort) args.push('--effort', reasoningEffort)
     } else if (tool.id === 'codex') {
+      if (input.groupRuntimeScope?.roomId && input.groupRuntimeScope.agentId && input.studioMcpTokenFile && input.agentSessionId?.startsWith('coding_agent_gc_')) {
+        await linkGroupCodexSessions(rootDir)
+      }
       promptFile = await prepareGlobalCodexShadowHome(rootDir, systemPrompt, scope.profile, input.studioMcpTokenFile)
       files = [
         { key: 'agents', path: 'AGENTS.md', absolutePath: promptFile },
@@ -3722,6 +3728,9 @@ export async function prepareCodingAgentLaunch(id: string, input: CodingAgentLau
     files.push({ key: 'agents', path: 'AGENTS.md', absolutePath: join(rootDir, 'AGENTS.md') })
     await writeScopedFile('auth', `${JSON.stringify({}, null, 2)}\n`)
 
+    if (input.groupRuntimeScope?.roomId && input.groupRuntimeScope.agentId && input.studioMcpTokenFile && input.agentSessionId?.startsWith('coding_agent_gc_')) {
+      await linkGroupCodexSessions(rootDir)
+    }
     env = { CODEX_HOME: rootDir }
     args = [
       '--model', model,

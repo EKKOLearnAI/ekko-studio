@@ -204,6 +204,7 @@ export interface AgentAddResult {
 }
 
 export interface ChatMessage {
+    taskId?: string | null
     taskPlan?: import('@/utils/task-plan').TaskPlanSnapshot
     runUsage?: import('@/utils/run-usage').RunUsageSummary
     id: string

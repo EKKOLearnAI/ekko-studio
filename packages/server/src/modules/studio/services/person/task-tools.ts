@@ -1,10 +1,11 @@
 import { personAcceptanceInputSchema, personAcceptanceReportSchema } from '../../contracts/person-acceptance'
+import { executionDigest, taskRunPage } from './evidence'
 import { personAcceptanceDetail } from '../../repositories/person-acceptance-store'
 import { botAcceptanceContext } from './bot-acceptance'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PersonTask, PersonTaskOrigin } from '../../contracts/person'
 import { personError } from '../../contracts/person'
-import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks, taskPersonExecutions } from '../../repositories/person-store'
+import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks } from '../../repositories/person-store'
 import { applyPersonTask } from './tasks'
 import { continuePersonTask } from './task-chat'
 import { redirectPersonTask } from './task-redirection'
@@ -184,6 +185,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
   const query = define('bot_tasks_query', 'List/search tasks, including completed ones; exact task_id for details. Query existing work before routing follow-ups. Use fresh task_ref/allowed_actions. For blocked collaboration tasks, query collaboration.flow_id with bot_flows_query and resume if permitted, then requery and continue this SAME task. A blocked state is not an ownership denial. assignable=true lists adoptable goals.', {
     session_id: { ...text(100), description: 'Conversation filter.' },
     task_id: { ...text(100), type: ['string', 'null'], minLength: 0 }, search: { ...text(200), minLength: 0 }, offset: { type: 'integer', minimum: 0 }, assignable: { type: 'boolean' },
+    execution_offset: { type: 'integer', minimum: 0, description: 'For task details follow next_execution_offset to read older runs, newest first.' },
     report_offset: { type: 'integer', minimum: 0, maximum: 2_000_000, description: 'Task details only: read the next page of the current verification report using next_offset. Do not decide from a truncated callback.' },
   }, [], async args => {
     const projectId = requirePersonSession(userId, currentSessionId).project_id ?? null
@@ -203,7 +205,9 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
         attempts:detail.attempts.map(attempt=>({ordinal:attempt.ordinal,state:attempt.state,summary:attempt.report?.summary || '',error:attempt.error})),
       } : null
       const config=requirements.acceptance
-      return { task: { ...expose(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult }, executions: taskPersonExecutions(userId, task.id).slice(0, 5).map(run => ({ id: run.id, state: run.state, output_preview: run.output.slice(0, 500) })) }
+      return { latest_record: task.execution_id ? executionDigest(userId,task.execution_id) : undefined,
+        task: { ...expose(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult },
+        ...taskRunPage(userId,task.id,Number(args.execution_offset) || 0) }
     }
     const offset = Number(args.offset) || 0
     const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, projectId, sessionId: args.session_id ? requireProjectPeer(userId, currentSessionId, String(args.session_id)).id : undefined })

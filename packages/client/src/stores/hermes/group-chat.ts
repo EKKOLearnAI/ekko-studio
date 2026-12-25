@@ -1,5 +1,6 @@
 import { parseGroupTaskPlanMessage, isOlderGroupTaskPlan } from '@/utils/task-plan'
 import { parseGroupRunUsageMessage } from '@/utils/run-usage'
+import { useGroupTaskFocus } from './group-task-focus'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useSettingsStore } from './settings'
@@ -190,6 +191,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
     const currentRoomId = ref<string | null>(null)
     const rooms = ref<RoomInfo[]>([])
     const messages = ref<ChatMessage[]>([])
+    const { taskFocus, roomTasks, refreshRoomTasks, clearTaskFocus, focusForSend } = useGroupTaskFocus(currentRoomId, messages)
     const messageDeletionRevisions = ref(new Map<string, number>())
     const deletedMessageIds = new Map<string, Set<string>>()
     const deletionHistoryNeedsReload = new Set<string>()
@@ -207,6 +209,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         const reference = messageReferences.value.get(data.roomId)
         if (reference && removed.has(reference.id)) clearMessageReference(data.roomId)
         if (data.roomId !== currentRoomId.value) return
+        clearTaskFocus(removed)
         flushPendingStreamDeltas(data.roomId)
         messages.value = messages.value.filter(message => !removed.has(message.id))
         loadedMessageCount.value = messages.value.length
@@ -1284,6 +1287,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
             const reference = messageReferences.value.get(data.roomId)
             if (reference?.id === data.messageId) clearMessageReference(data.roomId)
             if (data.roomId !== currentRoomId.value) return
+            clearTaskFocus(new Set([data.messageId]))
             flushPendingStreamDeltas(data.roomId, data.messageId)
             const removed = messages.value.some(message => message.id === data.messageId)
             messages.value = messages.value.filter(message => message.id !== data.messageId)
@@ -1399,6 +1403,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
             clearActiveAgentRunsForRoom(data.roomId)
             if (data.roomId === currentRoomId.value) {
                 clearPendingStreamDeltas()
+                clearTaskFocus()
                 messages.value = []
                 historicalMessageAgents.value = []
                 resetMessagePaging()
@@ -1570,6 +1575,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         const roomId = currentRoomId.value
         const messageId = uid()
         const messageReference = messageReferences.value.get(roomId) || null
+        const task = focusForSend(messageReference?.id)
         const submittedContent = messageReference
             ? formatMessageWithReference(messageReference, content)
             : content.trim()
@@ -1613,14 +1619,16 @@ export const useGroupChatStore = defineStore('groupChat', () => {
                 roomId,
                 id: messageId,
                 content: finalContent,
+                taskFocus: task.focus,
                 mentions,
                 executionQueueCapability: executionQueueCapability(roomId),
-            }, (res: { id?: string; error?: string }) => {
+            }, (res: { id?: string; taskId?: string; error?: string }) => {
                 if (res.error) {
                     messages.value = messages.value.filter(m => m.id !== messageId)
                     reject(new Error(res.error))
                     return
                 }
+                task.sent(res.taskId)
                 resolve()
             })
         })
@@ -1714,6 +1722,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
                 realtimeJoinedRoomId.value = null
                 realtimeJoinedSocketId.value = null
                 clearPendingStreamDeltas()
+                clearTaskFocus()
                 messages.value = []
                 historicalMessageAgents.value = []
                 resetMessagePaging()
@@ -1746,6 +1755,7 @@ export const useGroupChatStore = defineStore('groupChat', () => {
             clearMessageReference(roomId)
             if (currentRoomId.value === roomId) {
                 clearPendingStreamDeltas()
+                clearTaskFocus()
                 messages.value = []
                 historicalMessageAgents.value = []
                 resetMessagePaging()
@@ -2098,6 +2108,9 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         activePendingApproval,
         activePendingClarify,
         autoPlaySpeechEnabled,
+        taskFocus,
+        roomTasks,
+        refreshRoomTasks,
         activeMessageReference,
         totalMessages,
         loadedMessageCount,

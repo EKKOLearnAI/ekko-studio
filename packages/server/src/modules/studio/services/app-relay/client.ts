@@ -76,6 +76,7 @@ const ALLOWED_GROUP_CHAT_CLIENT_EVENTS = new Set([
   'load_pending_approvals',
   'load_room_agent_activities',
   'load_messages',
+  'load_room_tasks',
   'update_member_profile',
   'message',
   'typing',

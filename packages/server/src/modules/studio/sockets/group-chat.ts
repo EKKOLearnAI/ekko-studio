@@ -39,6 +39,9 @@ import { getUserAvatar } from '../public/users'
 import { config } from '../public/config'
 import { createSocketIoCorsOrigin, shouldRejectUpgradeOrigin } from '../public/security'
 import { paginateRecentGroupMessagesCanonical, sliceGroupMessagesCanonical, type GroupMessageCursorCutoff } from '../services/group-chat/group-message-ordering'
+import { groupTaskId, linkGroupMessage, roomTasks } from '../repositories/group-tasks'
+import { resolveGroupTask, taskTitle, withTaskHistory } from '../services/group-chat/task-focus'
+import type { GroupRuntimeContext } from '../services/group-chat/room-summary'
 import { GroupRoomSummaryService, type GroupRoomSummary } from '../services/group-chat/room-summary'
 import { GroupMessageRoutingService, type GroupRoutingDecision } from '../services/group-chat/message-routing'
 import { GroupSummaryReviewService, type GroupSummaryReviewRecord } from '../services/group-chat/summary-review'
@@ -62,6 +65,7 @@ export { defaultGroupChatWorkspace } from '../services/group-chat/workspace-file
 // ─── Types ────────────────────────────────────────────────────
 
 interface ChatMessage {
+    taskId?: string
     id: string
     roomId: string
     senderId: string
@@ -102,6 +106,7 @@ function buildOutboundGroupMessage(message: ChatMessage): ChatMessage {
 }
 
 type IncomingGroupChatMessage = Omit<Partial<ChatMessage>, 'content'> & {
+    taskFocus?: string
     push_snapshot?: unknown
     roomId?: string
     content: string | Array<Record<string, unknown>>
@@ -425,6 +430,7 @@ const ROOM_AGENT_SELECT_COLUMNS = [
 ].join(', ')
 
 const MESSAGE_SELECT_COLUMNS = [
+    '(SELECT t.taskId FROM gc_task_links t WHERE t.messageId=gc_messages.id AND t.roomId=gc_messages.roomId) AS taskId',
     'id',
     'roomId',
     'senderId',
@@ -623,6 +629,18 @@ export class ChatStorage {
 
     setRoomAgentOnlineProvider(provider: ((roomId: string, agentId: string) => boolean) | null): void {
         this.roomAgentOnlineProvider = provider
+    }
+
+    taskList(roomId: string, offset = 0) {
+        const db = this.db()
+        return db ? roomTasks(db,roomId,offset).map(task => ({ ...task, title: taskTitle(task.title) })) : []
+    }
+
+    taskContext(roomId:string, current:string, query:string, base:GroupRuntimeContext, agentId:string, authorizedOwner:boolean) {
+        const db = this.db()
+        if (!db || !current || !groupTaskId(db,roomId,current)) return base
+        const local = this.getRoomAgentByAgentId(roomId,agentId)?.executorType === 'server'
+        return withTaskHistory(db,roomId,current,query,base,agentId,authorizedOwner && local)
     }
 
     private mapStoredMessageRow(
@@ -2188,6 +2206,11 @@ export class ChatStorage {
                 tool_name: 'workspace_diff',
             }
             const storedMessage = this.upsertMessage(message)
+            const root = args.parentMessageId && groupTaskId(db,args.roomId,args.parentMessageId)
+            if (root) {
+                linkGroupMessage(db,args.roomId,messageId,root)
+                storedMessage.taskId = root
+            }
             // workspace_diff messages are deliberately excluded from the shared
             // context window, so they cannot change its token total.
             const totalTokens = Number(this.getRoom(args.roomId)?.totalTokens || 0)
@@ -2270,12 +2293,34 @@ export class ChatStorage {
         return Math.max(0, total)
     }
 
-    saveMessageAndRefreshRoom(msg: ChatMessage, options: { preserveExistingTimestamp?: boolean } = {}): { message: ChatMessage; totalTokens: number } {
+    saveMessageAndRefreshRoom(msg: ChatMessage, options: { preserveExistingTimestamp?: boolean; taskFocus?: string; activeTask?: string } = {}): { message: ChatMessage; totalTokens: number; replayed?: boolean } {
         const db = this.db()
         if (!db) return { message: msg, totalTokens: 0 }
         db.exec('SAVEPOINT group_message_save')
         try {
             const existing = this.getMessage(msg.id)
+            if (existing && (existing.roomId !== msg.roomId || existing.senderId !== msg.senderId)) {
+                throw new Error('Message identity mismatch')
+            }
+            if (msg.role === 'user' && msg.senderType !== 'agent') {
+                if (existing) {
+                    const sameMentions = JSON.stringify(parseStructuredMentions(existing.mentions))
+                        === JSON.stringify(parseStructuredMentions(msg.mentions))
+                    if (existing.role !== 'user' || existing.content !== msg.content || !sameMentions) {
+                        throw new Error('Conflicting group message retry')
+                    }
+                    const totalTokens = Number(this.getRoom(msg.roomId)?.totalTokens || 0)
+                    db.exec('RELEASE group_message_save')
+                    return { message: existing, totalTokens, replayed: true }
+                }
+                if (db.prepare('SELECT 1 FROM gc_removed_inputs WHERE roomId=? AND messageId=?').get(msg.roomId, msg.id)) {
+                    throw new Error('Group message has been removed')
+                }
+            }
+            const taskId = existing?.taskId || (options.taskFocus && msg.role === 'user'
+                ? resolveGroupTask(db,msg.roomId,msg.id,msg.senderId,contentToText(msg.content),options.taskFocus,
+                    Boolean(msg.mentions?.length || (!msg.mentions && /@/.test(msg.content))))
+                : options.activeTask)
             if (msg.tool_name === 'run_usage' || existing?.tool_name === 'run_usage') {
                 const usage = msg.role === 'tool' ? parseGroupRunUsage(msg.content) : null
                 if (!usage || msg.run_id !== usage.runId) throw new Error('Invalid group run usage')
@@ -2318,6 +2363,10 @@ export class ChatStorage {
                 : msg
             const message = existing && options.preserveExistingTimestamp ? { ...safeMsg, timestamp: existing.timestamp } : safeMsg
             const storedMessage = this.upsertMessage(message, existing)
+            if (taskId) {
+                linkGroupMessage(db,msg.roomId,msg.id,taskId)
+                storedMessage.taskId = taskId
+            }
             const nextIds = this.contextWindowMessageIdsForTokenDelta(msg.roomId)
             const totalTokens = this.incrementalRoomTotalTokens(
                 msg.roomId,
@@ -4215,6 +4264,13 @@ export class GroupChatServer {
         logger.debug(`[GroupChat] Connected: ${userName} (socket=${socket.id}, user=${userId})`)
 
         socket.on('join', (data: { roomId?: string; name?: string; historyLimit?: number }, ack?: (response?: unknown) => void) => this.handleJoin(socket, data, ack))
+        socket.on('load_room_tasks', (data: {roomId?:string;offset?:number}, ack?: (response: unknown)=>void) => {
+            const roomId = String(data?.roomId || '')
+            if (!this.getOnlineRoomMember(socket,roomId)) return ack?.({ error: 'Not in room' })
+            const offset = Number(data?.offset || 0)
+            if (!Number.isSafeInteger(offset) || offset<0) return ack?.({error:'Invalid offset'})
+            ack?.({ roomId, tasks:this.storage.taskList(roomId,offset) })
+        })
         socket.on('load_pending_approvals', (_data: unknown, ack?: (response?: unknown) => void) => {
             ack?.({
                 pendingApprovals: this.pendingApprovalSnapshots(null, socket),
@@ -5007,6 +5063,10 @@ export class GroupChatServer {
         let saved: ReturnType<ChatStorage['saveMessageAndRefreshRoom']>
         try {
             const save = () => {
+                const taskFocus = isHumanMessage && typeof data.taskFocus === 'string' ? data.taskFocus : undefined
+                const activeTask = !isHumanMessage ? this.agentClients.activeTask?.(roomId, userId) : undefined
+                const result = this.storage.saveMessageAndRefreshRoom(msg, { taskFocus, activeTask })
+                if (result.replayed) return result
                 if (pushActor) {
                     const target = bindRunPushTarget({ kind: 'group', profile: this.storage.getRoom(roomId)?.summaryProfile || 'default', runId: msg.id }, roomId, pushActor, {
                         ciphertext: prepareRunPushSnapshot(pushActor, data.push_snapshot),
@@ -5017,7 +5077,7 @@ export class GroupChatServer {
                     const root = findPushRunLink('group_root', roomId, trustedMetadata.handoffChainId)
                     if (root) linkPushRun('group_message', roomId, msg.id, root)
                 }
-                return this.storage.saveMessageAndRefreshRoom(msg)
+                return result
             }
             saved = pushActor || trustedMetadata ? pushRunTransaction(save) : save()
         }
@@ -5028,13 +5088,18 @@ export class GroupChatServer {
         }
         const savedMsg = saved.message
         const totalTokens = saved.totalTokens
+        const receipt = { id: savedMsg.id, ...(savedMsg.taskId ? { taskId: savedMsg.taskId } : {}) }
+        if (saved.replayed) {
+            ack?.(receipt)
+            return
+        }
 
         this.streamSnapshots?.persisted(savedMsg)
 
         this.nsp.to(roomId).emit('message', buildOutboundGroupMessage(savedMsg))
         this.notifyGroupReply(roomId, savedMsg)
         this.nsp.to(roomId).emit('room_updated', { roomId, totalTokens })
-        ack?.({ id: savedMsg.id })
+        ack?.(receipt)
 
         const structuredAgentTargetId = isAgentReply && Array.isArray(savedMsg.mentions)
             ? String(savedMsg.mentions.find(mention => mention.type === 'agent')?.participantId || '')

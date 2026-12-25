@@ -8,11 +8,12 @@ import { personTaskTools } from './task-tools'
 import { personFlowTools } from './stage-tools'
 import { applyPersonSchedule } from './schedules'
 import type { PersonTool } from './model'
-import { getPersonTask, taskPersonExecutions, personEvents, listPersonSchedules, getPersonExecution } from '../../repositories/person-store'
+import { getPersonTask, taskPersonExecutions, listPersonSchedules, getPersonExecution } from '../../repositories/person-store'
 import { openPersonContextStore } from '../../repositories/person-context-store'
 import { personMemoryReadTools } from './memory'
 import { listPersonSessions, requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { getFilePreviewDescriptor } from '../files/file-preview'
+import { eventEvidence } from './evidence'
 import { personTaskWaitState } from './task-wait'
 
 const string = { type: 'string' }
@@ -74,10 +75,13 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
       if (sessionId) requireProjectPeer(userId, sessionId, getPersonTask(userId, execution.task_id).session_id)
       return readPersonArtifact(userId, execution.id, String(args.path || ''), Math.max(0, Math.min(2_000_000, Number(args.offset) || 0)))
     }),
-    personTool('bot_execution_events', 'Read persisted evidence from actual execution events, one page at a time.', { execution_id: string, after: integer }, ['execution_id'], async args => {
+    personTool('bot_execution_events', 'Read stored events. Search by literal text or list after the previous id. For a full payload use event_id and offset=0, then next_offset until null. Offsets count Unicode characters.', { execution_id: string, after: integer, search: string, event_id: {type:'integer', minimum:1}, offset: integer }, ['execution_id'], async args => {
       const run = getPersonExecution(userId, personText(args.execution_id, 'execution_id', 100)); ensureTask(run.task_id)
       if (sessionId) requireProjectPeer(userId, sessionId, getPersonTask(userId, run.task_id).session_id)
-      return personEvents(userId, run.id, Number(args.after) || 0).map((event: any) => ({ ...event, payload: event.payload.slice(0,1200) })).slice(0,8)
+      for (const key of ['event_id','after','offset']) {
+        if (args[key] != null && (!Number.isSafeInteger(args[key]) || Number(args[key]) < (key === 'event_id' ? 1 : 0))) throw personError('Invalid '+key)
+      }
+      return eventEvidence(userId, run.id, args)
     }),
   ]
   if (role === 'main') tools.push(personTool('bot_tasks_wait', 'After dispatching all independent work, request a brief tool-free reply to the user, then yield to automatic task callbacks. Never poll task status or events just to wait. This does not complete tasks or stages. No pending callback means no wait.', {}, [], async (_args,origin) => {
