@@ -12,15 +12,22 @@ function detectDelimiter(content: string): string {
   const sample = content.slice(0, 8_000)
   const counts = new Map<string, number>([[',', 0], ['\t', 0], [';', 0]])
   let quoted = false
+  let atFieldStart = true
   for (let index = 0; index < sample.length; index += 1) {
     const char = sample[index]
-    if (char === '"') {
+    if (char === '"' && (quoted || atFieldStart)) {
+      atFieldStart = false
       if (quoted && sample[index + 1] === '"') index += 1
       else quoted = !quoted
       continue
     }
     if (!quoted && (char === '\n' || char === '\r')) break
-    if (!quoted && counts.has(char)) counts.set(char, (counts.get(char) || 0) + 1)
+    if (!quoted && counts.has(char)) {
+      counts.set(char, (counts.get(char) || 0) + 1)
+      atFieldStart = true
+    } else if (char.trim()) {
+      atFieldStart = false
+    }
   }
   return [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] || ','
 }
@@ -83,7 +90,8 @@ export function parseCsvPreview(content: string): TabularPreviewResult {
       break
     }
     const char = content[index]
-    if (char === '"') {
+    // A quote only opens a quoted field at its start; elsewhere it is text, as in 27".
+    if (char === '"' && (quoted || !field.trim())) {
       if (quoted && content[index + 1] === '"') {
         if (field.length < MAX_CELL_CHARACTERS) field += '"'
         else truncated = true
