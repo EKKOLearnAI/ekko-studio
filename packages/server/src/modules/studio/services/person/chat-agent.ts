@@ -97,7 +97,7 @@ The current:true role is YOU: requests naming it are your work. Names are labels
     maxSteps: settings.maxSteps, contextTokens, compression,
     workspace,
     memory: stopNotice ? undefined : personMemory(userId, sessionId), loadHistory: query => [
-      ...context.loadHistory(query,new Set(sources.map(source=>source.id))),
+      ...context.loadHistory(query,new Set(sources.map(source=>source.id)),returnExecutionId,stopNotice || (!!stage && !returnExecutionId)),
       ...(stage ? [{ role:'user' as const,content:JSON.stringify({ kind:'assigned_stage',flow_id:stage.flow.id,stage_id:stage.stage.id,
         overall_goal:stage.flow.goal,goal:stage.stage.goal,return_expectation:stage.stage.return_expectation,
         round_number:stage.flow.round_number,round_limit:stage.flow.round_limit,sources,

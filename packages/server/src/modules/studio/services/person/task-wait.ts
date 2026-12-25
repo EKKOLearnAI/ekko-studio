@@ -53,6 +53,8 @@ export function createPersonTaskWait(readState: NonNullable<PersonChatAgentOptio
         }
       } else if (name === 'bot_execution_events' && Array.isArray(value)) {
         const id = String(args.execution_id || '')
+        // Reading the next page of an individual event is evidence review, never polling.
+        if (args.event_id) { otherWork = true; return }
         targets.add(id)
         const latest = Math.max(eventIds.get(id) || 0,...value.map(event => Number(event.id) || 0))
         if (latest > (eventIds.get(id) || 0)) progressed = true

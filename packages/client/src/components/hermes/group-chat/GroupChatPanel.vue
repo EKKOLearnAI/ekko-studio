@@ -45,6 +45,7 @@ import {
     type LocalGroupAgentConnection,
 } from '@/api/studio/group-chat-agent-link'
 import GroupMessageList from './GroupMessageList.vue'
+import GroupTaskPicker from './GroupTaskPicker.vue'
 import GroupChatInput from './GroupChatInput.vue'
 import GroupRoomAgentAvatar from './GroupRoomAgentAvatar.vue'
 import MessageQueueFloatPanel from '@/components/hermes/chat/MessageQueueFloatPanel.vue'
@@ -2657,6 +2658,7 @@ function handleClarifyKeydown(event: KeyboardEvent) {
                             @remove="handleCancelQueuedExecution"
                         />
                     </div>
+                    <GroupTaskPicker />
                     <GroupChatInput
                         ref="groupChatInputRef"
                         :room-id="store.currentRoomId"

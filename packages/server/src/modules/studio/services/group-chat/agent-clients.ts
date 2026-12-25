@@ -9,6 +9,7 @@ import { groupTaskPlanMessage } from './task-plan'
 import { groupRunUsageMessage } from './run-usage'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { recordBridgeModelUsage } from '../usage/bridge-model-usage'
+import { openNativeThread } from './native-thread'
 import { groupRunAccess } from './run-user'
 import { runMcpCredentials } from '../auth/run-mcp-credentials'
 import type { AuthenticatedUser } from '../../public/auth'
@@ -1006,10 +1007,10 @@ export class AgentClient implements GroupAgentExecutor {
         const context = [
             routedPrefix,
             runtimeContext.summary
-                ? `The following group chat summary covers everything through the summary anchor:\n<group_chat_summary>\n${runtimeContext.summary}\n</group_chat_summary>`
+                ? `${runtimeContext.taskId ? 'Active task context' : 'The following group chat summary covers everything through the summary anchor'}:\n<group_chat_summary>\n${runtimeContext.summary}\n</group_chat_summary>`
                 : '',
             transcript
-                ? `The following group chat history begins after the summary anchor and ends before the current message:\n<group_chat_history>\n${transcript}\n</group_chat_history>`
+                ? `${runtimeContext.taskId ? 'Selected evidence for the current task, including older messages' : 'The following group chat history begins after the summary anchor and ends before the current message'}:\n<group_chat_history>\n${transcript}\n</group_chat_history>`
                 : '',
         ].filter(Boolean).join('\n\n')
         const rawInput = msg.input || msg.content
@@ -1192,6 +1193,8 @@ export class AgentClient implements GroupAgentExecutor {
         let abortRequested = false
         let runUsageReceived = false
         let workspaceRunState: WorkspaceDiffRunState | null = null
+        let saveThread: ReturnType<typeof openNativeThread>
+        let delivered = false
         let toolEventWrites = Promise.resolve()
         const isCurrent = () => this.replySessionIsCurrent(roomId, sessionId, interruptVersion)
         const queueToolEventWrite = (write: () => Promise<void>) => {
@@ -1233,6 +1236,11 @@ export class AgentClient implements GroupAgentExecutor {
                                 ? 'opencode'
                                 : 'codex'
             const usesGlobalCodingAgent = this.agentMode === 'global' && codingAgentId !== 'ekko-agent'
+            if (runtimeContext.taskId && executionUser && this.storage?.getRoomAgentByAgentId?.(roomId,this.agentId)?.executorType === 'server') {
+                const room = this.storage.getRoom(roomId)
+                saveThread = openNativeThread(roomId,runtimeContext.taskId,executionUser.id,this,
+                    workspace, JSON.stringify([room.sessionSeed,room.messageDeletionRevision]), sessionId)
+            }
             const groupSystemPrompt = this.groupSystemPrompt(roomId, msg)
             const result = await this.chatRunService.runAndWait({
                 input: this.groupRuntimeInput(msg, runtimeContext),
@@ -1256,8 +1264,18 @@ export class AgentClient implements GroupAgentExecutor {
                     : {}),
                 background_delegation_enabled: false,
                 context_compression_enabled: false,
-                ...(codingAgentId === 'ekko-agent'
+                ...(codingAgentId === 'ekko-agent' && runtimeContext.taskId
                     ? {
+                        // Focused turns use the task transcript as their shared source of truth.
+                        // Keep profile and free-discussion memories out of retrieval and writes.
+                        memory_messages: this.groupMemoryMessages(roomId, msg, runtimeContext),
+                        memory_write_policy: 'explicit-only' as const,
+                        memory_origin: { host: 'hermes-studio', namespace: 'group-chat-task', contextId: sessionId },
+                        memory_recall_scopes: [{ type: 'session', id: sessionId }],
+                        memory_write_scopes: [{ type: 'session', id: sessionId }],
+                        memory_default_write_scope: { type: 'session', id: sessionId },
+                    }
+                    : codingAgentId === 'ekko-agent' ? {
                         memory_messages: this.groupMemoryMessages(roomId, msg, runtimeContext),
                         memory_write_policy: 'automatic' as const,
                         memory_origin: {
@@ -1384,6 +1402,7 @@ export class AgentClient implements GroupAgentExecutor {
             }
             endStream()
             await this.finalizeWorkspaceDiffOnce(workspaceRunState, 'completed', finalContent ? runMessageId : null)
+            delivered = Boolean(finalContent) && isCurrent()
             reportStatus('ready')
         } catch (err) {
             if (!isCurrent()) {
@@ -1405,6 +1424,8 @@ export class AgentClient implements GroupAgentExecutor {
                 try { this.stopTyping(roomId) } catch { /* disconnected */ }
                 this.activeSessions.delete(roomId)
             }
+            try { saveThread?.(delivered) }
+            catch (error) { logger.warn({error,roomId}, '[group-chat] could not save native thread') }
             await this.chatRunService.disposeSession?.(sessionId).catch((err: any) => {
                 logger.warn(`[AgentClients] failed to dispose temporary group chat session ${sessionId}: ${err.message || err}`)
             })
@@ -2302,6 +2323,10 @@ export class AgentClients {
 
     // Each Agent owns an independent FIFO inside a room. Summary-only work uses
     // a separate room-scoped queue so one busy Agent cannot block another.
+    private readonly runningTasks = new Map<string,string>()
+    activeTask(roomId:string,agentId:string) {
+        return this.runningTasks.get(this.mentionQueueKey(roomId,agentId))
+    }
     private _processingMentionQueues = new Set<string>()
     private _mentionQueues = new Map<string, Array<{
         target: { agent: GroupAgentExecutor; queueId: string | null } | null
@@ -2899,9 +2924,11 @@ export class AgentClients {
 
                 let queueError: MentionQueueError | null = null
                 try {
-                    const runtimeContext = this._roomSummaryService
-                        ? await this._roomSummaryService.prepareForMessage(roomId, next.msg.messageId)
-                        : { summary: '', history: [] }
+                    const summary = this._roomSummaryService
+                    const runtimeContext = summary?.buildRuntimeContext
+                        ? summary.buildRuntimeContext(roomId,next.msg.messageId)
+                        : await summary?.prepareForMessage(roomId,next.msg.messageId) ?? {summary:'',history:[]}
+                    summary?.refreshInBackground?.(roomId,next.msg.messageId)
                     const runnableTarget = next.target && (
                         !next.target.queueId || this._storage?.startExecutionQueueItem?.(next.target.queueId) !== false
                     ) ? next.target : null
@@ -2939,7 +2966,18 @@ export class AgentClients {
                         const targetMessage = targetOwnerMemberId
                             ? { ...next.msg, targetOwnerMemberId }
                             : next.msg
-                        await agent.replyToMention(roomId, targetMessage, runtimeContext, onStatus)
+                        const access = this._storage?.taskContext
+                            ? groupRunAccess(this._storage, roomId, agent.profile, targetMessage)
+                            : undefined
+                        const owner = access?.user?.id === Number(this._storage?.getRoom?.(roomId)?.ownerAuthUserId)
+                        const focused: GroupRuntimeContext = this._storage?.taskContext?.(roomId,next.msg.messageId,
+                            next.msg.content,runtimeContext,agent.agentId,owner) ?? runtimeContext
+                        if (focused.taskId) this.runningTasks.set(key,focused.taskId)
+                        try {
+                            await agent.replyToMention(roomId, targetMessage, focused, onStatus)
+                        } finally {
+                            this.runningTasks.delete(key)
+                        }
                     })]) : []
                     for (let index = 0; index < results.length; index += 1) {
                         const result = results[index]

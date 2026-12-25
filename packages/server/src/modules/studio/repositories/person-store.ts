@@ -228,12 +228,14 @@ export function setPersonExecution(run: PersonExecution, state: PersonRunState, 
 }
 export function personEvent(run: PersonExecution, kind: string, payload: unknown) {
   const json = JSON.stringify(payload, (key, value) => /token|secret|authorization|api[_-]?key/i.test(key) ? '[redacted]' : value) || '{}'
-  const bounded = json.length <= 32000 ? json : JSON.stringify({ truncated: true, preview: 'Event too large; inspect the task artifact' })
-  personDb().prepare('INSERT INTO person_events(owner_user_id,execution_id,kind,payload,created_at) VALUES (?,?,?,?,?)').run(run.owner_user_id, run.id, kind, bounded, Date.now())
+  // Bound the transport preview, not the only persisted copy of the evidence.
+  personDb().prepare('INSERT INTO person_events(owner_user_id,execution_id,kind,payload,created_at) VALUES (?,?,?,?,?)').run(run.owner_user_id, run.id, kind, json, Date.now())
 }
 export function personEvents(userId: number, execution: string, after = 0) {
   getPersonExecution(userId, execution)
-  return personDb().prepare('SELECT * FROM person_events WHERE owner_user_id=? AND execution_id=? AND id>? ORDER BY id LIMIT 30').all(userId, execution, after)
+  return personDb().prepare(`SELECT id,owner_user_id,execution_id,kind,created_at,
+    CASE WHEN length(payload)>32000 THEN '{"truncated":true,"preview":"Event too large; inspect the task artifact"}'
+    ELSE payload END AS payload FROM person_events WHERE owner_user_id=? AND execution_id=? AND id>? ORDER BY id LIMIT 30`).all(userId, execution, after)
 }
 export function addPersonInteraction(userId: number, run: PersonExecution, nativeId: string, question: string, choices: string[], kind: 'question' | 'approval' = 'question'): PersonInteraction {
   const db = personDb(); const id = randomUUID()
