@@ -1,11 +1,12 @@
-import { cancelPersonDelivery } from '../person/delivery'
 /**
  * Abort handler — cancels in-progress runs (both API server and CLI bridge).
  */
 
 import type { Server, Socket } from 'socket.io'
 import { getSession, updateSession, updateSessionStats } from '../../repositories/session-store'
-import { isPrivatePersonSession } from '../../contracts/person-session'
+import { isPersonSession, isPrivatePersonSession } from '../../contracts/person-session'
+import { cancelPersonDelivery, personDeliveryClaimIsCurrent } from '../person/delivery'
+import { stopPersonChatWork } from '../person/tasks'
 import { publishPluginObservation } from '../plugins/event-source'
 import { logger } from '../../public/logging'
 import { chatCodingAgentRunManager as codingAgentRunManager } from '../../public/chat-agent-runtime'
@@ -68,13 +69,24 @@ export async function handleAbort(
     sessionMap.set(sessionId, state)
   }
   const isCodingAgentRun = !!state?.pluginAgent || state?.source === 'coding_agent' || state?.source === 'builtin_agent' || state?.webhookAgent === 'ekko' || hasCodingAgentRun || hasEkkoBackgroundTasks
+  // A second tap during Bot stop must not drop another task's preserved queue.
+  if (state?.isAborting && isPersonSession(sessionId)) return
   if (state) {
     // A sent steer may already be in the runtime's inbox. Resolve it before
     // the hard-stop path releases queued messages for another turn.
     state.queueInsertion?.endSteering?.()
     state.queueSteering = undefined
-    state.backgroundWakeStopped = true
-    const dropped = state.queue.filter(item => item.goalContinuation || item.autonomous || item.backgroundDelegationId)
+    // Only the authenticated composer Stop owns Bot work. Internal aborts
+    // (timeouts, cleanup and queue insertion) have no user socket.
+    const userId = socket.data?.user?.id
+    const targeted = isPersonSession(sessionId) && userId !== undefined
+      && stopPersonChatWork(userId, sessionId, state.runId, state.activePersonDeliveryClaimId)
+    state.backgroundWakeStopped = !targeted
+    const dropped = state.queue.filter(item => {
+      if (targeted && item.personStageDelivery) return false
+      if (targeted && item.personDelivery) return !personDeliveryClaimIsCurrent(item.personDelivery)
+      return item.goalContinuation || item.autonomous || item.backgroundDelegationId
+    })
     state.queue = state.queue.filter(item => !dropped.includes(item))
     for (const item of dropped) if (item.personDelivery) cancelPersonDelivery(item.personDelivery)
     for (const item of dropped) {

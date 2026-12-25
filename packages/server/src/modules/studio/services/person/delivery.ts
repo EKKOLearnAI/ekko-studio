@@ -27,6 +27,18 @@ export function registerPersonReturnTurn(userId: number, executionId: string) {
   activeReturns.add(turn)
   return {signal:turn.controller.signal,release(){activeReturns.delete(turn);finish()}}
 }
+
+/** A task-level Stop can arrive while an earlier failure is streaming. Check
+ * the committed state so an idempotent replay never interrupts a new turn. */
+export function abortCancelledPersonReturns(userId: number, taskId: string) {
+  for (const turn of activeReturns) {
+    if (turn.userId !== userId) continue
+    const cancelled = personDb().prepare(`SELECT 1 FROM person_deliveries d JOIN person_executions e ON e.id=d.execution_id
+      WHERE e.task_id=? AND d.execution_id=? AND d.state='cancelled'`).get(taskId, turn.executionId)
+    if (cancelled) turn.controller.abort(new DOMException('Task reporting stopped', 'AbortError'))
+  }
+}
+
 export function stopPersonTaskReturns(userId: number, taskId: string, currentRevision?: number): Promise<void>[] {
   const stopped: Promise<void>[] = []
   for (const turn of activeReturns) {
@@ -46,7 +58,7 @@ export function savePersonTaskOrigin(userId: number, taskId: string, supplied?: 
   if (!ownsPersonSession(userId, getSession(sessionId))) throw personError('Task conversation not found', 404)
   if (supplied && !ownsPersonSession(userId, getSession(supplied.sessionId))) throw personError('Invalid background task origin', 403)
   // UI actions and schedules use a bounded snapshot of the same account conversation.
-  const origin: PersonTaskOrigin = supplied ? { ...supplied, sessionId, returnExecutionId: undefined,acceptanceReturnId:undefined } : { sessionId, runId: '', messages: (getSessionDetail(sessionId)?.messages || [])
+  const origin: PersonTaskOrigin = supplied ? { ...supplied, sessionId, turnSignal: undefined, returnExecutionId: undefined, acceptanceReturnId: undefined } : { sessionId, runId: '', messages: (getSessionDetail(sessionId)?.messages || [])
     .filter(message => ['user','assistant'].includes(message.role) && !message.tool_calls?.length)
     .slice(-20).map(message => ({ role: message.role as 'user' | 'assistant', content: String(message.content || '').slice(0,6000) })) }
   const stage = personTaskStage(userId,taskId)
@@ -150,6 +162,7 @@ export function personDeliveryCurrent(userId: number, executionId: string, expec
 }
 /** Recheck under the mutation transaction, after any model/resource validation awaits. */
 export function assertPersonDeliveryOrigin(userId: number, origin?: PersonTaskOrigin, targetTaskId?: string) {
+  origin?.turnSignal?.throwIfAborted()
   if (!origin?.returnExecutionId) return
   if (!personDeliveryCurrent(userId,origin.returnExecutionId,origin.acceptanceReturnId || '')) throw personError('Result callback is no longer current',409)
   const source = getPersonExecution(userId, origin.returnExecutionId)
