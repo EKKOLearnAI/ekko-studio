@@ -177,6 +177,31 @@ it('preserves user hooks and accepts only the matching foreground Claude batch',
   expect(existsSync(marker + '.reached')).toBe(true)
 })
 
+it('keeps the Claude boundary usable for the whole turn, across message_start, but not in the next one', () => {
+  const marker = newMarker()
+  writeFileSync(marker + '.ready', 'native')
+  const manager = new CodingAgentRunManager() as any
+  manager.emitToChat = vi.fn()
+  manager.recordClaudeNativeSessionId = vi.fn()
+  const state: any = { runId: 'manager' }
+  const run: any = { state, id: 'manager', printResponseId: 'resp_1', currentChild: {}, queueBoundaryPath: marker,
+    launch: { sessionId: 's', agentId: 'claude-code', mode: 'scoped' } }
+  const line = (event: object) => manager.handleClaudePrintLine(run, JSON.stringify({ session_id: 'native', ...event }))
+  line({ type: 'system', subtype: 'init', claude_code_version: '2.1.357' })
+  const boundary = state.safeQueueInsertion
+  expect(boundary.turnId).toBe('resp_1')
+  for (const id of ['msg_a', 'msg_b']) {
+    line({ type: 'stream_event', event: { type: 'message_start', message: { id } } })
+    expect(run.printResponseId).toBe(id)
+    expect(boundary.request()).toEqual({ status: 'accepted', phase: 'tool_batch' })
+    expect(existsSync(marker)).toBe(true)
+    boundary.cancel()
+  }
+  run.currentChild = {}
+  expect(boundary.request().status).toBe('not_running')
+  expect(existsSync(marker)).toBe(false)
+})
+
 it('checks the Pi marker in native turn_end only and allows cancellation before consumption', async () => {
   const marker = newMarker()
   vi.stubEnv('HERMES_PI_QUEUE_BOUNDARY', marker)
