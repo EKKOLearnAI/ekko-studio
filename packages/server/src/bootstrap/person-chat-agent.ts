@@ -25,7 +25,7 @@ export function createPersonAgent(options: PersonChatAgentOptions) {
       ? { response: await context.requestUserClarification?.({ clarifyId: randomUUID(), question: String(args.question || ''),
           choices: Array.isArray(args.choices) ? args.choices.map(String).slice(0, 5) : [], timeoutMs: 30 * 60_000 }) || '',
           instruction: 'Only an actual user response supplies a decision. An empty response is not approval.' }
-      : await tool.execute(args, context.sessionId ? { sessionId: context.sessionId, runId: context.runId || '', messages: originMessages,
+      : await tool.execute(args, context.sessionId ? { sessionId: context.sessionId, runId: context.runId || '', messages: originMessages, turnSignal: context.signal,
         ...(options.stage ? { stage:options.stage } : {}),
         ...(options.returnExecutionId ? { returnExecutionId: options.returnExecutionId, acceptanceReturnId: options.acceptanceReturnId } : {}),
         ...(memoryRequest ? { memoryRequest } : {}) } : undefined)

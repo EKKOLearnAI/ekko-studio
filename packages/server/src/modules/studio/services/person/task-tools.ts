@@ -76,7 +76,8 @@ function baseActions(task: Snapshot, assignable = false, sessionId = '', staged 
   if (task.execution_state === 'stopping') return ['stop']
   if (task.redirect_state === 'cancelling') return ['stop']
   if (staged && task.status !== 'closed' && !task.pending_count && ['finished','failed','interrupted'].includes(task.execution_state || '')) return ['continue','close']
-  if (task.running) return task.execution_id && ['pending','queued','starting','running','waiting_person','waiting_user','waiting_approval'].includes(task.execution_state || '') ? ['continue', 'stop'] : ['continue']
+  // Failed/interrupted tasks can still have result turns waiting to be reported.
+  if (task.running) return task.execution_id && task.execution_state !== 'finished' ? ['continue', 'stop'] : ['continue']
   return task.status === 'open' ? ['update', 'start', 'continue', 'close', ...(!task.execution_id ? ['configure_acceptance' as const] : [])] : task.status === 'closed' ? ['reopen'] : ['continue', 'reopen', 'close']
 }
 function actions(task: Snapshot, assignable = false, sessionId = '', staged = false): Action[] {

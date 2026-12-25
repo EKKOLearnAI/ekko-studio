@@ -23,6 +23,8 @@ export interface PersonTaskOrigin {
   sessionId: string
   runId: string
   messages: AgentMessage[]
+  /** Live tool call only. Discarded before persisting the dispatch. */
+  turnSignal?: AbortSignal
   returnExecutionId?: string
   /** Host identity for an acceptance decision returned after the initial worker callback. */
   acceptanceReturnId?: string

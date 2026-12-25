@@ -50,6 +50,7 @@ export async function redirectPersonTask(userId: number, taskId: string, body: R
   const replay = replayPersonOperation<{ execution: PersonExecution }>(userId,key,request)
   if (replay !== undefined) return { task:getPersonTask(userId,taskId),execution:getPersonExecution(userId,replay.execution.id),pending:pendingPersonInputs(userId,taskId) }
   const result = personOperation(userId,key,request,() => {
+    origin?.turnSignal?.throwIfAborted()
     const task = getPersonTask(userId,taskId), requirements = personRequirements(task)
     requirePersonSession(userId,task.session_id)
     requirePersonWorkspace(task.workspace)

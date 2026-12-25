@@ -11,7 +11,7 @@ import { logger } from '../../public/logging'
 import { personTurnWorkspace } from './workspace'
 import { validatePersonSelection } from './catalog'
 import { selectPersonExecutionAgent } from './agents'
-import { savePersonTaskOrigin, assertPersonDeliveryOrigin, stopPersonTaskReturns, readyPersonDelivery } from './delivery'
+import { savePersonTaskOrigin, assertPersonDeliveryOrigin, stopPersonTaskReturns, readyPersonDelivery, abortCancelledPersonReturns } from './delivery'
 import { requirePersonSession, requireProjectPeer } from '../../repositories/person-session-store'
 import { personRequirements } from '../../contracts/person-flow'
 import { advancePersonFlow, assertPersonTaskActor, plannedPersonFlow, stopPersonFlow } from './task-flow'
@@ -23,17 +23,35 @@ export function personRunSignal(run: PersonExecution) { const controller = new A
 export function releasePersonRun(id: string) { running.delete(id) }
 
 /** Called inside the operation transaction, before any native stop side effects. */
-function requestStop(userId: number, taskId: string, executionId: string) {
+function requestStop(userId: number, taskId: string, executionId: string, source: 'task' | 'chat' = 'task') {
   const run = getPersonExecution(userId, executionId)
   const task = getPersonTask(userId, taskId)
   if (run.task_id !== taskId || task.execution_id !== run.id) throw personError('Execution changed; query the task again', 409)
-  if (!['pending','queued','starting','running','waiting_person','waiting_user','waiting_approval','stopping'].includes(run.state)) throw personError('Execution is no longer running', 409)
+  const db = personDb()
+  // Task Stop keeps one final notice. Composer Stop also silences the current
+  // report and its worker, even if native acknowledgement arrives after restart.
+  const now = Date.now()
+  const retired = db.prepare(`UPDATE person_deliveries SET state='cancelled',updated_at=?
+    WHERE owner_user_id=? AND state IN ('waiting','pending','queued') AND execution_id IN (
+      SELECT id FROM person_executions WHERE task_id=? AND (
+        ?='chat' OR state IN ('failed','interrupted') OR (state='pending' AND id!=?)
+      )
+    )`).run(now, userId, taskId, source, run.id)
+  if (['failed','interrupted','finished'].includes(run.state)) {
+    if (!retired.changes || (source === 'task' && run.state === 'finished')) throw personError('Execution is no longer running', 409)
+    // Only reporting remains. Keep the actual worker outcome in history.
+    if (run.state === 'finished') {
+      cancelBotAcceptance(task, 'Acceptance stopped by user')
+      interruptBotVerification(run, 'Verification stopped by user')
+    }
+    db.prepare('UPDATE person_executions SET stop_requested=1 WHERE id=?').run(run.id)
+    db.prepare('UPDATE session_tasks SET revision=revision+1,updated_at=? WHERE id=?').run(now,taskId)
+    return { task: getPersonTask(userId, taskId), execution: getPersonExecution(userId, executionId) }
+  }
   // Record intent before aborting. Runtime recovery also uses "stopping", but
   // only an explicit stop fences subsequent work from background callbacks.
-  const db = personDb()
   db.prepare("UPDATE person_executions SET stop_requested=1 WHERE task_id=? AND (id=? OR state='pending')").run(taskId, run.id)
   if (run.state !== 'stopping' || !run.stop_requested) {
-    const now = Date.now()
     const stopBeforeStart = ['pending','queued'].includes(run.state)
     db.prepare("UPDATE person_task_redirects SET state='cancelling',updated_at=? WHERE task_id=? AND state='waiting'").run(now,taskId)
     // An explicit stop can arrive while lease recovery is already stopping the
@@ -42,12 +60,6 @@ function requestStop(userId: number, taskId: string, executionId: string) {
       db.prepare('UPDATE person_executions SET state=?,generation=generation+1,updated_at=? WHERE id=?')
         .run(stopBeforeStart ? 'interrupted' : 'stopping', now, run.id)
     }
-    // Discard queued input and supersede undelivered stop notices together.
-    // Already reported stops, successful results and unrelated failures survive.
-    db.prepare(`UPDATE person_deliveries SET state='cancelled',updated_at=?
-      WHERE state IN ('waiting','pending','queued') AND execution_id!=? AND execution_id IN (
-        SELECT id FROM person_executions WHERE task_id=? AND (state='pending' OR (state='interrupted' AND stop_requested=1))
-      )`).run(now, run.id, taskId)
     db.prepare("UPDATE person_executions SET state='interrupted',generation=generation+1,updated_at=? WHERE task_id=? AND state='pending'").run(now, taskId)
     if (stopBeforeStart) {
       db.prepare("UPDATE person_executions SET error=? WHERE id=? AND state='interrupted' AND error=''")
@@ -248,12 +260,49 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
     }
     return { task: getPersonTask(userId, task.id) }
   })
-  if (action === 'stop' && result.execution?.state === 'stopping') {
-    void acknowledgePersonStop(result.execution).catch(error => logger.warn(error, 'Person stop acknowledgement failed; intent retained'))
+  if (action === 'stop') {
+    abortCancelledPersonReturns(userId, result.task.id)
+    if (result.execution?.state === 'stopping') dispatchStop(result.execution)
   }
   return result
 }
 export function personOperationKey() { return randomUUID() }
+
+function dispatchStop(run: PersonExecution) {
+  void acknowledgePersonStop(run).catch(error => logger.warn(error, 'Person stop acknowledgement failed; intent retained'))
+}
+
+/** An explicit composer Stop also silences results for the work being stopped.
+ * Resolve the claim and this turn's dispatches before releasing the chat queue.
+ * Scheduled occurrences reuse saved origins. Match them only by active claim. */
+export function stopPersonChatWork(userId: number, sessionId: string, runId?: string, claimId?: string) {
+  if (!runId && !claimId) return false
+  requirePersonSession(userId, sessionId)
+  const stopping: PersonExecution[] = []
+  const affected = personTransaction(() => {
+    const db = personDb()
+    const tasks = db.prepare(`SELECT DISTINCT t.id FROM session_tasks t
+      JOIN person_executions e ON e.task_id=t.id AND e.owner_user_id=t.owner_user_id AND e.requirements_revision=t.requirements_revision
+      JOIN person_deliveries d ON d.execution_id=e.id AND d.owner_user_id=e.owner_user_id
+      WHERE t.owner_user_id=? AND t.session_id=? AND t.bot_id=? AND d.state IN ('waiting','pending','queued')
+        AND CASE WHEN json_valid(d.origin_json) THEN json_extract(d.origin_json,'$.sessionId') END=?
+        AND json_extract(d.origin_json,'$.stage') IS NULL
+        AND ((d.claim_id=? AND d.state='queued') OR (e.occurrence_id IS NULL AND json_extract(d.origin_json,'$.runId')=?))`)
+      .all(userId, sessionId, `person:${userId}`, sessionId, claimId || null, runId || null)
+    for (const row of tasks) {
+      const task = getPersonTask(userId, String(row.id))
+      if (!task.execution_id) continue
+      const { execution } = requestStop(userId, task.id, task.execution_id, 'chat')
+      if (execution.state === 'stopping') stopping.push(execution)
+    }
+    return tasks.length > 0
+  })
+  if (affected) {
+    for (const run of stopping) dispatchStop(run)
+    personUpdated(userId)
+  }
+  return affected
+}
 
 /** Deletion cancels every occurrence and follow-up, and waits for native exit before removing records. */
 export async function stopPersonSessionTasks(userId: number, sessionId: string) {

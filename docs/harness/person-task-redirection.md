@@ -66,8 +66,18 @@ tasks do not inherit the receipt as a new user message.
 The Bot stop control and the task-detail Stop button record the stop on the
 execution before aborting the worker. After acknowledgement, the Bot can report
 the stop once with no tools, memory writes or wait dependencies. The latest
-stop replaces earlier undelivered stop notices for that task. The execution
-history, committed receipts and other tasks remain intact.
+stop replaces earlier undelivered failure and interruption reports for that task.
+If the worker has already failed or been interrupted, the Bot can stop outstanding
+reports without changing the recorded outcome or producing another notification.
+
+Stop in the main Bot composer silences the task whose result is being reported
+and stops work dispatched by the interrupted turn. Studio matches the active
+delivery claim and the turn ID within the owning conversation. It cancels the
+affected tasks' uncommitted reports in the same transaction as the worker stop.
+The cancellation survives native acknowledgement, retries and restart. A tool
+still validating a dispatch checks the turn signal before committing. Other
+tasks retain their results, even when their titles match. Execution history,
+committed receipts and future schedule triggers remain intact.
 
 The stopping turn and background callbacks cannot restart the stopped task.
 A new user turn or task-detail message can resume it after acknowledgement.
@@ -136,7 +146,7 @@ by host cancellation.
 
 Run person-task-redirection and person-task-input service tests, both acceptance
 regression suites, person-manual-result, person-task-return-convergence,
-person-task-wait, person-result-prompt and person-task-redirection Playwright
+person-chat-stop, person-task-wait, person-result-prompt and person-task-redirection Playwright
 tests. Check actual
 session identity, uninterrupted history/composer, latest authoritative input,
 stop/unwind barriers, stale callbacks, retries and same-direction queue behavior.
