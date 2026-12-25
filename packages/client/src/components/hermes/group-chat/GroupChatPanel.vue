@@ -1019,7 +1019,7 @@ function handleChatDrop(event: DragEvent) {
     const { files, folders } = readDroppedFiles(event.dataTransfer)
     const target = event.target instanceof Element ? event.target : null
     resetChatDropState()
-    if (target?.closest('.chat-input-area')) return
+    if (target?.closest('.chat-input-area .input-wrapper')) return
     if (folders.length) message.warning(t('chat.foldersNotAttachable', { names: folders.join(', ') }))
     if (!files.length) return
     groupChatInputRef.value?.addFiles?.(files)
