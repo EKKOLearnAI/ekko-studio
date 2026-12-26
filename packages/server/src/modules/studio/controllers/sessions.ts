@@ -65,6 +65,7 @@ import {
   setSessionCategory,
 } from '../public/sessions'
 import { deleteWorkspaceRunChangesForSession, getWorkspaceRunChangeFile as getWorkspaceRunChangeFileFromDb, listWorkspaceRunChangesForAssistantMessages, listWorkspaceRunChangesForSession } from '../public/sessions'
+import { getLatestSessionReplay } from '../services/sessions/replay'
 import { getActiveProfileDir, getActiveProfileName, getProfileDir, listProfileNamesFromDisk, readConfigYamlForProfile } from '../public/profile-config'
 import { isNearestExistingRealPathWithin, isPathWithin, relativePathFromBase } from '../services/files/path'
 import {
@@ -2442,4 +2443,21 @@ export async function getConversationMessagesPaginated(ctx: any) {
     limit: result.limit,
     hasMore: timeline?.hasMoreBefore ?? result.hasMore,
   }
+}
+
+export async function getReplay(ctx: any) {
+  const session = localGetSession(ctx.params.id)
+  if (!session) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, session)) return
+  const replay = getLatestSessionReplay(String(ctx.params.id || ''))
+  if (!replay) {
+    ctx.status = 404
+    ctx.body = { error: 'replay_not_found' }
+    return
+  }
+  ctx.body = replay
 }
