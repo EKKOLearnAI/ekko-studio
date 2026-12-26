@@ -19,7 +19,8 @@ export function parsePersonResultQueueId(queueId?: string): PersonResultIdentity
 export const personSessionId = () => `person-main-${randomUUID()}`
 export const personNotificationRoom = (userId: number) => `person-notifications:${userId}`
 export const isPersonSession = (id?: string | null) => !!id?.startsWith('person-main-')
-export const isPrivatePersonSession = (id?: string | null) => isPersonSession(id) || !!id?.startsWith('person-task-')
+export const isPersonTaskSession = (id?: string | null) => !!id?.startsWith('person-task-')
+export const isPrivatePersonSession = (id?: string | null) => isPersonSession(id) || isPersonTaskSession(id)
 export function ownsPersonSession(userId: number | undefined, session: { id: string; studio_user_id?: string | number | null } | null | undefined) {
   return userId !== undefined && !!session && isPersonSession(session.id) && String(session.studio_user_id) === String(userId)
 }

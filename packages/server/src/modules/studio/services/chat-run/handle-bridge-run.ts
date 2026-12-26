@@ -1,6 +1,6 @@
 import { withSocketProviderAccount } from '../../public/provider-account'
 import { studioSessionAccount } from '../../contracts/runs/usage'
-import { isPrivatePersonSession } from '../../contracts/person-session'
+import { isPersonTaskSession, isPrivatePersonSession } from '../../contracts/person-session'
 import { requirePersonWorkspace } from '../person/workspace'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { hermesStudioMcpCapabilities } from './studio-mcp'
@@ -477,13 +477,21 @@ async function handleBridgeRunImpl(
   loadSessionStateFromDbFn: (sid: string, sessionMap: Map<string, SessionState>) => Promise<SessionState>,
   dequeueNextQueuedRun: (socket: Socket, sessionId: string, fallbackProfile?: string) => void,
   backgroundContinuationContext?: BackgroundContinuationContext,
+  releaseBackgroundNotification?: (
+    sessionId: string,
+    profile: string,
+    delegationId: string,
+    claimId: string,
+    repeated: boolean,
+  ) => void,
 ) {
   const { input, session_id, instructions } = data
   const runSource = normalizeBridgeRunSource(data.source, data.session_source)
   // Ordinary single-chat Hermes agents enable background delegation by default.
-  // Workflow and group-chat callers pass false explicitly at their own creation
-  // boundaries and remain disabled independently of this default.
-  const backgroundDelegationEnabled = data.background_delegation_enabled !== false
+  // Workflow, group-chat, and Person task callers pass false explicitly at their
+  // creation boundaries, and person-task-* sessions remain disabled independently
+  // of this default so worker turns do not finish while detached subagents run.
+  const backgroundDelegationEnabled = data.background_delegation_enabled !== false && !isPersonTaskSession(session_id)
   if (!session_id) {
     socket.emit('run.failed', { event: 'run.failed', queue_id: data.queue_id, error: 'session_id is required for cli source' })
     return
@@ -841,6 +849,9 @@ async function handleBridgeRunImpl(
         data.background_claim_id,
       )
       backgroundNotificationAccepted = true
+      if (state.backgroundDelegations?.[data.background_delegation_id]) {
+        delete state.backgroundDelegations[data.background_delegation_id].admissionFailed
+      }
       if (state.backgroundContinuationContexts) {
         delete state.backgroundContinuationContexts[data.background_delegation_id]
       }
@@ -953,14 +964,30 @@ async function handleBridgeRunImpl(
     }
   } catch (err: any) {
     if (data.background_delegation_id && data.background_claim_id && !backgroundNotificationAccepted) {
-      void bridge.releaseBackgroundNotification(
-        session_id,
-        profile,
-        data.background_delegation_id,
-        data.background_claim_id,
-      ).catch((releaseErr: unknown) => {
-        bridgeLogger.warn(releaseErr, '[chat-run-socket] failed to release background notification claim %s', data.background_delegation_id)
-      })
+      const delegation = state.backgroundDelegations?.[data.background_delegation_id]
+      const repeated = Boolean(delegation?.admissionFailed)
+      if (delegation) {
+        delegation.admissionFailed = true
+        delegation.updatedAt = Date.now()
+      }
+      if (releaseBackgroundNotification) {
+        releaseBackgroundNotification(
+          session_id,
+          profile,
+          data.background_delegation_id,
+          data.background_claim_id,
+          repeated,
+        )
+      } else {
+        void bridge.releaseBackgroundNotification(
+          session_id,
+          profile,
+          data.background_delegation_id,
+          data.background_claim_id,
+        ).catch((releaseErr: unknown) => {
+          bridgeLogger.warn(releaseErr, '[chat-run-socket] failed to release background notification claim %s', data.background_delegation_id)
+        })
+      }
     }
     if (sessionMap.get(session_id) !== state || state.activeRunMarker !== runMarker) return
     if (!state.isWorking) return

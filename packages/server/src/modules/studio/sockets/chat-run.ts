@@ -2140,6 +2140,7 @@ export class ChatRunSocket {
           loadSessionStateFromDb,
           this.dequeueNextQueuedRun.bind(this),
           backgroundContinuationContext,
+          this.releaseUnstartedReturn.bind(this),
         )
       } catch (err) {
         if (data.session_id) this.finishTaskPlanRun(data.session_id, 'run.failed', undefined, planContext)
@@ -2377,11 +2378,11 @@ export class ChatRunSocket {
     // account) without blocking the session queue or polling for other sessions.
     if (!repeated || this.closing) return void release()
     const timer = setTimeout(() => {
-      this.delayedBackgroundReleases.delete(timer)
+      this.delayedBackgroundReleases?.delete(timer)
       void release()
     }, 30_000)
     timer.unref()
-    this.delayedBackgroundReleases.set(timer, release)
+    this.delayedBackgroundReleases?.set(timer, release)
   }
 
   private async scheduleBackgroundNotification(notification: AgentBridgeBackgroundNotification) {
