@@ -236,6 +236,16 @@ function looksLikeStandaloneAgentFailure(value: string): boolean {
   return text.length > 0 && text.length <= 2_000 && looksLikeAgentFailure(text)
 }
 
+// Hermes ends a turn that used its whole iteration budget with
+// `completed: false`, `failed: false` and the final answer, and treats that as
+// a resumable boundary rather than a failure.
+function isMaxIterationHandoff(result: Record<string, unknown>, finalResponse: string): boolean {
+  return result.completed === false
+    && result.failed !== true
+    && stringValue(result.turn_exit_reason).startsWith('max_iterations_reached')
+    && finalResponse.length > 0
+}
+
 export function bridgeTerminalError(chunk: Pick<AgentBridgeOutput, 'status' | 'error' | 'result'>): string | null {
   const result = chunk.result && typeof chunk.result === 'object' && !Array.isArray(chunk.result)
     ? chunk.result as Record<string, unknown>
@@ -250,6 +260,8 @@ export function bridgeTerminalError(chunk: Pick<AgentBridgeOutput, 'status' | 'e
   if (chunk.status === 'error') {
     return stringValue(chunk.error) || resultError || resultMessage || finalResponse || 'Agent run failed'
   }
+
+  if (result && !resultError && isMaxIterationHandoff(result, finalResponse)) return null
 
   if (result?.failed === true || result?.completed === false) {
     return resultError || resultMessage || finalResponse || 'Agent reported failure'
