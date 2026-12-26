@@ -1,5 +1,8 @@
 import { afterEach, beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { execFile } from 'node:child_process'
+import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
 
 const state = vi.hoisted(() => ({ db: null as DatabaseSync | null }))
 vi.mock('../../packages/server/src/modules/studio/infrastructure/database/index', () => ({ getDb: () => state.db, isSqliteAvailable: () => true }))
@@ -37,4 +40,14 @@ it('preserves a manual title while a title request is in flight', async () => {
   resolve({ title: 'late result', source: 'llm', run_id: 'run' })
   await pending
   expect(getSession('title-two')?.title).toBe('opening question')
+})
+
+it('passes the Python bridge title compatibility and provenance suite', async () => {
+  const { stderr } = await promisify(execFile)(
+    process.platform === 'win32' ? 'python' : 'python3',
+    ['-B', resolve('tests/server/agent-bridge-title-compat.test.py')],
+    { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, timeout: 20_000 },
+  )
+  expect(stderr).toMatch(/Ran \d+ tests/)
+  expect(stderr).toContain('OK')
 })
