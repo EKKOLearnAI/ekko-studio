@@ -49,6 +49,7 @@ beforeAll(() => {
     getExactHermesSessionDetailForProfile: vi.fn(),
     listHermesSessionSummaries: vi.fn(),
     listHermesSessionSummaryGroups: vi.fn(),
+    listHermesSessionTitles: vi.fn(async () => ({})),
     notifyHermesSessionModelChanged: vi.fn(),
     stopCodingAgentSessionRun: vi.fn(),
     invalidateCodingAgentSessionRuntime,
