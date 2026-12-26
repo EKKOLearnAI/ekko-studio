@@ -1729,11 +1729,16 @@ export class CodingAgentRunManager {
 
   private offerQueueBoundary(run: ManagedCodingAgentRun, marker: string) {
     const turnId = run.printResponseId
+    const child = run.currentChild
     if (!turnId || run.state.runId !== run.id || run.stoppedByUser || run.exited) return
+    // Claude replaces printResponseId on every message_start but runs one child
+    // per turn. Pi keeps its child across turns, so there the response id counts.
+    const sameTurn = () => run.currentChild === child
+      && (run.launch.agentId === 'claude-code' || run.printResponseId === turnId)
     run.state.safeQueueInsertion = {
       runId: run.id, turnId,
       request: () => {
-        if (run.exited || run.stoppedByUser || run.printCompleted || run.printResponseId !== turnId
+        if (run.exited || run.stoppedByUser || run.printCompleted || !sameTurn()
           || run.state.runId !== run.id || !childIsRunning(run.currentChild)) return { status: 'not_running' }
         // Only the native batch hook can consume this marker. Never send an
         // interrupt based on streamed tool events or an elapsed timeout.
