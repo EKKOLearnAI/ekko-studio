@@ -116,7 +116,7 @@ describe('connection test and refresh catalog probe', () => {
   it('enforces the model limit before deduplication and the response byte limit', async () => {
     remoteFetch.mockResolvedValue(Response.json({ models: Array.from({ length: 10_001 }, () => ({ slug: 'same-model' })) }))
     await expect(fetchProviderCatalogForTest(baseUrl, '')).rejects.toMatchObject({ code: 'PROVIDER_MODEL_LIMIT_EXCEEDED' })
-    remoteFetch.mockResolvedValue(Response.json({ models: [{ slug: 'x'.repeat(2 * 1024 * 1024) }] }))
+    remoteFetch.mockResolvedValue(Response.json({ models: [{ slug: 'x'.repeat(8 * 1024 * 1024) }] }))
     await expect(fetchProviderCatalogForTest(baseUrl, '')).rejects.toMatchObject({ code: 'PROVIDER_RESPONSE_TOO_LARGE' })
   })
 
