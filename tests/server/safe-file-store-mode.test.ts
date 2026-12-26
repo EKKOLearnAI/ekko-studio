@@ -53,6 +53,27 @@ it('does not widen a file that was intentionally created permissive', async () =
   expect(await mode(target)).toBe(0o644 & ~process.umask())
 })
 
+it('forces the requested mode when writeText is given one explicitly', async () => {
+  const target = join(dir, 'catalog.json')
+  await createWithMode(target, 'old', 0o644)
+
+  await safeFileStore.writeText(target, 'new', { mode: 0o600 })
+
+  expect(await mode(target)).toBe(0o600)
+  expect(await readFile(target, 'utf-8')).toBe('new')
+})
+
+it('removeTextIf only deletes the matching content', async () => {
+  const target = join(dir, 'corrupt.json')
+  await writeFile(target, 'corrupt')
+
+  expect(await safeFileStore.removeTextIf(target, current => current === 'replaced')).toBe(false)
+  expect(await readFile(target, 'utf-8')).toBe('corrupt')
+  expect(await safeFileStore.removeTextIf(target, current => current === 'corrupt')).toBe(true)
+  await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await safeFileStore.removeTextIf(target, () => true)).toBe(false)
+})
+
 it('preserves 0600 on every file written through a multi-file atomic update', async () => {
   const paths = ['.env', 'auth.json', '.anthropic_oauth.json', 'config.yaml', 'projection.json'].map(name => join(dir, name))
   for (const path of paths) await createWithMode(path, 'old\n', 0o600)
