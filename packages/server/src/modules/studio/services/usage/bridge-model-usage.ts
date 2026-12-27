@@ -1,8 +1,37 @@
 import { bridgeLogger } from '../../public/logging'
+import { resolveModelBaseUrl } from '../../public/profile-config'
 import { normalizeTokenUsage, recordSessionUsage } from './usage-recorder'
 
 function stringValue(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeBaseUrl(value: unknown): string {
+  return stringValue(value).replace(/\/+$/, '')
+}
+
+/**
+ * Hermes reports every named custom provider as plain "custom". Restore the
+ * selected provider so its configured price applies, but only when the request
+ * went to that provider's endpoint: fallback models may use another one.
+ */
+function resolveUsageProvider(
+  event: Record<string, unknown>,
+  profile: string,
+  modelContext: { model?: string | null; provider?: string | null },
+): string | null | undefined {
+  const reported = stringValue(event.provider)
+  const selected = stringValue(modelContext.provider)
+  if (!reported) return modelContext.provider
+  if (reported !== 'custom' || !selected || selected === 'custom') return reported
+  const requestUrl = normalizeBaseUrl(event.base_url)
+  if (!requestUrl) return reported
+  try {
+    const selectedUrl = resolveModelBaseUrl(profile, selected, stringValue(modelContext.model))
+    return normalizeBaseUrl(selectedUrl) === requestUrl ? selected : reported
+  } catch {
+    return reported
+  }
 }
 
 export function recordBridgeModelUsage(
@@ -45,7 +74,7 @@ export function recordBridgeModelUsage(
     apiCalls: 1,
     usage: event.usage,
     model: stringValue(event.model) || modelContext.model,
-    provider: stringValue(event.provider) || modelContext.provider,
+    provider: resolveUsageProvider(event, profile, modelContext),
     baseUrl: stringValue(event.base_url) || undefined,
     profile,
     isEstimated: false,
