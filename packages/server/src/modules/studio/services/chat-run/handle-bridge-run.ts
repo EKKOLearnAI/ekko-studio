@@ -426,6 +426,10 @@ async function ensureBridgeFixedContext(args: {
   if (!args.refresh && cached != null) return cached
 
   try {
+    const effectiveBackgroundDelegation =
+      args.backgroundDelegationEnabled === false || isPersonTaskSession(args.sessionId)
+        ? false
+        : args.backgroundDelegationEnabled
     const estimate = await args.bridge.contextEstimate(
       args.sessionId,
       [],
@@ -435,8 +439,8 @@ async function ensureBridgeFixedContext(args: {
         model: args.model ?? undefined,
         provider: args.provider ?? undefined,
         workspace: args.workspace ?? undefined,
-        ...(args.backgroundDelegationEnabled !== undefined
-          ? { background_delegation_enabled: args.backgroundDelegationEnabled }
+        ...(effectiveBackgroundDelegation !== undefined
+          ? { background_delegation_enabled: effectiveBackgroundDelegation }
           : {}),
       },
     )
@@ -1008,6 +1012,7 @@ async function handleBridgeRunImpl(
       usage: errUsage,
       emit,
       bridge,
+      backgroundDelegationEnabled,
       isCurrent: () => sessionMap.get(session_id) === state && state.activeRunMarker === runMarker && !state.isAborting,
     })
     if (sessionMap.get(session_id) !== state || state.activeRunMarker !== runMarker || state.isAborting) return
@@ -1237,6 +1242,7 @@ async function refreshFinalContextUsage(args: {
   usage: { inputTokens: number; outputTokens: number }
   emit: (event: string, payload: any) => void
   bridge: AgentBridgeClient
+  backgroundDelegationEnabled?: boolean
   isCurrent?: () => boolean
 }): Promise<number | undefined> {
   try {
@@ -1258,6 +1264,7 @@ async function refreshFinalContextUsage(args: {
       instructions: args.instructions,
       state: args.state,
       bridge: args.bridge,
+      backgroundDelegationEnabled: args.backgroundDelegationEnabled,
       isCurrent: args.isCurrent,
     })
     if (args.isCurrent && !args.isCurrent()) return undefined

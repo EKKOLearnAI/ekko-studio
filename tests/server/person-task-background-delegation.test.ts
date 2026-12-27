@@ -185,3 +185,104 @@ it('forces background_delegation_enabled=false for person-task bridge sessions w
   expect(singleChatRun.contextEstimateCalls).toEqual([expect.objectContaining({ background_delegation_enabled: true })])
   expect(singleChatRun.chatCalls).toEqual([expect.objectContaining({ background_delegation_enabled: true })])
 })
+
+it('preserves background_delegation_enabled=false on recovery contextEstimate and subsequent turn for person-task sessions while keeping ordinary chat enabled', async () => {
+  const runRecoveryThenNextTurn = async (sessionId: string) => {
+    const contextEstimateCalls: any[] = []
+    const chatCalls: any[] = []
+    let estimateAttempt = 0
+    let chatAttempt = 0
+    const bridge: any = {
+      async contextEstimate(...args: any[]) {
+        estimateAttempt += 1
+        contextEstimateCalls.push(args[4])
+        if (estimateAttempt === 1) {
+          throw new Error('initial contextEstimate failed before session creation')
+        }
+        return { fixed_context_tokens: 10 }
+      },
+      async chat(...args: any[]) {
+        chatAttempt += 1
+        chatCalls.push(args[5])
+        if (chatAttempt === 1) {
+          throw new Error('initial chat failed before session creation')
+        }
+        return { run_id: `run-${sessionId}-${chatAttempt}` }
+      },
+      async *streamOutput() {
+        yield {
+          session_id: sessionId,
+          run_id: `run-${sessionId}-${chatAttempt}`,
+          done: true,
+          events: [],
+          output: 'ok',
+          delta: 'ok',
+          status: 'complete',
+        }
+      },
+      async goalEvaluate() { return { should_continue: false } },
+      async pollTitle() { return { title: null } },
+    }
+    const socket: any = {
+      id: 'sock-1',
+      data: { user: { id: 1, username: 'owner', role: 'admin' } },
+      join: () => {},
+      to: () => ({ emit: () => {} }),
+      emit: () => {},
+    }
+    const nsp: any = { to: () => ({ emit: () => {} }), emit: () => {}, adapter: { rooms: new Map() } }
+    const sessionMap = new Map()
+    const state = { messages: [], events: [], isWorking: false, queue: [] } as any
+    const getOrLoadState = async () => state
+
+    // Turn 1: initial contextEstimate + chat fail, triggering error-cleanup recovery estimate
+    await handleBridgeRun(
+      nsp,
+      socket,
+      { session_id: sessionId, input: 'first turn', source: 'api_server', workspace: tmpdir() },
+      'default',
+      sessionMap,
+      bridge,
+      false,
+      getOrLoadState,
+      () => {},
+    )
+
+    // Turn 2: subsequent turn on the same session reuses cached policy from recovery estimate
+    await handleBridgeRun(
+      nsp,
+      socket,
+      { session_id: sessionId, input: 'second turn', source: 'api_server', workspace: tmpdir() },
+      'default',
+      sessionMap,
+      bridge,
+      false,
+      getOrLoadState,
+      () => {},
+    )
+
+    return { contextEstimateCalls, chatCalls }
+  }
+
+  const personTask = await runRecoveryThenNextTurn('person-task-recovery-1')
+  expect(personTask.contextEstimateCalls).toHaveLength(2)
+  expect(personTask.contextEstimateCalls).toEqual([
+    expect.objectContaining({ background_delegation_enabled: false }),
+    expect.objectContaining({ background_delegation_enabled: false }),
+  ])
+  expect(personTask.chatCalls).toEqual([
+    expect.objectContaining({ background_delegation_enabled: false }),
+    expect.objectContaining({ background_delegation_enabled: false }),
+  ])
+
+  const ordinaryChat = await runRecoveryThenNextTurn('chat-session-recovery-1')
+  expect(ordinaryChat.contextEstimateCalls).toHaveLength(2)
+  expect(ordinaryChat.contextEstimateCalls).toEqual([
+    expect.objectContaining({ background_delegation_enabled: true }),
+    expect.objectContaining({ background_delegation_enabled: true }),
+  ])
+  expect(ordinaryChat.chatCalls).toEqual([
+    expect.objectContaining({ background_delegation_enabled: true }),
+    expect.objectContaining({ background_delegation_enabled: true }),
+  ])
+})
