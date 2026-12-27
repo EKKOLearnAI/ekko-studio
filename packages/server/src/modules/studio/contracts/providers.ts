@@ -376,10 +376,10 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [
       'zai-org/GLM-5.1-FP8',
       'deepseek-ai/DeepSeek-V3.2',
-      'moonshotai/Kimi-K2.5',
+      'moonshotai/kimi-k3',
       'google/gemini-3.1-flash-lite-preview',
       'anthropic/claude-sonnet-4.6',
-      'openai/gpt-5.4',
+      'openai/gpt-5.5',
     ],
   },
   {
