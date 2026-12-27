@@ -154,6 +154,30 @@ class SessionDbHolder:
         return self.get(_profile_home(profile) / "state.db")
 
 
+_ACTIVE_MESSAGE_COUNT_SQL = "SELECT COUNT(*) FROM messages WHERE session_id = ? AND active = 1"
+
+
+def _count_active_messages(db: Any, session_id: str) -> int | None:
+    """Count a session's active messages without loading them, or None when ``db`` has no way to.
+
+    ``get_messages()`` decodes every row, which takes seconds on a long session, and the end-of-turn
+    sync only needs a count. A SessionDB that forwards to the storage interface (Hermes 1.x) lists the
+    active row ids; an older SessionDB with its own SQLite connection counts them in SQL, with the
+    same ``active = 1`` filter its ``get_messages()`` applies.
+    """
+    messages = getattr(getattr(db, "_store", None), "messages", None)
+    active_message_ids = getattr(messages, "active_message_ids", None)
+    if callable(active_message_ids):
+        return len(active_message_ids(session_id))
+    conn = getattr(db, "_conn", None)
+    lock = getattr(db, "_lock", None)
+    if conn is not None and lock is not None:
+        with lock:
+            row = conn.execute(_ACTIVE_MESSAGE_COUNT_SQL, (session_id,)).fetchone()
+        return int(row[0])
+    return None
+
+
 @dataclass
 class RunRecord:
     run_id: str
@@ -1775,6 +1799,9 @@ class AgentPool:
         if db is None or not hasattr(db, "get_messages"):
             return None
         try:
+            count = _count_active_messages(db, session_id)
+            if count is not None:
+                return count
             return len(db.get_messages(session_id) or [])
         except Exception:
             return None
