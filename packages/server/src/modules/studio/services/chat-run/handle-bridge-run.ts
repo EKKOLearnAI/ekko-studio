@@ -263,6 +263,16 @@ export function bridgeTerminalError(chunk: Pick<AgentBridgeOutput, 'status' | 'e
   return null
 }
 
+/**
+ * A terminal bridge chunk owns the run once the caller has passed the
+ * session/run-marker identity check. `isWorking` is a mutable UI hint and may
+ * be cleared by a competing resume or cleanup path before this chunk is
+ * handled, so it must not veto terminal settlement.
+ */
+export function shouldProcessBridgeTerminalChunk(chunk: Pick<AgentBridgeOutput, 'done'>): boolean {
+  return chunk.done === true
+}
+
 function findOpenAssistantMessage(state: SessionState, runMarker: string) {
   for (let i = state.messages.length - 1; i >= 0; i -= 1) {
     const message = state.messages[i]
@@ -1748,8 +1758,7 @@ async function applyBridgeChunkAsync(
     }
   }
 
-  if (!chunk.done) return
-  if (!state.isWorking) return
+  if (!shouldProcessBridgeTerminalChunk(chunk)) return
   if (state.isAborting) {
     bridgeLogger.info({
       sessionId,
