@@ -199,12 +199,15 @@ function normalizeAdvertisedOrigin(value: string, rejectLoopback = false): strin
     const url = new URL(raw.includes('://') ? raw : `http://${raw}`)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
     if (!url.hostname || url.username || url.password) return ''
-    const hostname = url.hostname.toLowerCase()
+    // URL keeps the brackets around IPv6 literals and rewrites IPv4-mapped ones in hex.
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
     if (rejectLoopback && (
       hostname === 'localhost'
       || hostname.endsWith('.localhost')
       || hostname === '::1'
+      || hostname === '::'
       || hostname === '0.0.0.0'
+      || /^::ffff:7f[0-9a-f]{2}:/.test(hostname)
       || hostname.startsWith('127.')
     )) return ''
     return url.origin
