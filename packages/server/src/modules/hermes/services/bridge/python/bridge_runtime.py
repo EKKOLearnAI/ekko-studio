@@ -911,6 +911,23 @@ def _load_enabled_toolsets() -> list[str] | None:
         return None
 
 
+def _register_shell_hooks() -> None:
+    """Register the profile's config.yaml shell hooks, as the CLI and gateway do."""
+    _ensure_agent_imports()
+    try:
+        from agent.shell_hooks import register_from_config
+        from hermes_cli.config import load_config
+
+        # No TTY here: only allowlisted or auto-accepted hooks are registered.
+        register_from_config(load_config(), accept_hooks=False)
+    except Exception as exc:
+        print(
+            f"[hermes_bridge] shell hook registration failed: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _discover_bridge_mcp_tools() -> list[str]:
     _ensure_agent_imports()
     try:

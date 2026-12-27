@@ -39,6 +39,7 @@ from bridge_runtime import (
     _profile_home,
     _refresh_approval_allowlist,
     _refresh_worker_profile_env,
+    _register_shell_hooks,
     _resolve_model,
     _resolve_runtime,
     _suppress_bridge_platform_hint,
@@ -578,6 +579,7 @@ class AgentPool:
             with _profile_env(profile):
                 _refresh_worker_profile_env()
                 _refresh_approval_allowlist()
+                _register_shell_hooks()
                 discovered_mcp_tools = _discover_bridge_mcp_tools()
                 cfg = _load_cfg()
                 resolved_model = requested_model or _resolve_model(cfg)
