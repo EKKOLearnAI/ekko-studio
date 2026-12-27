@@ -53,7 +53,14 @@ describe('TrustedRouter provider preset', () => {
   it('names the app on TrustedRouter model requests only', () => {
     const config = { id: 'custom:trustedrouter', type: 'openai-compatible' as const, defaultModel: 'deepseek/deepseek-v4-flash', baseUrl }
     expect(requestHeaders(config)).toMatchObject(attribution)
-    expect(requestHeaders({ ...config, id: 'relay', baseUrl: 'https://relay.invalid/v1' })).not.toHaveProperty('X-Title')
+    for (const id of ['trustedrouter', 'custom:trustedrouter', 'custom_trustedrouter']) {
+      for (const url of ['https://relay.invalid/v1', 'https://api.trustedrouter.com.relay.invalid/v1']) {
+        const headers = requestHeaders({ ...config, id, baseUrl: url })
+        expect(headers).not.toHaveProperty('X-Title')
+        expect(headers).not.toHaveProperty('HTTP-Referer')
+      }
+    }
     expect(requestHeaders({ ...config, id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' })).not.toHaveProperty('X-Title')
+    expect(requestHeaders({ ...config, id: 'openrouter', baseUrl: 'https://relay.invalid/v1' })).toMatchObject({ 'HTTP-Referer': 'https://ekkostudio.xyz', 'X-OpenRouter-Title': 'Ekko Studio' })
   })
 })
