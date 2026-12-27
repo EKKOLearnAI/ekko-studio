@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
+import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { dirname, resolve } from 'path'
 import { randomUUID } from 'crypto'
 import YAML, { type DumpOptions } from 'js-yaml'
@@ -10,6 +10,8 @@ type YamlUpdater<T = void> = (current: Record<string, any>) => Record<string, an
 export interface SafeWriteOptions {
   backup?: boolean
   backupPath?: string
+  /** Force the replaced file to this exact mode instead of preserving the existing mode. */
+  mode?: number
 }
 
 export interface SafeYamlOptions extends SafeWriteOptions {
@@ -64,6 +66,27 @@ export class SafeFileStore {
 
   async readText(filePath: string): Promise<string> {
     return readFile(this.normalizePath(filePath), 'utf-8')
+  }
+
+  /**
+   * Remove a file only while its current contents still match the predicate.
+   * The check and removal share the path lock with writeText, so a cleanup of
+   * stale corrupt data cannot delete a fresh atomic replacement.
+   */
+  async removeTextIf(filePath: string, predicate: (content: string) => boolean): Promise<boolean> {
+    const target = this.normalizePath(filePath)
+    return this.withLock(target, async () => {
+      let current: string
+      try {
+        current = await readFile(target, 'utf-8')
+      } catch (err: any) {
+        if (err?.code === 'ENOENT') return false
+        throw err
+      }
+      if (!predicate(current)) return false
+      await rm(target, { force: true })
+      return true
+    })
   }
 
   async writeText(filePath: string, content: string, options: SafeWriteOptions = {}): Promise<void> {
@@ -210,16 +233,19 @@ export class SafeFileStore {
       }
     }
 
-    let mode = 0o600
-    try {
-      const existing = await stat(target)
-      mode = existing.mode & 0o777
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err
+    let mode = options.mode ?? 0o600
+    if (options.mode === undefined) {
+      try {
+        const existing = await stat(target)
+        mode = existing.mode & 0o777
+      } catch (err: any) {
+        if (err?.code !== 'ENOENT') throw err
+      }
     }
 
     try {
       await writeFile(temp, content, { encoding: 'utf-8', mode })
+      if (options.mode !== undefined) await chmod(temp, options.mode)
       await rename(temp, target)
     } catch (err) {
       await rm(temp, { force: true }).catch(() => undefined)
