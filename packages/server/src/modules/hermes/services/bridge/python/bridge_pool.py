@@ -310,12 +310,25 @@ class AgentPool:
             "usage": usage,
             "model": kwargs.get("response_model") or kwargs.get("model"),
             "provider": kwargs.get("provider"),
+            "provider_identity": self._custom_provider_identity(session_id, kwargs.get("provider")),
             "base_url": kwargs.get("base_url"),
             "api_mode": kwargs.get("api_mode"),
             "api_duration": kwargs.get("api_duration"),
             "started_at": kwargs.get("started_at"),
             "ended_at": kwargs.get("ended_at"),
         })
+
+    def _custom_provider_identity(self, session_id: str, provider: Any) -> str | None:
+        """Name the custom provider behind a request Hermes reports as plain "custom"."""
+        session = self._sessions.get(session_id)
+        if provider != "custom" or session is None:
+            return None
+        identity = str(getattr(session.agent, "requested_provider", "") or "").strip()
+        # The bridge builds agents from a resolved runtime, so only the session
+        # knows the selected name. It does not describe an active fallback.
+        if not identity.startswith("custom:") and getattr(session.agent, "_fallback_activated", None) is False:
+            identity = str(session.config.get("provider") or "").strip()
+        return identity if identity.startswith("custom:") else None
 
     @staticmethod
     def _boundary_interrupt_setter() -> Callable[[bool, int | None], None]:
