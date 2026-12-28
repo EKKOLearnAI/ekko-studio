@@ -102,6 +102,41 @@ it('does not append an error for an intentional queue interruption', async () =>
   expect(store.messages.slice(1)).toMatchObject([{ role: 'assistant', content: 'OK', isStreaming: false }])
 })
 
+it('uploads attachments to the profile of the session, not the active one', async () => {
+  localStorage.setItem('hermes_active_profile_name', 'default')
+  fetchMock.mockResolvedValueOnce(uploadResponse())
+  const store = chat()
+  store.activeSession!.profile = 'work'
+  await store.sendMessage('process this', [attachment])
+  expect(fetchMock.mock.calls[0]![1].headers['X-Hermes-Profile']).toBe('work')
+  expect(transport.start.mock.calls[0]![0]).toMatchObject({ session_id: 'session-a', profile: 'work' })
+})
+
+it('uploads to the active profile when the session has none', async () => {
+  localStorage.setItem('hermes_active_profile_name', 'default')
+  fetchMock.mockResolvedValueOnce(uploadResponse())
+  const store = chat()
+  store.activeSession!.profile = undefined
+  await store.sendMessage('process this', [attachment])
+  expect(fetchMock.mock.calls[0]![1].headers['X-Hermes-Profile']).toBe('default')
+  expect(transport.start.mock.calls[0]![0]).toMatchObject({ profile: 'default' })
+})
+
+it('runs in the profile that received the upload after switching chats meanwhile', async () => {
+  const upload = deferred<ReturnType<typeof uploadResponse>>()
+  fetchMock.mockReturnValueOnce(upload.promise)
+  const store = chat()
+  store.activeSession!.profile = 'work'
+  store.sessions.push({ ...store.sessions[0]!, id: 'session-b', profile: 'default', messages: [] })
+  const send = store.sendMessage('process this', [attachment])
+  store.activeSessionId = 'session-b'
+  store.activeSession = store.sessions[1]!
+  upload.resolve(uploadResponse())
+  await send
+  expect(fetchMock.mock.calls[0]![1].headers['X-Hermes-Profile']).toBe('work')
+  expect(transport.start.mock.calls[0]![0]).toMatchObject({ session_id: 'session-a', profile: 'work' })
+})
+
 it('does not dispatch an attachment message after Stop during upload', async () => {
   const upload = deferred<ReturnType<typeof uploadResponse>>()
   fetchMock.mockReturnValueOnce(upload.promise)
