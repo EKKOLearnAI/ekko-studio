@@ -4934,14 +4934,19 @@ function createChatState(scopedSessionId?: string) {
     let reasoningAssistantMessageId: string | null = null
     let activeRunMarker: string | null = null
 
-    const cleanup = () => {
+    const release = () => {
       if (closed) return
       closed = true
       streamStates.value.delete(sid)
-      serverWorking.value.delete(sid)
-      clearRunStartedAt(sid)
       // Unregister from global session handlers
       unregisterSessionHandlers(sid)
+    }
+
+    const cleanup = () => {
+      if (closed) return
+      release()
+      serverWorking.value.delete(sid)
+      clearRunStartedAt(sid)
     }
 
     const markIdleKeepingBackgroundListener = () => {
@@ -5552,6 +5557,11 @@ function createChatState(scopedSessionId?: string) {
       onQueueInsertionUpdated: (evt) => handleEvent(evt),
       onClarifyRequested: (evt) => handleEvent(evt),
       onClarifyResolved: (evt) => handleEvent(evt),
+      // The run can finish while the socket is down, and its terminal event is
+      // not sent again, so ask the server for the state of the session.
+      onReconnect: () => {
+        if (!closed && generation === runtimeGeneration) resyncSession(sid, release, cleanup)
+      },
     })
 
     // No need to emit resume here — switchSession already did it.
@@ -5733,6 +5743,65 @@ function createChatState(scopedSessionId?: string) {
     }
   }
 
+  /**
+   * Reload a session via resume (server loads from DB) and follow its run if it
+   * is still active. A restored run passes how to drop its own listener.
+   */
+  function resyncSession(sid: string, release?: () => void, finish?: () => void) {
+    const generation = runtimeGeneration
+    resumeSession(sid, (data) => {
+      if (generation !== runtimeGeneration || data.session_id !== sid) return
+      if (activeSessionId.value !== sid) {
+        // Messages load when the session is opened; only settle its run here.
+        if (finish && !data.isWorking && !data.backgroundPending) {
+          const wasLive = isSessionLive(sid)
+          finish()
+          if (wasLive) markSessionCompletedUnread(sid)
+        }
+        return
+      }
+      release?.()
+      if (data.isWorking) {
+        serverWorking.value.add(sid)
+      } else {
+        serverWorking.value.delete(sid)
+      }
+      applyResumedRunActivity(sid, data as any)
+      if (data.queueLength) queueLengths.value.set(sid, data.queueLength)
+      else queueLengths.value.delete(sid)
+      if (Array.isArray(data.queueMessages)) {
+        replaceQueuedUserMessages(sid, normalizeQueuedUserMessages(data.queueMessages))
+      } else if (!data.queueLength) {
+        replaceQueuedUserMessages(sid, [])
+      }
+      replaceQueueInsertionState(sid, data.queueInsertion)
+      if (data.isAborting) {
+        setAbortState(sid, { aborting: true, synced: null })
+      } else if (!data.isWorking) {
+        setAbortState(sid, null)
+      }
+      if (!data.isWorking) setCompressionState(sid, null)
+      applyResumedSessionSettings(data)
+      if (activeSession.value) applySessionTokenUsage(activeSession.value, data)
+      if (Array.isArray(data.messages) && activeSession.value && !preservePersonTimelineWindow(activeSession.value,data.personFlows)) {
+        if (typeof data.workspace === 'string') {
+          activeSession.value.workspace = data.workspace.trim() || null
+          activeSession.value.isLocalOnly = false
+        }
+        activeSession.value.messages = mapHermesMessages(data.messages as any[], data.taskPlans, activeSession.value.messages)
+        activeSession.value.messagesLoaded = true
+        restorePersistedSubagentStreams(sid)
+        setWorkspaceRunChanges(sid, data.workspaceRunChanges || [])
+        activeSession.value.loadedMessageCount = data.messageLoadedCount ?? data.messages.length
+        activeSession.value.messageTotal = data.messageTotal ?? activeSession.value.messageCount ?? activeSession.value.loadedMessageCount
+        activeSession.value.messageCount = activeSession.value.messageTotal
+        activeSession.value.hasMoreBefore = data.hasMoreBefore ?? activeSession.value.loadedMessageCount < activeSession.value.messageTotal
+        if (!applyPersonTimelinePage(activeSession.value,data.personFlows,activeSession.value.messages) && data.personFlows) activeSession.value.personFlows=data.personFlows
+      }
+      resumeServerWorkingRun(sid, (data.backgroundPending || 0) > 0, !data.isWorking)
+    }, sessions.value.find(session => session.id === sid)?.profile, runtimeTransport())
+  }
+
   // Tab visibility: re-sync when returning to foreground
   if (typeof document !== 'undefined') {
     const onVisibilityChange = () => {
@@ -5744,41 +5813,7 @@ function createChatState(scopedSessionId?: string) {
       if (document.visibilityState === 'visible' && activeSessionId.value && !isStreaming.value) {
         const sid = activeSessionId.value
         if (sid && !streamStates.value.has(sid)) {
-          // Re-load messages via resume (server loads from DB)
-          const generation = runtimeGeneration
-          resumeSession(sid, (data) => {
-            if (generation !== runtimeGeneration || data.session_id !== sid || activeSessionId.value !== sid) return
-            if (data.isWorking) {
-              serverWorking.value.add(sid)
-            } else {
-              serverWorking.value.delete(sid)
-            }
-            applyResumedRunActivity(sid, data as any)
-            if (data.isAborting) {
-              setAbortState(sid, { aborting: true, synced: null })
-            } else if (!data.isWorking) {
-              setAbortState(sid, null)
-            }
-            if (!data.isWorking) setCompressionState(sid, null)
-            applyResumedSessionSettings(data)
-            if (activeSession.value) applySessionTokenUsage(activeSession.value, data)
-            if (Array.isArray(data.messages) && activeSession.value && !preservePersonTimelineWindow(activeSession.value,data.personFlows)) {
-              if (typeof data.workspace === 'string') {
-                activeSession.value.workspace = data.workspace.trim() || null
-                activeSession.value.isLocalOnly = false
-              }
-              activeSession.value.messages = mapHermesMessages(data.messages as any[], data.taskPlans, activeSession.value.messages)
-              activeSession.value.messagesLoaded = true
-              restorePersistedSubagentStreams(sid)
-              setWorkspaceRunChanges(sid, data.workspaceRunChanges || [])
-              activeSession.value.loadedMessageCount = data.messageLoadedCount ?? data.messages.length
-              activeSession.value.messageTotal = data.messageTotal ?? activeSession.value.messageCount ?? activeSession.value.loadedMessageCount
-              activeSession.value.messageCount = activeSession.value.messageTotal
-              activeSession.value.hasMoreBefore = data.hasMoreBefore ?? activeSession.value.loadedMessageCount < activeSession.value.messageTotal
-              if (!applyPersonTimelinePage(activeSession.value,data.personFlows,activeSession.value.messages) && data.personFlows) activeSession.value.personFlows=data.personFlows
-            }
-            resumeServerWorkingRun(sid, (data.backgroundPending || 0) > 0, !data.isWorking)
-          }, activeSession.value?.profile, runtimeTransport())
+          resyncSession(sid)
         }
       }
     }

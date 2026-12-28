@@ -266,6 +266,7 @@ const sessionEventHandlers = new Map<string, {
   onPeerUserMessage?: (event: RunEvent) => void
   onClarifyRequested?: (event: RunEvent) => void
   onClarifyResolved?: (event: RunEvent) => void
+  onReconnect?: () => void
 }>()
 
 const peerUserMessageHandlers = new Set<(event: RunEvent) => void>()
@@ -716,6 +717,8 @@ export function registerSessionHandlers(
     onPeerUserMessage?: (event: RunEvent) => void
     onClarifyRequested?: (event: RunEvent) => void
     onClarifyResolved?: (event: RunEvent) => void
+    /** The socket is back after a transient disconnect and has to resume the session again. */
+    onReconnect?: () => void
   }
 ): () => void {
   sessionEventHandlers.set(sessionId, handlers)
@@ -979,6 +982,17 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
     on('session.title.updated', globalSessionTitleUpdatedHandler)
     on('session.workspace.updated', globalSessionWorkspaceUpdatedHandler)
     on('session.settings.updated', globalSessionSettingsUpdatedHandler)
+
+    // The server only sends session events to a connection that resumed the session.
+    let sawTransientDisconnect = false
+    ownerSocket.on('disconnect', (reason: string) => {
+      if (TRANSIENT_DISCONNECT_REASONS.has(reason)) sawTransientDisconnect = true
+    })
+    ownerSocket.on('connect', () => {
+      if (!sawTransientDisconnect || chatRunSocket !== ownerSocket) return
+      sawTransientDisconnect = false
+      for (const handlers of [...sessionEventHandlers.values()]) handlers.onReconnect?.()
+    })
 
     globalListenersRegistered = true
   }
