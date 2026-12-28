@@ -32,7 +32,7 @@ import { getSession, addMessage } from '../../packages/server/src/modules/studio
 import { getWorkflowRunWithEvidence } from '../../packages/server/src/modules/studio/repositories/workflow-run-store'
 import { canAccessWorkflowSession } from '../../packages/server/src/modules/studio/services/workflow/node-profile'
 import { configureWorkflowRuntime } from '../../packages/server/src/modules/studio/public/workflow-runtime'
-import { createWorkflowSchedule, listWorkflowScheduleEvents } from '../../packages/server/src/modules/studio/repositories/workflow-schedule-store'
+import { createWorkflowSchedule, getWorkflowSchedule, listWorkflowScheduleEvents } from '../../packages/server/src/modules/studio/repositories/workflow-schedule-store'
 import { WorkflowScheduleService } from '../../packages/server/src/modules/studio/services/workflow/schedule'
 import { issueUserJwt } from '../../packages/server/src/modules/studio/public/auth'
 import { WorkflowSocketServer } from '../../packages/server/src/modules/studio/sockets/workflow'
@@ -238,6 +238,22 @@ it('executes a due schedule as its owner and rechecks all grants at trigger time
     expect(listWorkflowScheduleEvents(record.id).some(e => e.kind === 'failed')).toBe(true)
   }
   expect(calls).toHaveLength(2)
+})
+
+it('refuses a malformed schedule and turns off a stored one when it is due', async () => {
+  const { calls } = runtime()
+  const { id } = manager.create(definition(), owner)
+  const save = ctx({ schedule: '0/1/15 * * * *' }, id)
+  await api.createSchedule(save)
+  expect(save).toMatchObject({ status: 400, body: { error: 'invalid cron field' } })
+  const now = Date.UTC(2026, 1, 1, 11, 0)
+  const stored = createWorkflowSchedule({
+    workflow_id: id, profile: 'default', owner_user_id: owner.id, schedule: '0/1/15 * * * *', timezone: 'UTC', next_run_at: now,
+  })
+  await new WorkflowScheduleService().tick(now)
+  expect(getWorkflowSchedule(stored.id)).toMatchObject({ enabled: false, next_run_at: now, last_error: 'Error: invalid cron field' })
+  expect(listWorkflowScheduleEvents(stored.id)).toEqual([])
+  expect(calls).toEqual([])
 })
 
 it('authorizes socket subscriptions and rechecks a frozen run on every delivery', async () => {

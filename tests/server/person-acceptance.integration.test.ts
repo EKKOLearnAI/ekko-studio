@@ -360,6 +360,17 @@ it('keeps worker occurrences unfinished during review and skips overlapping due 
   expect(f.db.prepare('SELECT state FROM person_occurrences WHERE schedule_id=?').get(first.id)!.state).toBe('finished')
 })
 
+it('refuses a malformed cron schedule and pauses a stored one when it is due', async () => {
+  const { task } = await f.create({ start: false })
+  const create = (expression: string) => f.schedules.applyPersonSchedule(1, { action: 'create', mode: 'worker', task_id: task.id, kind: 'cron', expression, timezone: 'UTC', idempotency_key: randomUUID() })
+  expect(() => create('0/1/15 * * * *')).toThrow('invalid cron field')
+  const stored = create('0 * * * *')
+  f.db.prepare("UPDATE person_schedules SET expression='0/1/15 * * * *',next_at=? WHERE id=?").run(Date.now() - 10, stored.id)
+  f.schedules.tickPersonSchedules()
+  expect(f.db.prepare('SELECT state FROM person_schedules WHERE id=?').get(stored.id)!.state).toBe('paused')
+  expect(f.db.prepare('SELECT 1 FROM person_occurrences WHERE schedule_id=?').all(stored.id)).toEqual([])
+})
+
 it.each([false,true])('prevents stage completion until its child passes review, external reviewer=%s', async external => {
   const { createSession } = await import('../../packages/server/src/modules/studio/repositories/session-store')
   const { createPersonFlow, controlPersonFlow } = await import('../../packages/server/src/modules/studio/services/person/stage-flows')

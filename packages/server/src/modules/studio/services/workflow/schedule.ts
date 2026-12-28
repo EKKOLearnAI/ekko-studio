@@ -27,9 +27,13 @@ export function normalizeWorkflowSchedule(schedule: string): string {
   return CRON_PRESETS[normalized.toLowerCase()] || normalized
 }
 
+// `*`, `5` or `1-5`, each with an optional step. `/15` stays valid for `0/15`.
+const CRON_PART = /^(?:(?:\*|\d+(?:-\d+)?)(?:\/\d+)?|\/\d+)$/
+
 function values(field: string, min: number, max: number, highest = max): Set<number> {
   const out = new Set<number>()
   for (const part of field.split(',')) {
+    if (!CRON_PART.test(part)) throw new Error('invalid cron field')
     const [range, stepRaw] = part.split('/')
     const step = stepRaw ? Number(stepRaw) : 1
     if (!Number.isInteger(step) || step < 1) throw new Error('invalid cron step')
