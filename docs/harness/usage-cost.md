@@ -24,11 +24,14 @@ still show zero. A provider report is not a reconciled account invoice.
 The Usage page's Model pricing dialog stores Profile-scoped USD prices per
 million ordinary input, output, cache read and cache write tokens. Provider and
 model IDs must match exactly; no cross-provider model-name fallback is used.
-Native runs without provider metadata use `global`. Missing cache rates leave
-cached usage unpriced. Reasoning is already included in output tokens. Reported
-cost wins over configured rates, which win over models.dev rates. A partial
-manual price does not borrow missing rates from the catalog. Prices apply at
-recording time, so price edits do not reprice historical rows or duplicate run IDs.
+Native runs without provider metadata use `global`. Reasoning is already included
+in output tokens. The recorder prioritizes a matching manual quote. Missing
+cache rates normally leave cached usage unpriced. For named Hermes custom
+providers, a missing rate for a used cache bucket makes the entire manual
+quote inapplicable. Use the reported cost or a complete catalog estimate for
+the whole call, otherwise leave it unknown. Never mix manual and catalog
+rates. An explicit zero rate is valid. Prices apply at recording time, so
+price edits do not reprice historical rows or duplicate run IDs.
 
 ## Shared models.dev catalog
 
@@ -161,10 +164,12 @@ This is an explicit historical estimate, not invoice reconciliation or automatic
 recovery for agents that never persisted native usage.
 
 Hermes token deduplication and cost recovery are separate. A native session bill
-can supplement a local session only if all its local rows are unpriced and the
-whole session falls inside the period. It cannot be added to a partly priced
-session. Native aggregate costs retain Hermes's session-start date; for sessions
-spanning days, daily coverage stays unknown where charges cannot be attributed.
+can supplement an internal Hermes session with unknown costs only when the
+whole session is in scope. For a partly priced session, add only the positive
+difference between the bill and the known subtotal. Keep missing calls unknown
+in coverage and in the ledger. Fully priced sessions receive no supplement.
+Native supplements retain Hermes's session-start date. For sessions spanning
+days, daily coverage stays unknown where charges cannot be attributed.
 
 The legacy usage tests have been removed. For new usage features, add focused
 coverage for the relevant refresh/offline behavior, context limits, persistence,

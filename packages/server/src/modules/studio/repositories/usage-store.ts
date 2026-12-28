@@ -495,25 +495,32 @@ function coverage(row: CostTotals) {
   return { reported: row.cost_reported || 0, estimated: row.cost_estimated || 0, unknown: row.cost_unknown || 0 }
 }
 
-/** A cumulative Hermes bill can only replace wholly unpriced sessions contained in this period. */
-export function getUnpricedHermesUsageSessions(profile: string, days: number, selection: UsageStatsFilters = {}): Array<{ sessionId: string; days: Array<{ date: string; entries: number }> }> {
-  if (!isSqliteAvailable()) return []
+export interface HermesCostCandidate {
+  sessionId: string
+  days: Array<{ date: string; entries: number; knownCost: number | null }>
+}
+
+/** A session bill is usable only when the entire session belongs to the selected period and account. */
+export function getUnpricedHermesUsageSessions(profile: string, days: number, selection: UsageStatsFilters = {}): HermesCostCandidate[] {
+  if (!isSqliteAvailable() || selection.origin === 'external' || selection.model || (selection.agent && selection.agent !== 'hermes')) return []
   const cutoff = selection.today?.startMs ?? Date.now() - days * 86_400_000
   const accountClause = selection.account ? `AND SUM(CASE WHEN ${usageAccountExpression} <> ? THEN 1 ELSE 0 END) = 0` : ''
   const accountParams = selection.account
     ? [JSON.stringify(selection.sessionAccounts ?? getSessionUsageAccounts(profile)), selection.account] : []
-  const rows = getDb()!.prepare(`SELECT session_id, ${selection.today ? '?' : "DATE(created_at / 1000, 'unixepoch')"} AS date, COUNT(*) AS entries
+  const rows = getDb()!.prepare(`SELECT session_id, ${selection.today ? '?' : "DATE(created_at / 1000, 'unixepoch')"} AS date,
+      COUNT(*) AS entries, SUM(cost_usd) AS knownCost
     FROM ${TABLE} WHERE profile = ? AND source = 'hermes' AND session_id IN (
       SELECT session_id FROM ${TABLE} WHERE profile = ? GROUP BY session_id
       HAVING MIN(created_at) ${selection.today ? '>=' : '>'} ? ${selection.today ? 'AND MAX(created_at) <= ?' : ''}
-        AND COUNT(cost_usd) = 0 AND SUM(CASE WHEN source <> 'hermes' THEN 1 ELSE 0 END) = 0
+        AND COUNT(cost_usd) < COUNT(*)
+        AND SUM(CASE WHEN source <> 'hermes' OR origin <> 'internal' THEN 1 ELSE 0 END) = 0
         ${accountClause}
     ) GROUP BY session_id, date`).all(...(selection.today ? [selection.today.date] : []), profile, profile, cutoff,
-      ...(selection.today ? [selection.today.endMs] : []), ...accountParams) as Array<{ session_id: string; date: string; entries: number }>
-  const sessions = new Map<string, Array<{ date: string; entries: number }>>()
+      ...(selection.today ? [selection.today.endMs] : []), ...accountParams) as Array<{ session_id: string; date: string; entries: number; knownCost: number | null }>
+  const sessions = new Map<string, HermesCostCandidate['days']>()
   for (const row of rows) {
     const days = sessions.get(row.session_id) || []
-    days.push({ date: row.date, entries: row.entries })
+    days.push({ date: row.date, entries: row.entries, knownCost: row.knownCost })
     sessions.set(row.session_id, days)
   }
   return [...sessions].map(([sessionId, days]) => ({ sessionId, days }))
