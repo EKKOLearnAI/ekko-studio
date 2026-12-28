@@ -4118,6 +4118,17 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_50_1: "Create or switch tasks in group chat, or quote an earlier message to resume its task. Bots can answer follow-ups from execution records they have permission to read. (#4126)",
+    new_0_8_50_2: "Stopping a bot task also cancels its pending failure reports, so old notifications stay cancelled after a restart. (#4130)",
+    new_0_8_50_3: "Safe insertion stays available throughout a Claude Code chat turn, including after tools start running. (#4131)",
+    new_0_8_50_4: "CSV previews preserve literal quotation marks such as inch marks without merging the rows or columns that follow. (#4124)",
+    new_0_8_50_5: "When you open Studio via an IPv6 loopback address, the phone pairing QR code uses the computer’s LAN address. (#4142)",
+    new_0_8_50_6: "Studio now applies its sensitive-file rules when reading and downloading files, denying access to protected files. (#4011)",
+    new_0_8_50_7: "On supported Hermes versions, long chats finish sooner because counting messages no longer requires loading the entire history. (#4138)",
+    new_0_8_50_8: "Hermes bridge sessions sync profile shell hooks each turn, applying approved configuration changes in new and existing sessions. (#4144)",
+    new_0_8_50_9: "New Hermes usage records for named custom providers use the provider’s configured price. Existing records keep their original costs. (#4143)",
+    new_0_8_50_10: "Concurrent refreshes of a built-in coding agent’s model list share one update, and readers see a complete list while it is being saved. (#4133)",
+    new_0_8_50_11: "When the live model catalog is unavailable, the built-in GMI Cloud list now offers Kimi K3 and GPT-5.5. (#4141)",
     new_0_8_49_1: "Review this turn’s changes by file and line in one-to-one chats, and collect comments into the draft. Comments not added to the draft are cleared on refresh. (#4109)",
     new_0_8_49_2: "Video playback is preserved during streaming and message saves; the title can play, pause or retry. (#4110)",
     new_0_8_49_3: "Dropping folders shows a warning while keeping accompanying files; files dropped around the input are also accepted. (#4111, #4122)",
