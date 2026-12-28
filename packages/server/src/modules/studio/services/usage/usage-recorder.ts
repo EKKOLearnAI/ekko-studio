@@ -148,8 +148,12 @@ export function recordSessionUsage(input: RecordSessionUsageInput): NormalizedTo
       try {
         const pricing = getUsagePricing(input.profile || 'default')
           .find(row => row.provider === input.provider && row.model === input.model)
-        hasManualPricing = !!pricing
-        cost = estimateUsageCost(usage, pricing)
+        // Restoring a Hermes relay name can expose a partial price. Fall back
+        // for the entire call, never combine manual and catalog token rates.
+        const missingCacheRate = (usage.cacheReadTokens > 0 && pricing?.cacheRead == null)
+          || (usage.cacheWriteTokens > 0 && pricing?.cacheWrite == null)
+        hasManualPricing = !!pricing && !(input.source === 'hermes' && input.provider.startsWith('custom:') && missingCacheRate)
+        if (hasManualPricing) cost = estimateUsageCost(usage, pricing)
         if (cost && pricing) cost.costPricing = { source: 'manual', rates: pricing }
       } catch (err) {
         logger.warn({ err }, '[usage-recorder] failed to read model pricing')
