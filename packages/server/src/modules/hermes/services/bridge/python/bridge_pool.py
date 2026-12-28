@@ -42,6 +42,7 @@ from bridge_runtime import (
     _resolve_model,
     _resolve_runtime,
     _suppress_bridge_platform_hint,
+    _sync_shell_hooks,
     _title_user_message,
     _tool_names_from_definitions,
 )
@@ -2112,6 +2113,7 @@ class AgentPool:
     def _run_chat_inner(self, session: AgentSession, record: RunRecord, message: Any, storage_message: Any | None = None, instructions: str | None = None, conversation_history: list[dict[str, Any]] | None = None, profile: str | None = None, force_compress: bool = False, workspace: str | None = None, source: str | None = None, reasoning_effort: str | None = None) -> None:
         with _profile_env(profile):
             _refresh_approval_allowlist()
+            _sync_shell_hooks()
             _install_execute_code_approval_memory_patch()
             def stream_callback(delta: str) -> None:
                 with self._lock:

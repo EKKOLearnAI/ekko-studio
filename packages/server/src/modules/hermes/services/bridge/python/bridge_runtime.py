@@ -911,6 +911,89 @@ def _load_enabled_toolsets() -> list[str] | None:
         return None
 
 
+_LEGACY_SHELL_HOOKS_LOCK = threading.Lock()
+
+
+def _sync_shell_hooks() -> None:
+    """Match this worker's shell hooks to the profile's config and approvals.
+
+    Runs before every turn: a worker outlives config edits and revocations. There
+    is no TTY to ask on, so only allowlisted or auto-accepted hooks register.
+    """
+    try:
+        from agent import shell_hooks
+        from hermes_cli.config import load_config
+
+        sync = getattr(shell_hooks, "sync_from_config", None)
+        if callable(sync):
+            sync(load_config)
+            return
+        with _LEGACY_SHELL_HOOKS_LOCK:
+            cfg = load_config()
+            _drop_stale_legacy_shell_hooks(shell_hooks, cfg)
+            shell_hooks.register_from_config(cfg, accept_hooks=False)
+    except Exception as exc:
+        print(
+            f"[hermes_bridge] shell hook sync failed: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+def _drop_stale_legacy_shell_hooks(shell_hooks: Any, cfg: dict[str, Any]) -> None:
+    """Unregister removed or revoked hooks on runtimes without sync_from_config.
+
+    Like upstream, never remove on an unreadable config or allowlist: that would
+    silently disarm a guard hook.
+    """
+    from hermes_cli import plugins
+
+    allowlist_path = Path(shell_hooks.allowlist_path())
+    try:
+        raw_config = _load_yaml_module().safe_load(allowlist_path.with_name("config.yaml").read_text(encoding="utf-8"))
+        allowlist = json.loads(allowlist_path.read_text(encoding="utf-8-sig")) if allowlist_path.exists() else {}
+        approvals = allowlist.get("approvals", [])
+        hooks = cfg.get("hooks") or {}
+        if not isinstance(raw_config, dict) or not isinstance(approvals, list) or not isinstance(hooks, dict):
+            return
+    except Exception:
+        return
+
+    specs = shell_hooks.iter_configured_hooks(cfg)
+    ignored = {"output_spill", "outbound", *getattr(plugins, "SHELL_UNSUPPORTED_HOOKS", ())}
+    for event, entries in hooks.items():
+        if event in ignored or entries is None:
+            continue
+        # A dropped entry is a typo, not a deliberate removal.
+        if not isinstance(entries, list) or len(entries) != sum(spec.event == event for spec in specs):
+            return
+
+    accept = shell_hooks._resolve_effective_accept(cfg, False)
+    approved = {(entry.get("event"), entry.get("command")) for entry in approvals if isinstance(entry, dict)}
+    wanted = {
+        (spec.event, spec.matcher, spec.command)
+        for spec in specs
+        if accept or (spec.event, spec.command) in approved
+    }
+    # Older keys are (event, matcher, command); later ones start with the home.
+    home_key = getattr(shell_hooks, "_home_key", None)
+    home = (home_key(),) if callable(home_key) else ()
+    manager = plugins.get_plugin_manager()
+    with shell_hooks._registered_lock:
+        registered = {key for key in shell_hooks._registered if key[:-3] == home}
+        stale = {(key[-3], key[-1]) for key in registered if key[-3:] not in wanted}
+        # Callbacks are named by event and command only, so drop every matcher of
+        # a stale pair; register_from_config puts the ones still wanted back.
+        shell_hooks._registered.difference_update(key for key in registered if (key[-3], key[-1]) in stale)
+        for event in {event for event, _command in stale}:
+            names = {f"shell_hook[{event}:{command}]" for stale_event, command in stale if stale_event == event}
+            # Replace the list: another session may be iterating the old one.
+            manager._hooks[event] = [
+                callback for callback in manager._hooks.get(event, [])
+                if getattr(callback, "__name__", "") not in names
+            ]
+
+
 def _discover_bridge_mcp_tools() -> list[str]:
     _ensure_agent_imports()
     try:
