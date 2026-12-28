@@ -3542,6 +3542,11 @@ export class UpdatePlanTool implements AgentTool {
   async execute(input: Record<string, unknown>, context?: AgentToolContext): Promise<AgentToolResult>
 }
 ```
+### `src/tools/process-tree.ts`
+
+```ts
+export function terminateProcessTree(child: ChildProcess): void
+```
 ### `src/tools/recovery.ts`
 
 ```ts

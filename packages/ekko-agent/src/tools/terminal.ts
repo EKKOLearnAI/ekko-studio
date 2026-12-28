@@ -5,6 +5,7 @@ import { unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Transform, type TransformCallback } from 'node:stream'
 import { finished } from 'node:stream/promises'
+import { terminateProcessTree } from './process-tree'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './types'
 import { ensureToolAssetDirectory, ensureWorkspaceTempRoot, workspaceTempEnvironment } from './workspace-temp'
 
@@ -73,6 +74,7 @@ export class TerminalExecTool implements AgentTool<TerminalExecInput> {
         },
         shell: false,
         windowsHide: true,
+        detached: process.platform !== 'win32',
       })
       const stdout = new BoundedOutputCapture(this.maxOutputBytes)
       const stderr = new BoundedOutputCapture(this.maxStderrBytes)
@@ -88,11 +90,11 @@ export class TerminalExecTool implements AgentTool<TerminalExecInput> {
 
       const timer = setTimeout(() => {
         timedOut = true
-        child.kill('SIGTERM')
+        terminateProcessTree(child)
       }, timeoutMs)
       const onAbort = () => {
         aborted = true
-        child.kill('SIGTERM')
+        terminateProcessTree(child)
       }
       context.signal?.addEventListener('abort', onAbort, { once: true })
 
@@ -246,8 +248,11 @@ function pipeOutputArtifact(
     limit.unpipe(artifact)
     limit.resume()
   })
-  if (source) source.pipe(limit).pipe(artifact)
-  else artifact.end()
+  if (source) {
+    source.pipe(limit).pipe(artifact)
+    // A stopped command's stream closes without 'end', which would leave the artifact open.
+    source.once('close', () => limit.end())
+  } else artifact.end()
 }
 
 function artifactLocation(path: string, limit: ArtifactByteLimit): OutputArtifactLocation {
