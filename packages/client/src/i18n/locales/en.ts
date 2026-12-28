@@ -3897,10 +3897,6 @@ export default {
     agentHandoffErrorGeneric: 'This handoff could not continue. Try again or adjust the room settings.',
     agentHandoffOutcomeUnknownTitle: 'Remote handoff outcome unknown',
     agentHandoffOutcomeUnknownDescription: 'The remote task may still be running. To avoid duplicate execution, it will not be retried and Continue will remain unavailable until the remote outcome is confirmed manually.',
-    taskFocus: 'Group task',
-    taskAuto: 'Auto focus',
-    taskNew: 'New task',
-    taskFree: 'Free discussion',
     summaryConfigurationRequired: 'This room has no summarizer yet. Select a profile, provider, model, and API mode, then save.',
     summaryConfigurationOwnerRequired: 'This room has no summarizer yet. Ask a room administrator to configure it before sending messages.',
     saveSummaryConfig: 'Save summary settings',
@@ -4118,7 +4114,7 @@ export default {
 
   // Changelog
   changelog: {
-    new_0_8_50_1: "Create or switch tasks in group chat, or quote an earlier message to resume its task. Bots can answer follow-ups from execution records they have permission to read. (#4126)",
+    new_0_8_50_1: "When you ask about a past task, the bot can answer directly from the execution records, tool results, and workspace changes it is allowed to read, reducing repeat assignments. (#4126, #4154)",
     new_0_8_50_2: "Stopping a bot task also cancels its pending failure reports, so old notifications stay cancelled after a restart. (#4130)",
     new_0_8_50_3: "Safe insertion stays available throughout a Claude Code chat turn, including after tools start running. (#4131)",
     new_0_8_50_4: "CSV previews preserve literal quotation marks such as inch marks without merging the rows or columns that follow. (#4124)",

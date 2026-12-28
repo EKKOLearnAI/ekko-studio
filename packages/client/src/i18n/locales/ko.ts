@@ -3664,10 +3664,6 @@ export default {
     agentHandoffErrorGeneric: '이 핸드오프를 계속할 수 없습니다. 다시 시도하거나 방 설정을 조정하세요.',
     agentHandoffOutcomeUnknownTitle: '원격 핸드오프 결과를 알 수 없음',
     agentHandoffOutcomeUnknownDescription: '원격 작업이 아직 실행 중일 수 있습니다. 중복 실행을 방지하기 위해 자동 재시도와 계속 작업 재개를 하지 않으며, 원격 결과를 수동으로 확인해야 합니다.',
-    taskFocus: '그룹 작업',
-    taskAuto: '자동 선택',
-    taskNew: '새 작업',
-    taskFree: '자유 대화',
     summaryConfigurationRequired: '이 방에는 요약기가 아직 설정되지 않았습니다. Profile, Provider, Model, API Mode를 선택한 뒤 저장하세요.',
     summaryConfigurationOwnerRequired: '이 방에는 요약기가 아직 설정되지 않았습니다. 메시지를 보내기 전에 방 관리자에게 설정을 요청하세요.',
     saveSummaryConfig: '요약 설정 저장',
@@ -3700,7 +3696,7 @@ export default {
   },
 
   changelog: {
-    new_0_8_50_1: "그룹 채팅에서 작업을 만들거나 전환하고, 이전 메시지를 인용해 해당 작업을 이어 갈 수 있습니다. 봇은 열람 권한이 있는 실행 기록을 바탕으로 후속 질문에 답할 수 있습니다. (#4126)",
+    new_0_8_50_1: "이전 작업에 대해 질문하면 봇이 열람 권한이 있는 실행 기록, 도구 결과, 작업 공간 변경 내역을 확인해 직접 답할 수 있어 같은 작업을 다시 맡길 필요가 줄어듭니다. (#4126, #4154)",
     new_0_8_50_2: "봇 작업을 중지하면 대기 중인 실패 보고도 취소되어 다시 시작한 뒤 오래된 알림이 나타나지 않습니다. (#4130)",
     new_0_8_50_3: "Claude Code 채팅에서 도구 실행이 시작된 후에도 해당 턴이 끝날 때까지 대기열의 안전 삽입을 사용할 수 있습니다. (#4131)",
     new_0_8_50_4: "CSV 미리 보기에서 인치 기호처럼 문자로 쓰인 큰따옴표를 올바르게 처리해 뒤에 오는 행과 열이 합쳐지지 않습니다. (#4124)",

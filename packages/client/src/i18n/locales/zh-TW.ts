@@ -3840,10 +3840,6 @@ export default {
     agentHandoffErrorGeneric: '本次接力未能繼續，請重試或調整房間設定。',
     agentHandoffOutcomeUnknownTitle: '遠端接力結果未知',
     agentHandoffOutcomeUnknownDescription: '遠端工作可能仍在執行。為避免重複執行，系統不會自動重試或再次開放繼續操作，請先人工確認遠端結果。',
-    taskFocus: '群組任務',
-    taskAuto: '自動聚焦',
-    taskNew: '建立任務',
-    taskFree: '自由討論',
     summaryConfigurationRequired: '此群聊尚未設定總結器，請先選擇 Profile、Provider、Model 和 API Mode 並儲存。',
     summaryConfigurationOwnerRequired: '此群聊尚未設定總結器，請聯絡房間管理員完成設定後再傳送訊息。',
     saveSummaryConfig: '儲存總結設定',
@@ -4063,7 +4059,7 @@ export default {
 
   // 更新日誌
   changelog: {
-    new_0_8_50_1: "群聊可建立或切換任務，引用舊訊息即可接續原任務。Bot 可查閱有權存取的執行記錄來回答追問，減少重複派工。 (#4126)",
+    new_0_8_50_1: "追問先前的任務時，Bot 可查閱有權存取的執行記錄、工具結果和工作區變更，直接回答，減少重複派工。 (#4126, #4154)",
     new_0_8_50_2: "停止 Bot 任務時，會一併取消該任務累積的失敗回報，避免重新啟動後又收到舊通知。 (#4130)",
     new_0_8_50_3: "Claude Code 單聊可在同一輪回覆期間持續使用佇列中的「安全插入」，工具開始執行後也能追加訊息。 (#4131)",
     new_0_8_50_4: "CSV 預覽能正確顯示含英吋符號等雙引號的儲存格，後續列與欄不再被錯誤合併。 (#4124)",
