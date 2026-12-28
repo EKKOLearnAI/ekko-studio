@@ -1,4 +1,3 @@
-import { backupBeforeGroupTasks, initGroupTasks } from './group-task-schema'
 /**
  * Centralized schema definitions for all Hermes SQLite tables.
  * All table schemas are defined here for unified management and migration.
@@ -1747,7 +1746,6 @@ export function initAllHermesTables(): void {
   if (!db) return
 
   try {
-    backupBeforeGroupTasks(db)
     // Usage store
     syncTable(USAGE_TABLE, USAGE_SCHEMA, { primaryKey: 'id' })
     db.exec(`CREATE INDEX IF NOT EXISTS idx_usage_model_api_key ON ${USAGE_TABLE}(model_api_key_id, account_id)`)
@@ -1956,7 +1954,6 @@ export function initAllHermesTables(): void {
     // need the context-window index migrated explicitly to avoid scanning and
     // sorting the full message table on every persisted message.
     createIndexes(db, groupChatMessageIndexes)
-    initGroupTasks(db)
     syncTable(GC_MESSAGE_ROUTING_CONTEXTS_TABLE, GC_MESSAGE_ROUTING_CONTEXTS_SCHEMA)
     syncTable(GC_MESSAGE_ROUTING_DECISIONS_TABLE, GC_MESSAGE_ROUTING_DECISIONS_SCHEMA)
     syncTable(GC_MESSAGE_ROUTING_CLAIMS_TABLE, GC_MESSAGE_ROUTING_CLAIMS_SCHEMA)
