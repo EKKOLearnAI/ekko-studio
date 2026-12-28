@@ -88,6 +88,11 @@ export async function read(ctx: any) {
     ctx.body = { error: 'Missing path parameter', code: 'missing_path' }
     return
   }
+  if (isSensitivePath(relativePath)) {
+    ctx.status = 403
+    ctx.body = { error: 'Cannot read sensitive file', code: 'permission_denied' }
+    return
+  }
   try {
     const absPath = resolveRequestPath(ctx, relativePath)
     const provider = await createRequestFileProvider(ctx)
