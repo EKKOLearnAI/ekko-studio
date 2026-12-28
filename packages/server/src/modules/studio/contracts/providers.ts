@@ -146,7 +146,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     builtin: true,
     base_url: 'https://api.deepseek.com',
     catalog_api_mode: 'chat_completions',
-    models: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'],
+    models: ['deepseek-v4-pro', 'deepseek-flash'],
   },
   {
     label: 'Z.AI / GLM',

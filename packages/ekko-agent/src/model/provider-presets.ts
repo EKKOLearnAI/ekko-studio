@@ -110,7 +110,7 @@ export const BUILTIN_MODEL_PROVIDER_PRESETS: Record<string, EkkoModelProviderPre
     requestStyle: 'openai-chat',
     baseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-v4-pro',
-    models: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'],
+    models: ['deepseek-v4-pro', 'deepseek-flash'],
     authType: 'api-key',
     builtin: true,
   },

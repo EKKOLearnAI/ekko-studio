@@ -324,7 +324,7 @@ ekko.config.setModelProvider('deepseek', {
   type: 'openai-compatible',
   requestStyle: 'openai-chat',
   baseUrl: 'https://api.deepseek.com/v1',
-  defaultModel: 'deepseek-chat',
+  defaultModel: 'deepseek-flash',
   apiKey: 'sk-...',
 })
 ekko.config.setDefaultModel('deepseek')
@@ -464,7 +464,7 @@ message edits.
 const session = setup.conversations.createSession({
   profile: 'default',
   provider: 'deepseek',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   title: 'Repository review',
 })
 
@@ -617,7 +617,7 @@ const client = createModelClient({
   type: 'openai-compatible',
   apiKey: process.env.DEEPSEEK_API_KEY,
   baseUrl: 'https://api.deepseek.com/v1',
-  defaultModel: 'deepseek-chat',
+  defaultModel: 'deepseek-flash',
 })
 
 const response = await client.create({

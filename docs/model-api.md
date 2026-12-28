@@ -111,7 +111,7 @@ retain the complete account catalog used by the management UI.
 
 The catalog lists the account's shared Providers, initially imported from every
 accessible Profile. IDs use a stable Provider namespace, for example
-`deepseek/deepseek-reasoner` or `openrouter/vendor/model`. Only the first slash
+`deepseek/deepseek-v4-pro` or `openrouter/vendor/model`. Only the first slash
 separates the namespace; the complete upstream model ID remains intact. Slashes
 and percent signs in Provider names are escaped as `%2F` and `%25`.
 
@@ -299,14 +299,14 @@ again on subsequent requests. For example:
 
 ```python
 history = [{"role": "user", "content": "Look up the status"}]
-response = client.responses.create(model="deepseek/deepseek-reasoner",
+response = client.responses.create(model="deepseek/deepseek-v4-pro",
     input=history, tools=tools, store=False)
 history.extend(item.model_dump(exclude_none=True) for item in response.output)
 for item in response.output:
     if item.type == "function_call":
         history.append({"type": "function_call_output", "call_id": item.call_id,
                         "output": run_allowed_tool(item.name, item.arguments)})
-response = client.responses.create(model="deepseek/deepseek-reasoner",
+response = client.responses.create(model="deepseek/deepseek-v4-pro",
     input=history, tools=tools, store=False)
 ```
 
