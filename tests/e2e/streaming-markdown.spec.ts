@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 
-test('assistant keeps completed math while appending text and resolves references on finish', async ({ page }) => {
+async function openStream(page: Page) {
   await page.routeWebSocket('**/socket.io/**', () => {})
   await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json: {} }))
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/streaming-markdown.ts').replaceAll('\\', '/').replace(/^\//, '')
@@ -15,7 +15,11 @@ test('assistant keeps completed math while appending text and resolves reference
     window.dispatchEvent(new CustomEvent('answer', { detail }))
   }, { content, isStreaming })
 
-  const body = page.locator('.markdown-body')
+  return { answer, body: page.locator('.markdown-body') }
+}
+
+test('assistant keeps completed math while appending text and resolves references on finish', async ({ page }) => {
+  const { answer, body } = await openStream(page)
   const prefix = '# First\n\n\\[\nx^2\n\\]\n\n'
   await answer(prefix + 'partial **bold')
   await expect(body.locator('.katex-display')).toHaveCount(1)
@@ -45,4 +49,36 @@ test('assistant keeps completed math while appending text and resolves reference
   await answer(prefix + 'finished', false)
   await expect(body).toContainText('finished')
   expect(await stable.evaluate(node => node.isConnected)).toBe(true)
+})
+
+test('a display following prose renders identically in one or two streaming updates', async ({ page }) => {
+  const { answer, body } = await openStream(page)
+  const first = '推导如下。\n\\[\nx\n- y\n'
+  const full = first + '\\]\n\n# Next\n\n'
+  await answer(full)
+  await expect(body.locator('.katex-display')).toHaveCount(1)
+  await expect(body.locator('ul')).toHaveCount(0)
+  const single = await body.innerHTML()
+  await answer(first)
+  await expect(body.locator('.markdown-stream-tail')).toContainText('- y')
+  await answer(full)
+  await expect(body.locator('h1')).toHaveText('Next')
+  expect(await body.innerHTML()).toBe(single)
+})
+
+test('later Markdown renders live after a fence crosses the preview budget', async ({ page }) => {
+  const { answer, body } = await openStream(page)
+  const start = '```text\n' + 'x'.repeat(16_000)
+  await answer(start)
+  const large = start + 'y'.repeat(400) + '\n'
+  await answer(large)
+  const full = large + '```\n\n# Later\n\n\\[z\\]\n'
+  await answer(full)
+  await expect(body.locator('h1')).toHaveText('Later')
+  await expect(body.locator('.katex-display')).toHaveCount(1)
+  await expect(body).toContainText('y'.repeat(400))
+  await answer(full, false)
+  await expect(body.locator('pre')).toContainText('y'.repeat(400))
+  await expect(body.locator('.markdown-stream-tail')).toHaveCount(0)
+  await expect(body.locator('.katex-display')).toHaveCount(1)
 })
