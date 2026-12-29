@@ -279,6 +279,32 @@ ekko-studio-web reset-default-login
 - Model settings (default model & provider)
 - Profile and provider configuration
 
+#### Font, Font Size, and Zoom Accessibility
+
+> Note: **Theme** already provides global **Text size** (`12px`–`20px`) plus **Detailed appearance** controls for **Font family** (`System` / `Serif` / `Monospace`), **Line height**, **Letter spacing**, **Spacing scale**, and **Chat width**. Arbitrary custom font-family names and separate per-area font sizes (such as independent Web Terminal, code-block, or input-box sizing) are not yet exposed in-app; combine the built-in controls with the OS and browser options below as needed. This guidance tracks the font comfort requests in [#1835](https://github.com/EKKOLearnAI/ekko-studio/issues/1835).
+
+- Start in **Theme** to adjust global **Text size** (`12px`–`20px`), **Font family** (`System`, `Serif`, or `Monospace`), **Line height**, **Letter spacing**, **Spacing scale**, and **Chat width** with live preview.
+- Desktop app users can also use OS display scaling: Windows **Settings → System → Display → Scale**, macOS **System Settings → Displays**, or the Linux desktop environment's Display / Scale options.
+- When opening Studio in a browser, use `Ctrl`/`Cmd` + `+` to zoom in, `Ctrl`/`Cmd` + `-` to zoom out, and `Ctrl`/`Cmd` + `0` to reset zoom.
+- If chat density feels cramped, toggle **Compact Mode** in **Settings → Display** to compare message spacing, tool-call traces, and sidebar density on your screen.
+- If reasoning traces or cost badges add reading load, hide them in **Settings → Display** to reduce on-screen text volume.
+- On high-DPI displays, try 110%–125% browser zoom alongside the Theme text-size setting; on small laptop screens, start with 125%–150% OS scaling and fine-tune browser zoom as needed.
+- With external monitors, record each display's resolution, scale factor, and Ekko Studio window size separately, as the same pixel size feels very different across DPIs.
+- If text looks blurry or shimmers around edges, confirm OS font smoothing, ClearType (Windows), or equivalent anti-aliasing is enabled.
+- If readability differs noticeably between CJK text, English prose, and code blocks, note the exact region when reporting feedback: sidebar, chat bubbles, input box, terminal, code blocks, settings, or log views.
+- If only Web Terminal text feels uncomfortable, adjust browser or OS scaling first; if it still feels off, report terminal font size, line height, and a screenshot of the current shell output separately.
+- If code blocks or Markdown tables feel too wide, adjust window width, **Chat width** in **Theme**, or browser zoom first, and note whether horizontal scrolling, premature wrapping, or clipping occurs.
+- For long reading sessions, combine OS Night Shift / blue-light reduction with dark mode or high-contrast themes rather than relying on font size alone.
+- On shared machines or screen-sharing setups, prefer Studio's per-account **Theme** settings or browser zoom over OS scaling so other applications stay unaffected.
+- If zooming squeezes sidebars, modals, or buttons, record the zoom level and window dimensions so responsive layout issues can be reproduced.
+- If text still appears oversized after zooming out, check whether Theme text size, browser default font size, page zoom, and OS display scaling are compounding.
+- When filing custom font or per-region font-size requests, include your OS, Ekko Studio version, installation method (Desktop / npm / Docker), and browser name/version.
+- Attach your current Theme text-size/appearance values, OS scale, browser zoom, display resolution, Compact Mode state, and the most uncomfortable UI regions.
+- Specify desired font families (for example system UI, monospace, or Source Han Sans), target size ranges, and whether chat messages, code blocks, inputs, and terminals need independent sizing.
+- For accessibility needs, note whether you rely on screen readers, high-contrast themes, OS large-text modes, or keyboard navigation so future changes preserve assistive workflows.
+- Include both full-window and cropped close-up screenshots when possible, redacting conversation text, tokens, usernames, and file paths first.
+- Contributors touching typography should verify no layout overflow, visible focus rings, preserved hit targets, and clean mixed CJK/Latin and code-block rendering.
+
 ### Voice / TTS / STT
 
 - Manage voice providers under Models → STT and Models → TTS; existing Settings → Voice links redirect there.
