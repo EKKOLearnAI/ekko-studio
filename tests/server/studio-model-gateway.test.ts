@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { PROVIDER_PRESETS } from '../../packages/server/src/modules/studio/contracts/providers'
+import { PROVIDER_PRESETS, resolveProviderCatalogApiMode } from '../../packages/server/src/modules/studio/contracts/providers'
 import { createModelClient } from '../../packages/ekko-agent/src/model/registry'
 import { resolveAgentGatewayModelConfigs } from '../../packages/server/src/bootstrap/provider-gateway-client'
 
@@ -105,6 +105,28 @@ it.each(['chat_completions', 'codex_responses', 'anthropic_messages', 'gemini_co
   expect(JSON.stringify(ctx.body)).not.toContain('server-side-secret')
   if (protocol === 'gemini_contents') expect(ctx.body.candidates[0].content.parts).toEqual([{ text: 'hello' }])
   else expect(ctx.body.model).toBe('deepseek/family/model')
+})
+
+it.each([
+  ['gpt-6.3-astra', 'codex_responses', 'responses'],
+  ['claude-opus-5-6', 'chat_completions', 'chat/completions'],
+  ['gemini-4-argon', 'chat_completions', 'chat/completions'],
+] as const)('routes Xindu %s to its model-specific endpoint', async (id, protocol, endpoint) => {
+  const preset = PROVIDER_PRESETS.find(item => item.value === 'xindu')!
+  fixtures.provider = preset.value
+  fixtures.model = id
+  fixtures.mode = resolveProviderCatalogApiMode(preset.value, id)!
+  fixtures.baseUrl = preset.base_url
+  if (protocol === 'codex_responses') {
+    fixtures.respond = () => Response.json({ id: 'res', model: id, status: 'completed', output: [] })
+  }
+  const model = `xindu/${id}`
+  const ctx = context(protocol === 'codex_responses' ? { model, input: 'hi' }
+    : { model, messages: [{ role: 'user', content: 'hi' }] }, `/api/ekko-studio/models/v1/${endpoint}`)
+  await serveModelGateway(ctx, protocol, ['default'])
+  expect(ctx.status).toBe(200)
+  expect(fixtures.calls).toHaveLength(1)
+  expect(fixtures.calls[0]).toMatchObject({ url: `https://xindu.xyz/v1/${endpoint}`, apiKey: 'server-side-secret', body: { model: id } })
 })
 
 it.each([

@@ -32,17 +32,31 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 it.each([
   ['DeepSeek', 'https://relay.invalid/v1', undefined, undefined],
   ['DeepSeek', 'https://api.deepseek.com/v1/', undefined, 'DEEPSEEK_API_KEY'],
+  ['Xindu', 'https://relay.invalid/v1', undefined, undefined],
+  ['Xindu', 'https://xindu.xyz/v1/', undefined, 'XINDU_API_KEY'],
+  ['Xindu', 'https://xindu.xyz', undefined, 'XINDU_API_KEY'],
+  ['Xindu', 'https://xindu.xyz/other/v1', undefined, undefined],
+  ['Xindu', 'https://relay.invalid/v1', 'RELAY_KEY', 'RELAY_KEY'],
 ] as const)('imports %s at %s with only the intended credential (%s)', (name, base_url, key_env, expected) => {
   const custom_providers = [{ name, base_url, key_env, model: 'existing' }]
   const result = mergeProviderSnapshot({
     snapshot: { profile: 'default', config: { custom_providers }, auth: {}, anthropic: '', qwen: '',
-      env: 'DEEPSEEK_API_KEY=other\nRELAY_KEY=explicit\n' },
+      env: 'XINDU_API_KEY=preset\nDEEPSEEK_API_KEY=other\nRELAY_KEY=explicit\n' },
     config: {}, env: '', auth: {}, state: { version: 3, imports: {}, fingerprints: {} }, environmentMap: PROVIDER_ENV_MAP,
   })
   const id = result.aliases[`custom:${name.toLowerCase()}`]
   expect(result.config.providers[id].base_url).toBe(base_url)
   expect(result.config.providers[id].key_env).toBe(expected)
   expect(result.config.providers[id].api_key).toBeUndefined()
+})
+
+it('discovers Xindu models with its own bearer credential', async () => {
+  expect(PROVIDER_ENV_MAP.xindu.api_key_env).toBe('XINDU_API_KEY')
+  remoteFetch.mockResolvedValue(Response.json({ data: [{ id: 'gemini-4-argon' }] }))
+  expect(await profileModels('https://xindu.xyz/v1', 'fixture-key')).toEqual(['gemini-4-argon'])
+  expect(remoteFetch).toHaveBeenCalledWith('https://xindu.xyz/v1/models', expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: 'Bearer fixture-key' }),
+  }))
 })
 
 describe.each([

@@ -38,6 +38,7 @@ export const PROVIDER_ENV_MAP: Record<string, { api_key_env: string; base_url_en
   huggingface: { api_key_env: 'HF_TOKEN', base_url_env: 'HF_BASE_URL' },
   nvidia: { api_key_env: 'NVIDIA_API_KEY', base_url_env: 'NVIDIA_BASE_URL' },
   novita: { api_key_env: 'NOVITA_API_KEY', base_url_env: 'NOVITA_BASE_URL' },
+  xindu: { api_key_env: 'XINDU_API_KEY', base_url_env: '' },
   gmi: { api_key_env: 'GMI_API_KEY', base_url_env: 'GMI_BASE_URL' },
   arcee: { api_key_env: 'ARCEE_API_KEY', base_url_env: 'ARCEE_BASE_URL' },
   stepfun: { api_key_env: 'STEPFUN_API_KEY', base_url_env: 'STEPFUN_BASE_URL' },

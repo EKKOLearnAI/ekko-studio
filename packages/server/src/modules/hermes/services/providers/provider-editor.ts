@@ -523,7 +523,9 @@ export async function testProviderEditorDraft(
   const source = findSource(config, providerId)!
   const existingCredential = credentialInfo(source, parseEnv(rawEnv)).value
   const apiKey = patch.credential_action === 'replace' ? String(patch.api_key || '') : existingCredential
-  if (patch.credential_action === 'clear') throw new ProviderEditorError('Cannot test a cleared credential', 422, 'PROVIDER_TEST_NO_CREDENTIAL')
+  if (patch.credential_action === 'clear' || (providerId === 'xindu' && !apiKey.trim())) {
+    throw new ProviderEditorError('Cannot test a cleared credential', 422, 'PROVIDER_TEST_NO_CREDENTIAL')
+  }
   const baseUrl = patch.base_url !== undefined ? normalizeUrl(patch.base_url) : detail.base_url
   const apiMode = patch.api_mode === undefined ? detail.api_mode : patch.api_mode ?? undefined
   const capability = connectionTestCapability(apiMode)

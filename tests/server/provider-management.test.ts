@@ -32,8 +32,8 @@ import { configureAuthorizedProviderRuntime } from '../../packages/server/src/mo
 import { configureProviderProjection, synchronizeHermesProvider } from '../../packages/server/src/modules/studio/public/provider-projection'
 import { refreshConfiguredProviderModelCatalogs, readProviderModelCatalogCache, resolveProviderCatalogRefreshTarget, writeProviderModelCatalogEntry } from '../../packages/server/src/modules/hermes/services/providers/model-catalog-cache'
 import { refreshProviderModels, restoreProviderModels } from '../../packages/server/src/modules/hermes/services/providers/provider-model-refresh'
-import { fetchProviderModelList, getAvailableModelGroupsForProfile } from '../../packages/server/src/modules/hermes/controllers/models'
-import { remove, update } from '../../packages/server/src/modules/hermes/controllers/providers'
+import { fetchProviderModelList, getAvailable, getAvailableModelGroupsForProfile, getProviderModelCatalog } from '../../packages/server/src/modules/hermes/controllers/models'
+import { create, remove, update } from '../../packages/server/src/modules/hermes/controllers/providers'
 import { getProviderEditorDetail, testProviderEditorDraft, updateProviderEditorDetail } from '../../packages/server/src/modules/hermes/services/providers/provider-editor'
 import { resolveEkkoProviderRuntimeConfig } from '../../packages/server/src/modules/ekko/services/provider-runtime'
 
@@ -292,6 +292,71 @@ it.each([
     expect(Object.values((await readProviderModelCatalogCache()).providers)).toEqual([
       expect.objectContaining({ provider: 'custom:relay', label: 'Relay', models, source: 'live', free_only: true }),
     ])
+  })
+})
+
+it('keeps an unconfigured Xindu catalog local, including after a key is cleared', async () => {
+  await withProviderAccount(1, async () => {
+    await importAccountProviders()
+    const provider = 'xindu'
+    const base_url = 'https://xindu.xyz/v1'
+    const catalog = { query: { provider } } as any
+    await getProviderModelCatalog(catalog)
+    expect(catalog.body.models).toEqual(['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon'])
+    const request = { request: { body: { provider, base_url, api_key: ' ' } } } as any
+    await fetchProviderModelList(request)
+    expect(request.status).toBe(400)
+    await updateConfigYamlForProfile('default', config => {
+      config.providers.xindu = { name: 'Xindu', catalog_provider: provider, base_url }
+      return config
+    })
+    expect(await resolveProviderCatalogRefreshTarget('default', provider)).toBeNull()
+    expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+})
+
+it('keeps a cleared Xindu account editable but out of defaults and the callable catalog', async () => {
+  await withProviderAccount(1, async () => {
+    await importAccountProviders()
+    await updateConfigYamlForProfile('default', config => {
+      config.providers.xindu = { name: 'Xindu', catalog_provider: 'xindu', base_url: 'https://xindu.xyz/v1',
+        model: 'gpt-6.3-astra', api_key: 'fixture-key' }
+      config.model = { provider: 'xindu', default: 'gpt-6.3-astra' }
+      return config
+    })
+    const detail = await getProviderEditorDetail('default', 'xindu')
+    await updateProviderEditorDetail('default', 'xindu', { credential_action: 'clear' }, detail.revision)
+    const ctx = { query: { profile: 'default' } } as any
+    await getAvailable(ctx)
+    expect(ctx.body.default_provider).not.toBe('xindu')
+    expect(ctx.body.allProviders.some((group: any) => group.provider === 'xindu')).toBe(true)
+    expect((await getAvailableModelGroupsForProfile('default')).some(g => g.provider === 'xindu')).toBe(false)
+    expect((await getProviderEditorDetail('default', 'xindu')).credential_configured).toBe(false)
+    await expect(testProviderEditorDraft('default', 'xindu', {})).rejects.toMatchObject({ code: 'PROVIDER_TEST_NO_CREDENTIAL' })
+    expect(fixture.fetch).not.toHaveBeenCalled()
+  })
+})
+
+it('resolves the saved preset protocol per model and uses only the account credential', async () => {
+  await withProviderAccount(1, async () => {
+    await importAccountProviders()
+    const base_url = 'https://xindu.xyz/v1'
+    const ctx = { state: { profile: { name: 'default' } }, request: { body: {
+      name: 'Xindu', providerKey: 'xindu', base_url, model: 'gpt-6.3-astra', api_key: 'fixture-key', api_mode: null,
+    } } } as any
+    await create(ctx)
+    expect(ctx.body).toEqual({ success: true })
+    expect((await readConfigYamlForProfile('default')).providers.xindu.api_mode).toBe('per_model')
+    for (const [model, apiMode] of [
+      ['gpt-6.3-astra', 'codex_responses'],
+      ['claude-opus-5-6', 'chat_completions'],
+      ['gemini-4-argon', 'chat_completions'],
+    ]) {
+      expect(await resolveEkkoProviderRuntimeConfig({ profile: 'default', provider: 'xindu', apiKey: 'old-key', model }))
+        .toMatchObject({ provider: 'xindu', apiKey: 'fixture-key', baseUrl: base_url, apiMode })
+    }
+    expect(await resolveProviderCatalogRefreshTarget('default', 'xindu')).toMatchObject({ api_key: 'fixture-key', base_url })
+    expect(fixture.fetch).not.toHaveBeenCalled()
   })
 })
 

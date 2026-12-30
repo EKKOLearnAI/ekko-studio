@@ -130,6 +130,7 @@ const canFetchProviderCatalog = computed(() =>
 )
 
 const PROVIDER_KEY_LINKS: Record<string, string> = {
+  xindu: 'https://xindu.xyz',
   'fun-codex': 'https://apikey.fan/register?aff=LIBAPI',
   'fun-claude': 'https://apikey.fan/register?aff=LIBAPI',
 }
@@ -581,6 +582,7 @@ function handleClose() {
           <NButton
             v-if="canFetchProviderCatalog"
             :loading="fetchingModels"
+            :disabled="selectedPreset === 'xindu' && !formData.api_key.trim()"
             @click="fetchModels"
           >
             {{ t('common.fetch') }}

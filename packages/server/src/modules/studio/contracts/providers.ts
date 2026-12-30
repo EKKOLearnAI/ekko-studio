@@ -368,6 +368,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     ],
   },
   {
+    label: 'Xindu',
+    value: 'xindu',
+    builtin: true,
+    base_url: 'https://xindu.xyz/v1',
+    catalog_api_mode: 'per_model',
+    models: ['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon'],
+  },
+  {
     label: 'GMI Cloud',
     value: 'gmi',
     builtin: true,
@@ -739,6 +747,7 @@ export function resolveProviderCatalogApiMode(provider: string, model = ''): Pro
   // Relays may prepend one or more namespaces, e.g. channel/openai/gpt-6.1-sol.
   const id = model.slice(model.lastIndexOf('/') + 1).trim().toLowerCase()
   if (!id) return undefined
+  if (provider === 'xindu') return id === 'gpt-6.3-astra' ? 'codex_responses' : 'chat_completions'
   if (provider === 'copilot') {
     const major = /^gpt-(\d+)/.exec(id)?.[1]
     return major && Number(major) >= 5 && !id.startsWith('gpt-5-mini') ? 'codex_responses' : 'chat_completions'
