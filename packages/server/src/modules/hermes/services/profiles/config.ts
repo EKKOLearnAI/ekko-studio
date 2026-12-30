@@ -1,11 +1,8 @@
-import { openCodeSessionHeaders } from '../../../studio/public/opencode-session'
-import { openRouterAttributionHeaders } from '../../../studio/public/openrouter-attribution'
 import { readFile, chmod } from 'fs/promises'
 import { readdir, stat } from 'fs/promises'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { getCompatibleCustomProviders } from '../../../studio/contracts/provider-compat'
-import { logger } from '../../../studio/public/logging'
 import { safeFileStore } from '../../../studio/public/safe-file-store'
 import { getActiveProfileDir, getActiveConfigPath, getActiveEnvPath, getProfileDir } from './profile'
 
@@ -227,37 +224,7 @@ export async function listFilesRecursive(dir: string, prefix: string): Promise<{
 
 // --- Provider model helpers ---
 
-export async function fetchProviderModels(baseUrl: string, apiKey: string, freeOnly = false): Promise<string[]> {
-  const base = baseUrl.replace(/\/+$/, '')
-  const modelsUrl = /\/v\d+\/?$/.test(base) ? `${base}/models` : `${base}/v1/models`
-  try {
-    const res = await fetch(modelsUrl, {
-      headers: { ...openCodeSessionHeaders(modelsUrl), ...openRouterAttributionHeaders(modelsUrl), Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(8000),
-    })
-    if (!res.ok) {
-      logger.warn('available-models %s returned %d', modelsUrl, res.status)
-      return []
-    }
-    const data = await res.json() as { data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
-    const rawModels = Array.isArray(data?.data) ? data.data : data?.models
-    if (!Array.isArray(rawModels)) {
-      logger.warn('available-models %s returned unexpected format', modelsUrl)
-      return []
-    }
-    let models = rawModels.map(m => String(m?.id || m?.slug || '').trim()).filter(Boolean)
-    // Gemini returns model IDs with "models/" prefix. Strip to avoid double
-    // prefix when Hermes native adapter constructs .../models/{model}:generateContent
-    if (base.includes('generativelanguage.googleapis.com')) {
-      models = models.map(m => m.startsWith('models/') ? m.slice('models/'.length) : m)
-    }
-    if (freeOnly) models = models.filter(m => m.endsWith(':free'))
-    return models.sort()
-  } catch (err: any) {
-    logger.error(err, 'available-models %s failed', modelsUrl)
-    return []
-  }
-}
+export { fetchProviderModels } from '../../../studio/public/provider-catalog'
 
 export function buildModelGroups(config: Record<string, any>): { default: string; groups: ModelGroup[] } {
   let defaultModel = ''

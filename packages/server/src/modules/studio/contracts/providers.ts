@@ -762,6 +762,13 @@ function normalizedProviderEndpoint(baseUrl: string): string | undefined {
   }
 }
 
+export function matchesProviderEndpoint(preset: ProviderPreset, baseUrl: string, override?: string): boolean {
+  // The model catalog accepts both an API root and that same root with /v1.
+  const root = (url: string) => normalizedProviderEndpoint(url)?.replace(/\/v1$/, '')
+  const expected = root(override || preset.base_url)
+  return !!expected && root(baseUrl) === expected
+}
+
 const PROVIDER_ENDPOINTS = PROVIDER_PRESETS.map(preset => ({
   provider: preset.value,
   endpoint: normalizedProviderEndpoint(preset.base_url),

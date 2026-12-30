@@ -485,6 +485,7 @@ export async function fetchProviderCatalogForTest(baseUrl: string, apiKey: strin
       }
       let body: any
       try { body = JSON.parse(text) } catch { throw new ProviderEditorError('Provider returned invalid JSON', 422, 'PROVIDER_TEST_FAILED') }
+      if (body?.error) throw new ProviderEditorError('Provider returned a model catalog error', 422, 'PROVIDER_TEST_FAILED')
       const rawModels = endpoint.protocol === 'gemini'
         ? body?.models
         : Array.isArray(body?.data) ? body.data : body?.models

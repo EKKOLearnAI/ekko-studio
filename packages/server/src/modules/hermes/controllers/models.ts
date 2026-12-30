@@ -1102,7 +1102,12 @@ export async function fetchProviderModelList(ctx: any) {
       return
     }
 
-    const data = await res.json() as { data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    const data = await res.json() as { error?: unknown; data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    if (data?.error) {
+      ctx.status = 502
+      ctx.body = { error: 'Provider returned a model catalog error' }
+      return
+    }
     const rawModels = Array.isArray(data?.data) ? data.data : data?.models
     if (!Array.isArray(rawModels)) {
       ctx.status = 502

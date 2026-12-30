@@ -307,11 +307,12 @@ it('keeps manual fetches without cache opt-in read-only and supports an absent A
   })
 })
 
-it.each(['format', 'http', 'json', 'timeout'] as const)('keeps manual %s errors and the last-good cache', async failure => {
+it.each(['format', 'http', 'json', 'timeout', 'envelope'] as const)('keeps manual %s errors and the last-good cache', async failure => {
   await withProviderAccount(1, async () => {
     await importAccountProviders()
     await writeProviderModelCatalogEntry({ provider: 'deepseek', label: 'DeepSeek', base_url: 'https://api.deepseek.com', models: ['last-good'], source: 'live' })
     if (failure === 'timeout') fixture.fetch.mockRejectedValue(new DOMException('timed out', 'TimeoutError'))
+    else if (failure === 'envelope') fixture.fetch.mockResolvedValue(Response.json({ error: { message: 'key rejected' }, data: [{ id: 'stale' }] }))
     else fixture.fetch.mockResolvedValue(failure === 'http' ? new Response('', { status: 401 }) : failure === 'json' ? new Response('invalid JSON') : Response.json({ models: {} }))
     const ctx = { request: { body: { provider: 'deepseek', base_url: 'https://api.deepseek.com', update_cache: true } } } as any
     await fetchProviderModelList(ctx)

@@ -7,13 +7,15 @@ vi.mock('../../packages/server/src/modules/studio/public/logging', () => ({
   logger: { warn: vi.fn(), error: vi.fn() },
 }))
 
+import { mergeProviderSnapshot } from '../../packages/server/src/modules/studio/services/providers/account-pool'
 import { fetchProviderModels as discoverModels } from '../../packages/server/src/modules/studio/public/provider-catalog'
-import { fetchProviderModels as profileModels } from '../../packages/server/src/modules/hermes/services/profiles/config'
+import { fetchProviderModels as profileModels, PROVIDER_ENV_MAP } from '../../packages/server/src/modules/hermes/services/profiles/config'
 import { fetchProviderCatalogForTest } from '../../packages/server/src/modules/hermes/services/providers/provider-editor'
 
 const remoteFetch = vi.fn()
 const baseUrl = 'https://relay.invalid/v1'
 const catalogs = [
+  { label: 'no error', body: { error: null, data: [{ id: 'model-a' }] }, models: ['model-a'] },
   { label: 'OpenAI data[].id', body: { data: [{ id: 'model-a' }] }, models: ['model-a'] },
   { label: 'CC-Switch models[].slug', body: { models: [null, {}, { slug: '' }, { slug: '  ' }, { slug: ' model-a ' }] }, models: ['model-a'] },
   { label: 'data before models and id before slug', body: { data: [{ id: 'model-a', slug: 'ignored' }], models: [{ slug: 'ignored' }] }, models: ['model-a'] },
@@ -26,6 +28,22 @@ beforeEach(() => {
   vi.stubGlobal('fetch', remoteFetch)
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it.each([
+  ['DeepSeek', 'https://relay.invalid/v1', undefined, undefined],
+  ['DeepSeek', 'https://api.deepseek.com/v1/', undefined, 'DEEPSEEK_API_KEY'],
+] as const)('imports %s at %s with only the intended credential (%s)', (name, base_url, key_env, expected) => {
+  const custom_providers = [{ name, base_url, key_env, model: 'existing' }]
+  const result = mergeProviderSnapshot({
+    snapshot: { profile: 'default', config: { custom_providers }, auth: {}, anthropic: '', qwen: '',
+      env: 'DEEPSEEK_API_KEY=other\nRELAY_KEY=explicit\n' },
+    config: {}, env: '', auth: {}, state: { version: 3, imports: {}, fingerprints: {} }, environmentMap: PROVIDER_ENV_MAP,
+  })
+  const id = result.aliases[`custom:${name.toLowerCase()}`]
+  expect(result.config.providers[id].base_url).toBe(base_url)
+  expect(result.config.providers[id].key_env).toBe(expected)
+  expect(result.config.providers[id].api_key).toBeUndefined()
+})
 
 describe.each([
   { label: 'Studio discovery', fetchModels: discoverModels },
@@ -52,6 +70,11 @@ describe.each([
     }))
     remoteFetch.mockResolvedValue(Response.json({ models: [{ slug: 'z:free' }, { slug: 'paid' }, { slug: 'a:free' }, { slug: 'a:free' }] }))
     expect(await fetchModels(baseUrl, 'catalog-key', true)).toEqual(['a:free', 'a:free', 'z:free'])
+  })
+
+  it('ignores stale discovery data in an HTTP 200 error response', async () => {
+    remoteFetch.mockResolvedValue(Response.json({ error: { message: 'expired' }, data: [{ id: 'stale' }] }))
+    expect(await fetchModels(baseUrl, 'catalog-key')).toEqual([])
   })
 
   it('still returns no models for HTTP, JSON and transport failures', async () => {
@@ -91,6 +114,7 @@ describe('connection test and refresh catalog probe', () => {
   })
 
   it.each([
+    { label: 'error with stale models', body: { error: 'unauthorized', models: [{ slug: 'stale' }] }, code: 'PROVIDER_TEST_FAILED' },
     { label: 'null', body: null, code: 'PROVIDER_TEST_FAILED' },
     { label: 'unsupported', body: { models: {} }, code: 'PROVIDER_TEST_FAILED' },
     { label: 'empty models', body: { models: [] }, code: 'PROVIDER_EMPTY_CATALOG' },

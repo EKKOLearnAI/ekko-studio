@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { getCompatibleCustomProviders, resolveCustomProviderApiKey } from '../../contracts/provider-compat'
+import { getCompatibleCustomProviders } from '../../contracts/provider-compat'
 import { upgradeApiKeyBaseUrl } from '../../contracts/api-relay'
-import { PROVIDER_PRESETS } from '../../contracts/providers'
+import { matchesProviderEndpoint, PROVIDER_PRESETS } from '../../contracts/providers'
 import { providerNameKey } from '../../contracts/provider-identity'
 
 export interface ProviderSnapshot {
@@ -110,11 +110,16 @@ export function mergeProviderSnapshot(input: {
     if (!raw.base_url || ['ekkostudio', 'custom:ekkostudio'].includes(identity)) return
     if (typeof raw.base_url === 'string') raw.base_url = upgradeApiKeyBaseUrl(raw.base_url)
     const mapping = environmentMap[runtime]
+    const preset = presets.get(runtime)
+    // Only infer a key for the address it was configured for. An explicit key_env wins.
+    if (!raw.api_key && !raw.key_env && mapping?.api_key_env && preset &&
+        matchesProviderEndpoint(preset, raw.base_url, incomingEnv[mapping.base_url_env])) {
+      raw.key_env = mapping.api_key_env
+    }
     const apiKey = String(raw.api_key || (raw.key_env ? incomingEnv[raw.key_env] : '') || '')
     const storedAuth = snapshot.auth.providers?.[runtime] || (runtime === 'claude-oauth' ? snapshot.auth.providers?.anthropic : undefined)
     const hasAuth = oauth.has(runtime) && !!(storedAuth || snapshot.auth.credential_pool?.[runtime]?.length
       || (runtime === 'copilot' && apiKey) || (runtime === 'qwen-oauth' && snapshot.qwen && snapshot.qwen !== '{}\n'))
-    const preset = presets.get(runtime)
     const apiMode = raw.api_mode || preset?.catalog_api_mode || preset?.api_mode || 'chat_completions'
     const fingerprint = providerDigest(JSON.stringify(stable({ runtime, url: String(raw.base_url).replace(/\/+$/, ''), apiMode,
       credential: hasAuth ? { auth: storedAuth, pool: snapshot.auth.credential_pool?.[runtime], copilot: runtime === 'copilot' ? apiKey : undefined,
@@ -155,9 +160,6 @@ export function mergeProviderSnapshot(input: {
       } else if (raw.key_env && apiKey && env[raw.key_env] !== apiKey) {
         entry.api_key = apiKey
         delete entry.key_env
-      } else if (!raw.api_key && mapping?.api_key_env && apiKey) {
-        entry.key_env = mapping.api_key_env
-        delete entry.api_key
       }
       config.providers[id] = entry
       state.fingerprints[id] = fingerprint
@@ -171,14 +173,12 @@ export function mergeProviderSnapshot(input: {
   }
 
   for (const cp of getCompatibleCustomProviders(snapshot.config)) {
-    const builtin = presets.get(cp.provider_key || slug(cp.name))
-    const runtime = cp.runtime_provider || builtin?.value || `custom:${slug(cp.name)}`
-    const identity = cp.catalog_provider || builtin?.value || `custom:${slug(cp.name)}`
-    const key = resolveCustomProviderApiKey(cp, snapshot.env) || incomingEnv[environmentMap[runtime]?.api_key_env] || ''
-    add(identity, runtime, { ...cp, api_key: cp.api_key || undefined,
-      key_env: cp.key_env || (!cp.api_key ? environmentMap[runtime]?.api_key_env : undefined),
-      models: { ...cp.models },
-      ...(key && !cp.key_env && !environmentMap[runtime]?.api_key_env && !cp.api_key ? { api_key: key } : {}) },
+    const named = presets.get(cp.provider_key || slug(cp.name))
+    const mapping = named && environmentMap[named.value]
+    const builtin = named && (!mapping?.api_key_env || matchesProviderEndpoint(named, cp.base_url, incomingEnv[mapping.base_url_env]))
+    const runtime = cp.runtime_provider || (builtin ? named.value : `custom:${slug(cp.name)}`)
+    const identity = cp.catalog_provider || (builtin ? named.value : `custom:${slug(cp.name)}`)
+    add(identity, runtime, { ...cp, models: { ...cp.models } },
     [identity, `custom:${slug(cp.name)}`, ...(cp.provider_key ? [cp.provider_key] : [])])
   }
   for (const preset of PROVIDER_PRESETS) {
@@ -195,7 +195,7 @@ export function mergeProviderSnapshot(input: {
     const base = incomingEnv[mapping?.base_url_env] || (selected?.provider === preset.value && selected.base_url) || preset.base_url
     const models: Record<string, any> = {}
     if (selected?.provider === preset.value && selected.default) models[selected.default] ||= {}
-    add(preset.value, preset.value, { name: preset.label, base_url: base, key_env: mapping?.api_key_env,
+    add(preset.value, preset.value, { name: preset.label, base_url: base,
       ...(selected?.provider === preset.value && selected.api_key ? { api_key: selected.api_key } : {}), models }, [preset.value])
   }
   if (selected?.base_url && !aliases[selected.provider || 'custom']) {

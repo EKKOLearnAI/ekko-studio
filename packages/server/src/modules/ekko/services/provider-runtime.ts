@@ -1,6 +1,6 @@
 import { join } from 'path'
 import { getCompatibleCustomProviders, resolveCustomProviderApiKey } from '../../studio/contracts/provider-compat'
-import { PROVIDER_PRESETS, assertProviderAvailable } from '../../studio/contracts/providers'
+import { PROVIDER_PRESETS, assertProviderAvailable, matchesProviderEndpoint, resolveProviderCatalogApiMode } from '../../studio/contracts/providers'
 import {
   getProfileDir,
   PROVIDER_ENV_MAP,
@@ -79,13 +79,14 @@ export async function resolveEkkoProviderRuntimeConfig(input: {
 
   const preset = PROVIDER_PRESETS.find(entry => entry.value === providerKey)
   const envMapping = PROVIDER_ENV_MAP[providerKey]
-  if (!baseUrl) {
-    baseUrl = envMapping?.base_url_env
-      ? parseEnvValue(envContent, envMapping.base_url_env) || preset?.base_url || ''
-      : preset?.base_url || ''
-  }
-  if (!accountRecord && !apiKey && envMapping?.api_key_env) {
+  const configuredUrl = envMapping?.base_url_env ? parseEnvValue(envContent, envMapping.base_url_env) : ''
+  if (!baseUrl) baseUrl = configuredUrl || preset?.base_url || ''
+  if (!accountRecord && !apiKey && !customEntry?.key_env && envMapping?.api_key_env &&
+      (!preset || matchesProviderEndpoint(preset, baseUrl, configuredUrl))) {
     apiKey = parseEnvValue(envContent, envMapping.api_key_env)
+  }
+  if (!apiMode && preset?.catalog_api_mode === 'per_model') {
+    apiMode = resolveProviderCatalogApiMode(providerKey, input.model) || ''
   }
   if (!apiMode) apiMode = String(preset?.api_mode || '').trim()
 
