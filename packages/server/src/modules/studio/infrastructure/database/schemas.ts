@@ -1249,6 +1249,7 @@ import { getDb, getStoragePath } from './index'
 import { initPersonTables } from './person-schema'
 import { initPersonWorkspaceBindings } from './person-workspace-schema'
 import { initSessionStateTables } from './session-state-schema'
+import { initSessionReplayTables } from './session-replay-schema'
 import { BUILTIN_EKKO_AGENT_IDS, BUILTIN_HISTORY_SOURCES } from '../../contracts/history-source'
 
 function quoteIdentifier(identifier: string): string {
@@ -1793,6 +1794,7 @@ export function initAllHermesTables(): void {
     createIndexes(db, SESSIONS_INDEXES)
     syncTable(MESSAGES_TABLE, MESSAGES_SCHEMA)
     initSessionStateTables(db)
+    initSessionReplayTables(db)
     db.exec(MESSAGES_INDEX)
     db.exec('CREATE INDEX IF NOT EXISTS idx_messages_session_run ON messages(session_id,run_marker,id)')
     db.exec("CREATE INDEX IF NOT EXISTS idx_messages_person_timeline ON messages(session_id,timestamp*1000,printf('%020d',id))")
