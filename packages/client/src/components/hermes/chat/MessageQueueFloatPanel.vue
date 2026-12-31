@@ -149,6 +149,15 @@ function showActionHint(event: PointerEvent | FocusEvent) {
   box-shadow: var(--composer-shadow);
   color: $text-primary;
   font-size: var(--font-size-base, 14px);
+
+  // The task queue sits in the composer. Only the list scrolls below its header.
+  &[data-theme-surface="input"] {
+    display: flex;
+    flex-direction: column;
+    max-height: 180px;
+    background: var(--theme-input-bg, var(--bg-composer));
+    border-color: var(--theme-input-border, var(--composer-border-color));
+  }
 }
 
 .queue-float-header {

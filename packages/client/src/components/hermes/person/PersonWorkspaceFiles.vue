@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
   workspace?: string | null
   active?: boolean
   panelTarget: string
+  split?: boolean
   reservedWidth?: number
   submit: (text: string, attachments?: Attachment[]) => Promise<boolean>
 }>(), { active: true, reservedWidth: 0 })
@@ -39,7 +40,7 @@ function loadWidth() {
     return Number.isFinite(saved) && saved >= 320 ? saved : 1200
   } catch { return 1200 }
 }
-const maxWidth = computed(() => Math.max(80, Math.min(layoutWidth.value * .8,
+const maxWidth = computed(() => Math.max(80, Math.min(layoutWidth.value * (props.split ? .36 : .8),
   layoutWidth.value - props.reservedWidth - Math.min(320, layoutWidth.value * .25))))
 const panelWidth = computed(() => isMobile.value ? layoutWidth.value : Math.min(maxWidth.value, width.value))
 let resizeStart: { x: number; width: number } | undefined
@@ -240,7 +241,7 @@ defineExpose({ panelWidth, resizing })
     <Transition name="person-tools-panel" appear :css="!reducedMotion"
       @before-enter="panelReady = false" @after-enter="panelReady = true"
       @before-leave="handleBeforeLeave" @leave-cancelled="handleLeaveCancelled" @after-leave="handleAfterLeave">
-    <aside v-if="show" :id="panelId" class="person-files-drawer person-tools-panel"
+    <aside v-if="show" :id="panelId" class="person-files-drawer person-tools-panel" :class="{ 'split-tools': split }"
       role="region" :aria-label="tooltip" :style="{ width: `${panelWidth}px` }" @keydown.esc.stop.prevent="close">
       <div v-if="!isMobile" class="person-tools-resize" @pointerdown="startResize" />
       <button class="person-tools-close" type="button" :aria-label="t('common.close')" @click="close">×</button>
@@ -260,6 +261,7 @@ defineExpose({ panelWidth, resizing })
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .person-tools-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 85; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--theme-overlay-bg, $bg-card); border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
+.person-tools-panel.split-tools { position: relative; flex: none; }
 .person-tools-panel-enter-active, .person-tools-panel-leave-active {
   pointer-events: none;
   will-change: transform, opacity;

@@ -12,7 +12,7 @@ import PersonFlowGraph from './PersonFlowGraph.vue'
 import PersonTaskIdentity from './PersonTaskIdentity.vue'
 import type { PersonAgentPreset } from '@/api/person'
 
-const props = defineProps<{ sessionId: string; count: number; agentCount?: number; tasks: PersonTask[]; flows: PersonFlow[]; flowCount?: number; avatar?: ChatAgentAvatar; name?: string; agents?: PersonAgentPreset[] }>()
+const props = defineProps<{ compactHeader?: boolean; sessionId: string; count: number; agentCount?: number; tasks: PersonTask[]; flows: PersonFlow[]; flowCount?: number; avatar?: ChatAgentAvatar; name?: string; agents?: PersonAgentPreset[] }>()
 const emit = defineEmits<{ openTask: [task: PersonTask]; openFlow: [flow: PersonFlow]; refresh: [] }>()
 const { t, locale } = useI18n()
 const pageLoading = usePageLoadingState()
@@ -34,7 +34,7 @@ const width = ref(440), bodyHeight = ref(0), bodyMax = ref(460), truncatedName =
 const detailsId = useId()
 let observer: ResizeObserver | undefined
 let frame = 0
-const height = computed(() => expanded.value ? 60 + Math.min(bodyHeight.value, bodyMax.value) : 60)
+const height = computed(() => (props.compactHeader ? 28 : 60) + (expanded.value ? Math.min(bodyHeight.value, bodyMax.value) : 0))
 function measure() {
   if (!activity.value) return
   width.value = activity.value.clientWidth
@@ -92,14 +92,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="activity" class="person-task-activity">
+  <div ref="activity" class="person-task-activity" :class="{ 'compact-activity': compactHeader }">
     <span class="activity-announcement" role="status" aria-live="polite" aria-atomic="true">{{ visible ? label : '' }}</span>
     <Transition name="person-task-island" appear>
       <section v-if="visible" class="person-task-island" :class="{ 'person-task-island--expanded': expanded }" data-theme-surface="card" :style="{ height: `${height}px`, '--activity-open-width': `${width}px` }">
         <button ref="toggle" type="button" class="person-task-island__toggle" :aria-label="label" :aria-expanded="expanded" :aria-controls="detailsId" @click="open">
-          <span class="person-task-island__avatar-slot" aria-hidden="true"><img class="person-task-island__avatar" :src="reducedMotion ? avatar.src : animation" alt="" width="52" height="52" /></span>
+          <span v-if="!compactHeader" class="person-task-island__avatar-slot" aria-hidden="true"><img class="person-task-island__avatar" :src="reducedMotion ? avatar.src : animation" alt="" width="52" height="52" /></span>
           <span class="person-task-island__label" aria-hidden="true">
-            <strong ref="nameElement" :title="name">{{ name }}</strong>
+            <strong v-if="!compactHeader" ref="nameElement" :title="name">{{ name }}</strong>
             <span class="person-task-island__counters">
               <span v-if="agentCount > 0" class="activity-counter" :title="`${t('person.agentRuntime')} · ${formatted(agentCount)}`"><PersonPanelIcon name="agents" :size="13" /><span>{{ compact(agentCount) }}</span></span>
               <span v-if="count > 0" class="activity-counter" :title="`${t('person.backgroundTasks')} · ${formatted(count)}`"><SessionTaskIcon :size="13" /><span>{{ compact(count) }}</span></span>
@@ -184,6 +184,17 @@ onBeforeUnmount(() => {
 .person-task-island-leave-active { transition: opacity 180ms ease-in, transform 240ms ease-in; }
 .person-task-island-leave-to { opacity: 0; transform: translateY(-5px); }
 @keyframes activity-arrive { from { clip-path: inset(0 calc(50% - 24px) round 30px); transform: translateY(-5px); opacity: 0; } to { clip-path: inset(0 0 round 30px); transform: translateY(0); opacity: 1; } }
+.person-task-activity.compact-activity {
+  inset: -36px 40px auto auto; transform: none; max-width: calc(100% - 52px);
+  &:dir(rtl) { inset: -36px auto auto 40px; }
+  .person-task-island { margin-inline: auto 0; border-radius: 12px; }
+  .person-task-island:not(.person-task-island--expanded) {
+    width: max-content; box-shadow: none;
+    .activity-details { display: none; }
+  }
+  .person-task-island__toggle { height: 28px; grid-template-columns: auto 14px; padding: 0 8px; }
+  .person-task-island__counters { gap: 8px; }
+}
 @media (max-width: 640px) { .person-task-island:not(.person-task-island--expanded) { width: min(216px, 100%); } }
 @media (prefers-reduced-motion: reduce) {
   .person-task-activity, .person-task-island, .person-task-island__chevron, .activity-details, .person-task-island--expanded .activity-details, .row-chevron { transition: none; }

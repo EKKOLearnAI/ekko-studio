@@ -63,15 +63,23 @@ onBeforeUnmount(() => { disposed = true })
   </NAlert>
   <template v-else-if="ready">
     <MessageList />
-    <div v-if="queueItems.length" class="task-chat-queue" role="status" :aria-busy="!!requestingRemoval">
-      <MessageQueueFloatPanel :items="queueItems" :can-insert="canInsert" :can-remove="canRemove" :remove-disabled="queueDisabled"
-        :active-insert-id="activeInsertId" :safe-active="insertion?.safe" :insert-title="insertTitle"
-        @insert="insert" @insert-safe="id => insert(id, true)" @remove="remove" />
-    </div>
-    <ChatInput ref="chatInputRef" hide-settings :submit="send" :send-disabled="disabled" :stop-control="stopControl" :model-label="session.model || ''" model-disabled reasoning-effort-disabled />
+    <ChatInput ref="chatInputRef" hide-settings :submit="send" :send-disabled="disabled" :stop-control="stopControl" :model-label="session.model || ''" model-disabled reasoning-effort-disabled>
+      <template #before-context-usage>
+        <div v-if="queueItems.length" class="task-chat-queue" role="status" :aria-busy="!!requestingRemoval">
+          <MessageQueueFloatPanel data-theme-surface="input" :items="queueItems" :can-insert="canInsert" :can-remove="canRemove" :remove-disabled="queueDisabled"
+            :active-insert-id="activeInsertId" :safe-active="insertion?.safe" :insert-title="insertTitle"
+            @insert="insert" @insert-safe="id => insert(id, true)" @remove="remove" />
+        </div>
+      </template>
+    </ChatInput>
   </template>
 </template>
 
 <style scoped lang="scss">
-.task-chat-queue { flex-shrink: 0; max-height: 180px; overflow: auto; display: flex; justify-content: flex-end; padding: 8px 16px; overflow-wrap: anywhere; }
+.task-chat-queue {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: calc(8px * var(--spacing-scale, 1));
+  overflow-wrap: anywhere;
+}
 </style>

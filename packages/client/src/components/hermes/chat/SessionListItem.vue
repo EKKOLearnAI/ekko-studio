@@ -204,6 +204,7 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @use '@/styles/person-avatar' as *;
+@use '@/styles/session-glow' as *;
 
 .session-item {
   position: relative;
@@ -455,11 +456,9 @@ onUnmounted(() => {
   inset: -1px;
   box-sizing: border-box;
   border-radius: 50%;
-  box-shadow:
-    0 0 0 2px #ff6b6b,
-    0 0 10px rgba(255, 107, 107, 0.4),
-    0 0 20px rgba(255, 107, 107, 0.2);
-  animation: rainbow-glow 4s linear infinite;
+  @include session-glow using ($tone) {
+    box-shadow: 0 0 0 2px $tone, 0 0 10px rgba($tone, .4), 0 0 20px rgba($tone, .2);
+  }
 }
 
 .session-item-agent-logo {
@@ -476,54 +475,5 @@ onUnmounted(() => {
 .session-item-agent-logo--person {
   @include person-avatar(18px);
   border-radius: inherit;
-}
-
-@keyframes rainbow-glow {
-  0% {
-    box-shadow:
-      0 0 0 2px #ff6b6b,
-      0 0 10px rgba(255, 107, 107, 0.4),
-      0 0 20px rgba(255, 107, 107, 0.2);
-  }
-  16.66% {
-    box-shadow:
-      0 0 0 2px #feca57,
-      0 0 10px rgba(254, 202, 87, 0.4),
-      0 0 20px rgba(254, 202, 87, 0.2);
-  }
-  33.33% {
-    box-shadow:
-      0 0 0 2px #48dbfb,
-      0 0 10px rgba(72, 219, 251, 0.4),
-      0 0 20px rgba(72, 219, 251, 0.2);
-  }
-  50% {
-    box-shadow:
-      0 0 0 2px #ff9ff3,
-      0 0 10px rgba(255, 159, 243, 0.4),
-      0 0 20px rgba(255, 159, 243, 0.2);
-  }
-  66.66% {
-    box-shadow:
-      0 0 0 2px #54a0ff,
-      0 0 10px rgba(84, 160, 255, 0.4),
-      0 0 20px rgba(84, 160, 255, 0.2);
-  }
-  83.33% {
-    box-shadow:
-      0 0 0 2px #5f27cd,
-      0 0 10px rgba(95, 39, 205, 0.4),
-      0 0 20px rgba(95, 39, 205, 0.2);
-  }
-  100% {
-    box-shadow:
-      0 0 0 2px #ff6b6b,
-      0 0 10px rgba(255, 107, 107, 0.4),
-      0 0 20px rgba(255, 107, 107, 0.2);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .session-item-agent-logo-wrap.streaming::before { animation: none; }
 }
 </style>

@@ -54,6 +54,43 @@ it('accepts manual HTTP input without consulting the Bot model', async () => {
   expect(f.runtime.stop).not.toHaveBeenCalled()
 })
 
+it('starts an idle manual follow-up on submission without waiting for a scheduler tick', async () => {
+  const { task, execution } = await f.create()
+  await f.run(task.id)
+  f.execute.mockClear()
+  f.runner.startPersonWork()
+  const body = { ...request(task.id, '继续补充来源'), execution_id: execution.id }
+  const result = await send(task.id, body)
+  expect(result).toMatchObject({
+    task: { execution_id: result.execution.id, execution_state: 'starting', running: true },
+    execution: { state: 'starting', session_id: execution.session_id }, pending: [],
+  })
+  await f.settle(task.id)
+  expect((await send(task.id, body)).execution.id).toBe(result.execution.id)
+  expect(f.execute).toHaveBeenCalledTimes(1)
+})
+
+it.each(['running', 'queued'])('keeps manual input in order when an earlier %s task needs the only slot', async state => {
+  const { task } = await f.create()
+  await f.run(task.id)
+  f.execute.mockClear()
+  const { settings, revision } = f.store.personSettings(1)
+  f.store.savePersonSettings(1, { ...settings, maxConcurrentTasks: 1 }, revision)
+  const blocker = await f.create()
+  if (state === 'running') active(blocker.execution.id)
+  f.runner.startPersonWork()
+  const result = await send(task.id, request(task.id, '继续补充来源'))
+  expect(result.execution.state).toBe('queued')
+  expect(result.pending.map(item => item.id)).toEqual([result.execution.id])
+  if (state === 'queued') {
+    await f.settle(blocker.task.id)
+    expect(f.execute).toHaveBeenCalledTimes(1)
+    expect(f.execute.mock.calls[0][0].sessionId).toBe(blocker.execution.session_id)
+  } else {
+    expect(f.execute).not.toHaveBeenCalled()
+  }
+})
+
 it('queues and executes attachments in the existing conversation after the prior turn finishes', async () => {
   const { task, execution } = await f.create()
   await f.run(task.id)
@@ -137,14 +174,16 @@ it('leaves Bot redirection intact and permits manual appends through the origina
   expect(f.store.listPersonTasks(1)).toHaveLength(1)
 })
 
-it('leaves explicit Bot stop control able to cancel pending manual followups', async () => {
+it('leaves stopping manual followups to the user', async () => {
   const { task, execution } = await f.create()
   active(execution.id)
   const followup = await send(task.id, request(task.id, '补充来源'))
   const tools = f.personTaskTools(1, task.session_id)
   const query: any = await tools.find(t => t.name === 'bot_tasks_query')!.execute({ task_id: task.id })
   const stopped: any = await tools.find(t => t.name === 'bot_task_control')!.execute({ task_ref: query.task.task_ref, action: 'stop' })
-  expect(stopped.ok).toBe(true)
+  expect(stopped.ok).toBe(false)
+  await f.tasks.applyPersonTask(1, { action: 'stop', task_id: task.id, execution_id: execution.id,
+    expected_revision: f.get(task.id).revision, idempotency_key: randomUUID() })
   await f.tasks.acknowledgePersonStop(f.store.getPersonExecution(1, execution.id))
   expect(f.store.getPersonExecution(1, execution.id).state).toBe('interrupted')
   expect(f.store.getPersonExecution(1, followup.execution.id).state).toBe('interrupted')
@@ -165,8 +204,7 @@ it('drains pending input when a manual stop reaches a worker already stopping af
   await f.runner.tickPersonWork()
   expect(f.execute).not.toHaveBeenCalled()
   expect(f.store.getPersonExecution(1, queued.execution.id).state).toBe('interrupted')
-  expect(f.runtime.deliver).toHaveBeenCalledTimes(1)
-  expect(f.runtime.deliver).toHaveBeenCalledWith(expect.objectContaining({ executionId: execution.id, stopRequested: true }))
+  expect(f.runtime.deliver).not.toHaveBeenCalled()
   const resumed = await send(task.id, request(task.id, '现在恢复审核'))
   expect(resumed.execution).toMatchObject({ session_id: execution.session_id, state: 'queued', stop_requested: 0 })
 })

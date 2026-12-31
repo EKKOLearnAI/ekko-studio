@@ -880,7 +880,7 @@ useKeyboard();
     backdrop-filter: none;
   }
 
-  :deep(.chat-input-area .input-wrapper) {
+  :deep(.chat-input-area :is(.input-wrapper, .queue-float-panel)) {
     background-color: var(--theme-input-bg, rgba(var(--bg-main-surface-rgb), 0.78));
     -webkit-backdrop-filter: var(--theme-input-filter, blur(10px) saturate(112%));
     backdrop-filter: var(--theme-input-filter, blur(10px) saturate(112%));

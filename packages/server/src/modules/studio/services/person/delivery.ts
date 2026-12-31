@@ -6,7 +6,7 @@ import type { PersonResultDelivery } from '../../public/person-runtime'
 import { personError } from '../../contracts/person'
 import { ownsPersonSession } from '../../contracts/person-session'
 import { getSession, getSessionDetail } from '../../repositories/session-store'
-import { personDb, getPersonExecution, getPersonTask, personTransaction } from '../../repositories/person-store'
+import { personDb, getPersonExecution, getPersonTask, personTransaction, personEvent } from '../../repositories/person-store'
 import { hasCommittedPersonTaskReturn, savePersonTaskReturn } from '../../repositories/person-return-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { personRuntime } from '../../public/person-runtime'
@@ -58,7 +58,7 @@ export function savePersonTaskOrigin(userId: number, taskId: string, supplied?: 
   if (!ownsPersonSession(userId, getSession(sessionId))) throw personError('Task conversation not found', 404)
   if (supplied && !ownsPersonSession(userId, getSession(supplied.sessionId))) throw personError('Invalid background task origin', 403)
   // UI actions and schedules use a bounded snapshot of the same account conversation.
-  const origin: PersonTaskOrigin = supplied ? { ...supplied, sessionId, turnSignal: undefined, returnExecutionId: undefined, acceptanceReturnId: undefined } : { sessionId, runId: '', messages: (getSessionDetail(sessionId)?.messages || [])
+  const origin: PersonTaskOrigin = supplied ? { ...supplied, sessionId, turnSignal: undefined, userTurnStartedAt: undefined, returnExecutionId: undefined, acceptanceReturnId: undefined } : { sessionId, runId: '', messages: (getSessionDetail(sessionId)?.messages || [])
     .filter(message => ['user','assistant'].includes(message.role) && !message.tool_calls?.length)
     .slice(-20).map(message => ({ role: message.role as 'user' | 'assistant', content: String(message.content || '').slice(0,6000) })) }
   const stage = personTaskStage(userId,taskId)
@@ -68,7 +68,9 @@ export function savePersonTaskOrigin(userId: number, taskId: string, supplied?: 
     .run(taskId, userId, JSON.stringify(origin))
 }
 /** Only the trusted task-detail entry supplies this input, inside the admission transaction. */
-export function savePersonManualFollowup(executionId: string, input: ContentBlock[]) {
+export function savePersonManualFollowup(run: PersonExecution, input: ContentBlock[]) {
+  const executionId = run.id
+  personEvent(run, 'user.followup', { input: input.map(block => block.type === 'text' ? block : { type: block.type, name: block.name }) })
   personDb().prepare("UPDATE person_deliveries SET origin_json=json_set(origin_json,'$.manualFollowup',json(?)) WHERE execution_id=?")
     .run(JSON.stringify({ executionId, input }), executionId)
 }
@@ -146,6 +148,7 @@ export function cancelPersonDelivery({userId,executionId,claimId,acceptanceRetur
 export function personDeliveryCurrent(userId: number, executionId: string, expectedReturnId?: string) {
   const run = getPersonExecution(userId, executionId)
   const task = getPersonTask(userId, run.task_id)
+  if (task.manual_control) return false
   const acceptance=botAcceptanceContext(run)
   if(acceptance?.kind==='verification' && (getPersonTask(userId,String(acceptance.development_task_id)).execution_id!==acceptance.development_execution_id || acceptance.verification_execution_id!==run.id))return false
   const flow = personRequirements(task).flow

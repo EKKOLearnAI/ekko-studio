@@ -3,8 +3,9 @@ import type { Message, Session } from '@/stores/hermes/chat'
 
 export const PERSON_TIMELINE_WINDOW_LIMIT = 300
 const key = (item: PersonTimelineItem) => `${item.kind}:${item.id}`
+const kindOrder = { message: 0, flow: 1, task: 2 }
 const compare = (a: PersonTimelineItem, b: PersonTimelineItem) => a.timestamp-b.timestamp
-  || Number(a.kind === 'flow')-Number(b.kind === 'flow')
+  || kindOrder[a.kind]-kindOrder[b.kind]
   || (a.kind === 'message' ? Number(a.id)-Number(b.id) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 function mergeFlows(current: PersonFlow[], incoming: PersonFlow[]) {
   const byId = new Map(current.map(flow => [flow.id,flow]))
@@ -46,6 +47,7 @@ export function applyPersonTimelinePage(target: Session, snapshot: PersonFlowSna
 /** A pushed recent snapshot updates matching cards without replacing older pages. */
 export function applyPersonFlowUpdate(target: Session, snapshot: PersonFlowSnapshot) {
   const previous = target.personFlows
+  if (previous && snapshot.history_cleared_at < previous.history_cleared_at) return
   if (!previous?.timeline) { target.personFlows=snapshot;return }
   const timeline = previous.timeline
   if (snapshot.history_cleared_at > previous.history_cleared_at) {
@@ -58,10 +60,22 @@ export function applyPersonFlowUpdate(target: Session, snapshot: PersonFlowSnaps
   const cards = mergeFlows(previous.cards || [],snapshot.flows).filter(flow => flow.creator_session_id === target.id
     && flow.state !== 'active' && (flow.created_at ?? 0) >= snapshot.history_cleared_at)
   let items = timeline.items.filter(item => item.kind !== 'flow' || updated.get(item.id)?.state !== 'active')
-  const known = new Set(items.filter(item => item.kind === 'flow').map(item => item.id))
+  // Title, summary and execution status change without moving the original card.
+  const tasks = new Map((snapshot.card_updates || []).flatMap(item =>
+    item.kind === 'task' && item.task?.session_id === target.id ? [[item.id, item.task] as const] : []))
+  items = items.map(item => {
+    const task = item.kind === 'task' && tasks.get(item.id)
+    if (!task || (item.task?.title === task.title && item.task.summary === task.summary
+      && item.task.agent === task.agent && item.task.state === task.state)) return item
+    return { ...item, task }
+  })
+  const known = new Set(items.map(key))
   if (!timeline.has_newer) {
     for (const item of snapshot.card_updates || []) {
-      if (!known.has(item.id) && (!timeline.has_more || !items.length || compare(item,items[0]) >= 0)) items.push(item)
+      if (item.kind === 'task' && !tasks.has(item.id)) continue
+      if (known.has(key(item)) || (timeline.has_more && items.length && compare(item,items[0]) < 0)) continue
+      known.add(key(item))
+      items.push(item)
     }
   }
   items.sort(compare)
@@ -83,6 +97,15 @@ export function applyPersonFlowUpdate(target: Session, snapshot: PersonFlowSnaps
   target.loadedMessageCount=items.length
   target.hasMoreBefore=target.personFlows.timeline!.has_more
   return live.length >= 150
+}
+
+/** The HTTP receipt and the socket notification may arrive in either order. */
+export function applyCreatedTaskCard(target: Session, item: PersonTimelineItem) {
+  if (item.kind !== 'task' || item.task?.session_id !== target.id) return
+  const snapshot = target.personFlows ?? { flows: [], active_flows: [], active_flow_count: 0, history_cleared_at: 0 }
+  if (item.timestamp < snapshot.history_cleared_at) return
+  if ((snapshot.timeline?.items ?? snapshot.card_updates)?.some(card => key(card) === key(item))) return
+  applyPersonFlowUpdate(target, { ...snapshot, card_updates: [item, ...(snapshot.card_updates || [])] })
 }
 
 /** A reconnect must not replace a cached older window with the newest page. */

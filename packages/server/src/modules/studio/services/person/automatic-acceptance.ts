@@ -9,7 +9,7 @@ import { requirePersonWorkspace } from './workspace'
 /** Persisted states are the outbox: a committed transition is never dispatched a second time. */
 export async function advanceAutomaticAcceptances() {
   const rows=personDb().prepare(`SELECT e.* FROM person_executions e JOIN person_acceptance a ON a.execution_id=e.id
-    JOIN session_tasks t ON t.id=e.task_id WHERE a.orchestration='bot_tasks'
+    JOIN session_tasks t ON t.id=e.task_id WHERE t.manual_control=0 AND a.orchestration='bot_tasks'
     AND json_extract(a.snapshot_json,'$.requirements.acceptance.progression')='automatic'
     AND a.state IN ('awaiting_dispatch','repair_required') AND e.state='finished' AND t.status='open'
     AND t.requirements_revision=e.requirements_revision
@@ -32,7 +32,7 @@ export async function advanceAutomaticAcceptances() {
     } catch (error) {
       // User stop, a manual transition or another scheduler already won the revision fence.
       const actual=getPersonTask(run.owner_user_id,run.task_id),current=getPersonAcceptance(run.id)
-      if (actual.execution_id!==run.id || actual.status!=='open' || current?.state!==receipt.state || !automaticAcceptance(current)) continue
+      if (actual.manual_control || actual.execution_id!==run.id || actual.status!=='open' || current?.state!==receipt.state || !automaticAcceptance(current)) continue
       personTransaction(() => {
         setPersonAcceptance(getPersonExecution(run.owner_user_id,run.id),'blocked',`Automatic acceptance could not advance: ${error instanceof Error ? error.message : String(error)}`)
         personDb().prepare("UPDATE person_deliveries SET state='pending',error='',updated_at=? WHERE execution_id=? AND state IN ('waiting','handled')").run(Date.now(),run.id)

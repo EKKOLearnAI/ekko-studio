@@ -7,6 +7,7 @@ import type { ContentBlock, SteeringOutcome } from '../contracts/runs/session'
 import type { AuthenticatedUser } from '../middleware/auth'
 
 export interface PersonModelCall {
+  purpose?: 'task_title'
   workspace?: string
   selection: PersonSelection
   messages: AgentMessage[]

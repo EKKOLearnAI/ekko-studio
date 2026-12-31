@@ -1,0 +1,17 @@
+// Session activity uses the same six colors on the list avatar and the Bot pane.
+// Each surface draws its own shadow so the glow stays inside split windows.
+@mixin session-glow {
+  $start: #ff6b6b;
+  @content($start);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rainbow-glow 4s linear infinite;
+  }
+  @keyframes rainbow-glow {
+    0%, 100% { @content($start); }
+    16.66% { @content(#feca57); }
+    33.33% { @content(#48dbfb); }
+    50% { @content(#ff9ff3); }
+    66.66% { @content(#54a0ff); }
+    83.33% { @content(#5f27cd); }
+  }
+}

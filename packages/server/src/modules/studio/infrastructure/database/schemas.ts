@@ -106,6 +106,8 @@ export const SESSION_TASKS_SCHEMA: Record<string, string> = {
   owner_user_id: 'INTEGER',
   bot_id: 'TEXT',
   revision: 'INTEGER NOT NULL DEFAULT 0',
+  manual_control: 'INTEGER NOT NULL DEFAULT 0',
+  manual_created: 'INTEGER NOT NULL DEFAULT 0',
   requirements_revision: 'INTEGER NOT NULL DEFAULT 0',
   requirements_json: "TEXT NOT NULL DEFAULT '{}'",
   selection_json: "TEXT NOT NULL DEFAULT '{}'",

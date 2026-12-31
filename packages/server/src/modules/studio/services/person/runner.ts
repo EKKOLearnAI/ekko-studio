@@ -3,6 +3,7 @@ import { executeBotVerification, keepsAcceptanceOpen, finishBotVerification, exp
 import { getPersonAcceptance, setPersonAcceptance, interruptPersonAcceptance, personAcceptanceSessions, recoverPersonAcceptances } from '../../repositories/person-acceptance-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { personRuntime } from '../../public/person-runtime'
+import { withoutProviderAccount } from '../../public/provider-account'
 import { personError } from '../../contracts/person'
 import { personExecutionSessionId } from '../../contracts/person-session'
 import type { PersonExecution, PersonInteraction } from '../../contracts/person'
@@ -29,6 +30,7 @@ import { advanceAutomaticAcceptances } from './automatic-acceptance'
 import { advancePersonRedirects, assertPersonRedirectConversation } from './task-redirection'
 import { recoverStageConfirmations, tickStageConfirmations, stopStageConfirmations } from './stage-confirmation'
 
+const MAX_ACTIVE_RUNS = 12
 const active = new Map<string, { run: PersonExecution; abort: AbortController }>()
 const busyTasks = new Set<string>()
 const coordinating = new Set<string>()
@@ -70,6 +72,10 @@ async function coordinate(run: PersonExecution, nativeId: string, questionText: 
   current(run)
   const question = addPersonInteraction(run.owner_user_id, run, nativeId, questionText.slice(0,4000), choices.slice(0,5), 'question')
   if (question.state !== 'pending') return
+  if (getPersonTask(run.owner_user_id, run.task_id).manual_control) {
+    setPersonExecution(current(run), 'waiting_user')
+    return
+  }
   setPersonExecution(current(run), 'waiting_person')
   let decision: { answer?: string; escalation?: string } | undefined
   const task = getPersonTask(run.owner_user_id, run.task_id)
@@ -91,6 +97,7 @@ async function coordinate(run: PersonExecution, nativeId: string, questionText: 
   current(run)
   const pending = personDb().prepare("SELECT id FROM person_interactions WHERE id=? AND revision=? AND state='pending'").get(question.id,question.revision)
   if (!pending) return
+  if (getPersonTask(run.owner_user_id, run.task_id).manual_control) return setPersonExecution(current(run), 'waiting_user')
   if (decision?.answer) await deliver(run, question, decision.answer, 'person')
   else {
     if (decision?.escalation) personDb().prepare("UPDATE person_interactions SET question=? WHERE id=? AND state='pending'").run(decision.escalation, question.id)
@@ -136,7 +143,7 @@ async function execute(run: PersonExecution, abort: AbortController) {
     // A new conversation needs its task brief; an existing one already has that context.
     const prompt = input
       ? corrected ? [{ type:'text' as const,text:`The user has replaced the previous requirements for this same task. Continue in this conversation using the complete current brief below. Earlier conflicting goals and decisions are superseded; preserve applicable context and artifacts.\n\n${personTaskPrompt(task,[])}` },...input]
-        : run.session_id === personExecutionSessionId(run.id) ? [{ type: 'text' as const, text: description }, ...input] : input
+        : !task.manual_control && run.session_id === personExecutionSessionId(run.id) ? [{ type: 'text' as const, text: description }, ...input] : input
       : description
     current(run)
     const executeTask = requirements.verification_for ? executeBotVerification : executePersonAcceptance
@@ -257,23 +264,45 @@ export async function tickPersonWork() {
       if (!fenced.changes) continue
       db.prepare("UPDATE person_interactions SET state='expired',revision=revision+1 WHERE execution_id=? AND state='pending'").run(run.id)
     }
-    const queued = db.prepare(`SELECT e.* FROM person_executions e JOIN session_tasks t ON t.id=e.task_id
-      WHERE e.state='queued' AND e.requirements_revision=t.requirements_revision
-      AND NOT EXISTS(SELECT 1 FROM person_task_redirects r WHERE r.task_id=t.id AND r.state IN ('waiting','cancelling')) ORDER BY e.created_at`).all() as unknown as PersonExecution[]
-    for (const next of queued) {
-      if (active.size >= 12) break
-      if (busyTasks.has(next.task_id)) continue
-      const count = Number((db.prepare("SELECT COUNT(*) AS n FROM person_executions WHERE owner_user_id=? AND state IN ('starting','running','waiting_person','waiting_user','waiting_approval','stopping')").get(next.owner_user_id) as { n: number }).n)
-      if (count >= personSettings(next.owner_user_id).settings.maxConcurrentTasks) continue
-      const claim = db.prepare("UPDATE person_executions SET state='starting',generation=generation+1,lease_until=?,updated_at=? WHERE id=? AND state='queued'").run(Date.now() + 90_000, Date.now(), next.id)
-      if (!claim.changes) continue
-      const run = getPersonExecution(next.owner_user_id, next.id)
-      const abort = personRunSignal(run)
-      active.set(run.id, { run, abort }); busyTasks.add(run.task_id)
-      void execute(run, abort)
-    }
+    dispatchQueuedPersonWork()
   } finally { ticking = false }
 }
+
+// A manual send can wake the normal FIFO dispatcher without waiting for the
+// scheduler's maintenance pass. Claim and reserve each slot synchronously.
+function dispatchQueuedPersonWork(requestedId?: string) {
+  if (active.size >= MAX_ACTIVE_RUNS) return
+  const db = personDb()
+  const queued = db.prepare(`SELECT e.id,e.task_id,e.owner_user_id FROM person_executions e JOIN session_tasks t ON t.id=e.task_id
+    WHERE e.state='queued' AND e.requirements_revision=t.requirements_revision
+    AND NOT EXISTS(SELECT 1 FROM person_task_redirects r WHERE r.task_id=t.id AND r.state IN ('waiting','cancelling'))
+    ORDER BY e.created_at,e.rowid`).all() as unknown as Pick<PersonExecution, 'id' | 'task_id' | 'owner_user_id'>[]
+  for (const next of queued) {
+    if (active.size >= MAX_ACTIVE_RUNS) break
+    if (busyTasks.has(next.task_id)) continue
+    const count = Number((db.prepare("SELECT COUNT(*) AS n FROM person_executions WHERE owner_user_id=? AND state IN ('starting','running','waiting_person','waiting_user','waiting_approval','stopping')").get(next.owner_user_id) as { n: number }).n)
+    if (count >= personSettings(next.owner_user_id).settings.maxConcurrentTasks) continue
+    const claim = db.prepare("UPDATE person_executions SET state='starting',generation=generation+1,lease_until=?,updated_at=? WHERE id=? AND state='queued'").run(Date.now() + 90_000, Date.now(), next.id)
+    if (!claim.changes) continue
+    const run = getPersonExecution(next.owner_user_id, next.id)
+    const abort = personRunSignal(run)
+    active.set(run.id, { run, abort }); busyTasks.add(run.task_id)
+    void execute(run, abort)
+    if (run.id === requestedId) return run
+  }
+}
+
+export function startQueuedPersonInput(executionId: string) {
+  if (!timer) return
+  try {
+    // Earlier work may belong to a different account than the HTTP caller.
+    return withoutProviderAccount(() => dispatchQueuedPersonWork(executionId))
+  } catch (error) {
+    // The input has already committed. A failed wake-up must not prompt a resend.
+    logger.warn(error, 'Person input dispatch deferred to scheduler')
+  }
+}
+
 export function startPersonWork() {
   if (timer) return
   // A lost native receipt cannot prove that a dispatched input was not delivered.

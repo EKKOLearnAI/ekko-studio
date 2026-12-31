@@ -1,3 +1,4 @@
+import { takeManualControl, abortManualReports, resumeForUserRequest } from './manual-control'
 import { initialPersonAcceptanceRequest, parsePersonAcceptance } from './acceptance-config'
 import { validateBotVerifier, queueBotVerification, cancelBotAcceptance, interruptBotVerification, botAcceptance, prepareBotAcceptanceDecision, recordBotAcceptanceDecision } from './bot-acceptance'
 import { interruptPersonAcceptance, personAcceptanceSessions } from '../../repositories/person-acceptance-store'
@@ -200,6 +201,11 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
     // Schedules can enqueue a new execution without changing the task revision.
     // Check the observed execution in the same transaction as the mutation.
     if (input.expected_execution_id !== undefined && input.expected_execution_id !== (task.execution_id || null)) throw personError('Execution changed; query the task again', 409)
+    if (task.manual_control && (origin || boundTask || !['stop','close','reopen'].includes(action))) {
+      if (boundTask || !['verify','record_acceptance','advance'].includes(action)) throw personError('The user controls this task',409)
+      resumeForUserRequest(task, origin)
+    }
+    if (action === 'stop' && input.manual_control === true && !origin && !boundTask) takeManualControl(task)
     const requirements = personRequirements(task)
     if (requirements.verification_for && !['stop','close','reopen'].includes(action)) throw personError('Continue the linked acceptance task for rechecks; its scope and Agent are fixed',409)
     const currentAcceptance=botAcceptance(task)
@@ -261,7 +267,8 @@ export async function applyPersonTask(userId: number, input: Record<string, unkn
     return { task: getPersonTask(userId, task.id) }
   })
   if (action === 'stop') {
-    abortCancelledPersonReturns(userId, result.task.id)
+    if (input.manual_control === true) abortManualReports(result.task)
+    else abortCancelledPersonReturns(userId, result.task.id)
     if (result.execution?.state === 'stopping') dispatchStop(result.execution)
   }
   return result

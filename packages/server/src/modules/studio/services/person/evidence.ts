@@ -34,10 +34,15 @@ export function eventEvidence(userId: number, execution: string, args: Record<st
 }
 
 // Keep older runs reachable without loading their entire (possibly multi-MB) outputs.
+const manualPreview = `(SELECT substr((SELECT group_concat(coalesce(json_extract(value,'$.text'),json_extract(value,'$.name')),' ')
+    FROM json_each(v.payload,'$.input')),1,400) FROM person_events v
+  WHERE v.owner_user_id=person_executions.owner_user_id AND v.execution_id=person_executions.id
+    AND v.kind='user.followup' ORDER BY v.id DESC LIMIT 1) AS manual_input`
+
 export function taskRunPage(userId: number, taskId: string, offset: number) {
   const runs = personDb()
     .prepare(
-      `SELECT id,state,requirements_revision,created_at,
+      `SELECT id,state,requirements_revision,created_at,${manualPreview},
       substr(output,1,500) AS output_preview, length(output) AS output_length
     FROM person_executions WHERE owner_user_id=? AND task_id=? AND insertion_phase!='injected'
     ORDER BY created_at DESC,rowid DESC LIMIT 6 OFFSET ?`,
@@ -51,7 +56,7 @@ export function executionDigest(userId: number, executionId: string) {
   // Project from the live record. Retraction, redirection and history clearing need no second cache.
   const result = db
     .prepare(
-      `SELECT id,state,requirements_revision,substr(output,1,210) AS result,
+      `SELECT id,state,requirements_revision,${manualPreview},substr(output,1,210) AS result,
       CASE WHEN length(output)>210 THEN substr(output,max(211,length(output)-209)) END AS ending,
       length(output) AS output_length,substr(error,1,180) AS error
     FROM person_executions WHERE owner_user_id=? AND id=?`,
@@ -88,6 +93,18 @@ export function executionDigest(userId: number, executionId: string) {
   return { ...result, actions, files, evidence: events.reverse() }
 }
 
+// Follow-ups can introduce a new subject without changing the original title.
+function matchTaskBriefs(userId: number, query: string, tasks: ReturnType<typeof listPersonTasks>) {
+  const ids = tasks.map(task => task.execution_id).filter((id): id is string => !!id)
+  const inputs = new Map<string, string>()
+  if (ids.length) {
+    const rows = personDb().prepare(`SELECT id,${manualPreview} FROM person_executions
+      WHERE owner_user_id=? AND id IN (SELECT value FROM json_each(?))`).all(userId, JSON.stringify(ids))
+    for (const row of rows) if (row.manual_input) inputs.set(String(row.id), String(row.manual_input))
+  }
+  return taskMatches(query, tasks, task => [task.title, inputs.get(task.execution_id || ''), task.summary.slice(0,300)].join(' '))
+}
+
 export function focusedTask(userId: number, sessionId: string, query: string) {
   const tasks = listPersonTasks(userId, '', 0, { sessionId, limit: 40 })
   // Rank the short title independently. A long description should not dilute
@@ -97,7 +114,7 @@ export function focusedTask(userId: number, sessionId: string, query: string) {
   const [match, other] =
     first && first.score !== titles[1]?.score && (first.score > 1 || first.overlap >= 0.5)
       ? titles
-      : taskMatches(query, tasks, (t) => t.title + ' ' + t.summary.slice(0, 300))
+      : matchTaskBriefs(userId, query, tasks)
   const task =
     match && match.score !== other?.score && (match.score > 1 || match.overlap >= 0.5)
       ? match.item
@@ -108,6 +125,7 @@ export function focusedTask(userId: number, sessionId: string, query: string) {
   return {
     task_id: task.id,
     title: task.title.slice(0, 120),
+    manual_control: task.manual_control || 0,
     status: task.status,
     execution_id: task.execution_id,
     record: executionDigest(userId, task.execution_id),

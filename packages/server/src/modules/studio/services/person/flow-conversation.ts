@@ -4,7 +4,7 @@ import { personDisplayMessages } from '../chat-run/person-display'
 import { isPersonSession, ownsPersonSession } from '../../contracts/person-session'
 import { getSessionMetadata } from '../../repositories/session-store'
 import { listPersonFlows, personFlowActivity } from '../../repositories/person-stage-store'
-import { readPersonTimeline, personTimelineFlowItem, PERSON_TIMELINE_PAGE_LIMIT } from '../../repositories/person-timeline'
+import { readPersonTimeline, personTimelineTasks, personTimelineFlowItem, PERSON_TIMELINE_PAGE_LIMIT } from '../../repositories/person-timeline'
 import type { SessionMessage } from '../../contracts/runs/session'
 import { withPersonTaskReturns } from '../../repositories/person-return-store'
 
@@ -16,9 +16,9 @@ export function personConversationFlows(userId: number, sessionId: string) {
   const flows = listPersonFlows(userId, sessionId)
   return {
     flows,
-    card_updates:flows.filter(flow => flow.creator_session_id === sessionId && flow.state !== 'active'
+    card_updates:[...personTimelineTasks(userId,session!), ...flows.filter(flow => flow.creator_session_id === sessionId && flow.state !== 'active'
       && flow.created_at >= (session!.history_cleared_at || 0) && flow.stages.some(stage => stage.session_id !== sessionId))
-      .map(flow => personTimelineFlowItem(flow,session!.history_revision || 0)),
+      .map(flow => personTimelineFlowItem(flow,session!.history_revision || 0))],
     ...personFlowActivity(userId, sessionId),
     history_cleared_at: session!.history_cleared_at || 0,
   }

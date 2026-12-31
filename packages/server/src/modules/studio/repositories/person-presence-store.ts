@@ -49,7 +49,7 @@ export function personHasExecutingTask(userId: number): boolean {
 export const PERSON_TASK_ACTIVITY_SQL = `EXISTS(SELECT 1 FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.state IN ('pending','queued','starting','running','stopping','waiting_person','waiting_user','waiting_approval'))
   OR EXISTS(SELECT 1 FROM person_task_redirects r WHERE r.task_id=t.id AND r.state IN ('waiting','cancelling'))
   OR EXISTS(SELECT 1 FROM person_deliveries d JOIN person_executions e ON e.id=d.execution_id WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND d.owner_user_id=t.owner_user_id AND d.state IN ('pending','queued'))
-  OR (t.status='open' AND EXISTS(SELECT 1 FROM person_acceptance a JOIN person_executions e ON e.id=a.execution_id WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id
+  OR (t.manual_control=0 AND t.status='open' AND EXISTS(SELECT 1 FROM person_acceptance a JOIN person_executions e ON e.id=a.execution_id WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id
     AND json_extract(a.snapshot_json,'$.requirements.acceptance.progression')='automatic'
     AND a.state IN ('pending','developing','awaiting_dispatch','repair_required')
     AND e.rowid=(SELECT MAX(rowid) FROM person_executions WHERE task_id=t.id)))`
@@ -58,7 +58,7 @@ export const PERSON_TASK_ACTIVITY_SQL = `EXISTS(SELECT 1 FROM person_executions 
 export const PERSON_TASK_RUNNING_SQL = `(${PERSON_TASK_ACTIVITY_SQL})
   OR EXISTS(SELECT 1 FROM person_acceptance_tasks l JOIN person_executions v ON v.task_id=l.verification_task_id
     WHERE l.development_task_id=t.id AND v.owner_user_id=t.owner_user_id AND v.state IN ('pending','queued','starting','running','stopping','waiting_person','waiting_user','waiting_approval'))
-  OR (t.status='open' AND EXISTS(SELECT 1 FROM person_acceptance a JOIN person_executions e ON e.id=a.execution_id WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id
+  OR (t.manual_control=0 AND t.status='open' AND EXISTS(SELECT 1 FROM person_acceptance a JOIN person_executions e ON e.id=a.execution_id WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id
     AND json_extract(a.snapshot_json,'$.requirements.acceptance.progression')='automatic'
     AND a.state IN ('verification_pending','awaiting_review')
     AND e.rowid=(SELECT MAX(rowid) FROM person_executions WHERE task_id=t.id)))`

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, realpath } from 'node:fs/promises'
 import { resolve, relative, isAbsolute } from 'node:path'
+import type { ContentBlock } from '../../contracts/runs/session'
 import type { PersonExecution, PersonTask, PersonTaskOrigin } from '../../contracts/person'
 import { personError } from '../../contracts/person'
 import { personRequirements } from '../../contracts/person-flow'
@@ -41,7 +42,7 @@ export async function validateBotVerifier(userId: number, task: PersonTask) {
   await validatePersonSelection(userId,config.verifier_selection)
 }
 /** Called inside the host operation transaction. First call creates a task; rechecks reuse it. */
-export function queueBotVerification(userId: number, task: PersonTask, origin?: PersonTaskOrigin) {
+export function queueBotVerification(userId: number, task: PersonTask, origin?: PersonTaskOrigin, manualInput?: ContentBlock[]) {
   const a=botAcceptance(task)
   if (!a) throw personError('No development result to verify',409)
   const {run,receipt,config}=currentParent(userId,a.execution_id)
@@ -66,7 +67,7 @@ export function queueBotVerification(userId: number, task: PersonTask, origin?: 
   // A review report must not inherit permission to remember the developer's final deliverable.
   savePersonTaskOrigin(userId,verifier.id,reviewerSession===task.session_id?origin?{...origin,memoryRequest:undefined}:undefined:{sessionId:reviewerSession,runId:origin?.runId || '',messages:[]})
   // Same logical task and preset; each round has a separate execution and native receipt.
-  const execution=enqueuePersonExecution(verifier)
+  const execution=enqueuePersonExecution(verifier, null, manualInput)
   const ordinal=receipt.attempt+1, now=Date.now()
   db.prepare("INSERT INTO person_acceptance_attempts(id,execution_id,ordinal,session_id,selection_json,state,created_at,updated_at,verification_execution_id,report_protocol) VALUES (?,?,?,?,?,'queued',?,?,?,'bot_review')")
     .run(randomUUID(),run.id,ordinal,execution.session_id,JSON.stringify(config.verifier_selection),now,now,execution.id)
@@ -122,9 +123,12 @@ export async function executeBotVerification(run: PersonExecution,input: Input,c
     const local=relative(await realpath(input.workspace),await realpath(directory));if(isAbsolute(local)||local==='..'||local.startsWith('../')||local.startsWith('..\\'))throw new Error('Evidence directory escaped workspace')
     parent()
     const previous=db.prepare("SELECT v.ordinal,v.raw_output,v.report_json,v.error FROM person_acceptance_attempts v JOIN person_acceptance a ON a.execution_id=v.execution_id WHERE a.cycle_id=? AND v.id!=? ORDER BY v.ordinal").all(receipt.cycle_id,attempt.id)
-    const prompt=botVerificationPrompt(JSON.parse(receipt.snapshot_json),receipt.worker_output,directory,previous)
+    const brief=botVerificationPrompt(JSON.parse(receipt.snapshot_json),receipt.worker_output,directory,previous)
+    // The immutable acceptance brief still governs a user-requested recheck.
+    const adjustment = run.input_json ? JSON.parse(run.input_json) as ContentBlock[] : undefined
+    const prompt = adjustment ? [{ type: 'text' as const, text: brief }, ...adjustment] : brief
     db.prepare("UPDATE person_acceptance_attempts SET state='running',report_protocol='bot_review',updated_at=? WHERE id=?").run(Date.now(),attempt.id)
-    const result=await bounded({...input,prompt,displayInput:prompt},receipt.deadline,parent,i=>personRuntime().execute({...i,purpose:'verification',onEvent(kind,payload){
+    const result=await bounded({...input,prompt,displayInput:adjustment || brief},receipt.deadline,parent,i=>personRuntime().execute({...i,purpose:'verification',onEvent(kind,payload){
       parent()
       if(kind==='run.started'&&typeof payload.run_id==='string'&&payload.run_id)db.prepare('UPDATE person_acceptance_attempts SET run_id=? WHERE id=?').run(payload.run_id,attempt.id)
       input.onEvent(kind,payload)
@@ -302,6 +306,7 @@ export function expireBotAcceptances() {
   const db=personDb(),rows=db.prepare("SELECT a.* FROM person_acceptance a JOIN person_executions e ON e.id=a.execution_id WHERE a.orchestration='bot_tasks' AND a.deadline>0 AND a.deadline<=? AND a.state NOT IN ('passed','failed','blocked','interrupted') AND e.rowid=(SELECT MAX(rowid) FROM person_executions WHERE task_id=a.task_id)").all(Date.now())
   for(const a of rows){
     const task=getPersonTask(Number(db.prepare('SELECT owner_user_id FROM person_executions WHERE id=?').get(a.execution_id)!.owner_user_id),String(a.task_id))
+    if (task.manual_control) continue
     cancelBotAcceptance(task,'Acceptance time budget exhausted; inspect and explicitly continue')
     setPersonAcceptance(getPersonExecution(task.owner_user_id,String(a.execution_id)),'blocked','Acceptance time budget exhausted; Bot did not finish the bounded workflow')
     db.prepare("UPDATE person_deliveries SET state='cancelled' WHERE execution_id=? AND state IN ('waiting','pending','queued')").run(a.execution_id)

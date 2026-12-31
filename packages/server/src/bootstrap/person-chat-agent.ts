@@ -13,6 +13,7 @@ import { createPersonTaskWait } from '../modules/studio/services/person/task-wai
 export function createPersonAgent(options: PersonChatAgentOptions) {
   let originMessages: PersonTaskOrigin['messages'] = []
   let currentUserInput = false
+  let userTurnStartedAt: number | undefined
   let taskWait: ReturnType<typeof createPersonTaskWait> | undefined
   const registry = new AgentToolRegistry()
   for (const tool of options.tools) registry.register({ definition: { name: tool.name, description: tool.description, parameters: tool.parameters }, async execute(args, context = {}) {
@@ -26,6 +27,7 @@ export function createPersonAgent(options: PersonChatAgentOptions) {
           choices: Array.isArray(args.choices) ? args.choices.map(String).slice(0, 5) : [], timeoutMs: 30 * 60_000 }) || '',
           instruction: 'Only an actual user response supplies a decision. An empty response is not approval.' }
       : await tool.execute(args, context.sessionId ? { sessionId: context.sessionId, runId: context.runId || '', messages: originMessages, turnSignal: context.signal,
+        userTurnStartedAt,
         ...(options.stage ? { stage:options.stage } : {}),
         ...(options.returnExecutionId ? { returnExecutionId: options.returnExecutionId, acceptanceReturnId: options.acceptanceReturnId } : {}),
         ...(memoryRequest ? { memoryRequest } : {}) } : undefined)
@@ -95,6 +97,7 @@ export function createPersonAgent(options: PersonChatAgentOptions) {
     requestBoundaryInterrupt: (request: AgentRuntimeBoundaryInterruptRequest) => runtime.requestBoundaryInterrupt(request),
     estimateContext: (input: AgentRuntimeRunInput) => runtime.estimateContext(isolated(input)),
     run: async (input: AgentRuntimeRunInput) => {
+      const startedAt = Date.now()
       options.beforeRequest?.()
       input.signal?.throwIfAborted()
       try {
@@ -106,6 +109,7 @@ export function createPersonAgent(options: PersonChatAgentOptions) {
       options.beforeRequest?.()
       input.signal?.throwIfAborted()
       currentUserInput = !options.returnExecutionId && Boolean(input.memoryInput?.messages.some(message => typeof message === 'string' || message.role === 'user'))
+      userTurnStartedAt = currentUserInput && !options.stage ? startedAt : undefined
       const current = input.messages.findLast(message => typeof message === 'string' || message.role === 'user')
       const query = typeof current === 'string' ? current : current?.content || ''
       const history = options.loadHistory?.(String(query)) || []

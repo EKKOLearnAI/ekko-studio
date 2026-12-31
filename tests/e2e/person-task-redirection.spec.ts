@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 
-async function setup(page: Page, failOnce = false) {
+async function setup(page: Page, { failOnce = false, idle = false } = {}) {
   const requests: Array<{ path: string; body: any }> = [], errors: string[] = [], resumes: string[] = []
   const channels: Array<(event: string, data: any) => void> = []
   const sessionId = 'person-task-original'
@@ -12,6 +12,10 @@ async function setup(page: Page, failOnce = false) {
   ]
   const task: any = { id: 'fixture-task', session_id: 'person-main-fixture', title: '查询厦门天气', summary: '查询厦门天气', status: 'open', revision: 1, requirements_revision: 0, execution_id: 'old', execution_state: 'running', running: true, selection_json: '{"runtime":"codex"}', completion_evidence: '', updated_at: 1 }
   const executions: any[] = [{ id: 'old', session_id: sessionId, state: 'running', created_at: 1, requirements_revision: 0 }]
+  if (idle) {
+    Object.assign(task, { status: 'completed', execution_state: 'finished', running: false })
+    executions[0].state = 'finished'
+  }
   let pending: any[] = []
   let insertion: { queueId: string; safe: boolean; phase: string } | undefined
   const session = () => ({ id: sessionId, title: task.title, profile: 'default', source: 'coding_agent', agent: 'codex', agent_mode: 'scoped', workspace: '/fixture', model: 'fixture-model', started_at: 1, last_active: 1 })
@@ -82,7 +86,12 @@ async function setup(page: Page, failOnce = false) {
         if (failOnce) { failOnce = false; return route.fulfill({ status: 409, json: { error: 'Task changed; query it again' } }) }
         const execution = { id: `append-${requests.length}`, session_id: sessionId, state: 'pending', created_at: requests.length + 1, requirements_revision: task.requirements_revision }
         executions.push(execution)
-        task.revision++; pending.push({ id: execution.id, input: body.input })
+        task.revision++
+        if (idle && requests.length === 1) {
+          execution.state = 'starting'
+          Object.assign(task, { status: 'open', execution_id: execution.id, execution_state: execution.state, running: true })
+          publish('run.peer_user_message', { message: { id: 3, role: 'user', content: body.input[0].text, timestamp: 1793669986, queued: false } })
+        } else pending.push({ id: execution.id, input: body.input })
         return route.fulfill({ json: { task, execution, pending } })
       }
       const execution = executions.find(e => e.id === (u.searchParams.get('execution_id') || task.execution_id))
@@ -113,6 +122,36 @@ async function setup(page: Page, failOnce = false) {
 async function verifyContinuousHistory(page: Page) {
   for (const text of ['帮我查下厦门的天气', '正在查询厦门天气，还没有完成。', '哦不查贵阳的吧', '贵阳天气已经查好了。']) await expect(page.locator('.message-list-shell').getByText(text, { exact: true })).toBeVisible()
 }
+
+test('releases the idle task composer on acceptance even while the detail refresh is delayed', async ({ page }) => {
+  const { requests, errors } = await setup(page, { idle: true })
+  let accept!: () => void
+  const sending = new Promise<void>(resolve => { accept = resolve })
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/studio/person/tasks/fixture-task/chat*', async route => {
+    await (route.request().method() === 'GET' ? delayed : sending)
+    await route.fallback()
+  })
+  const input = page.locator('textarea')
+  try {
+    await input.fill('继续查天气')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.locator('.send-button')).toHaveAttribute('aria-busy', 'true')
+    await expect(input).toHaveValue('继续查天气')
+    accept()
+    await expect(input).toHaveValue('', { timeout: 2000 })
+    await expect(input).toBeEditable()
+    await expect(page.locator('.task-chat-queue')).toHaveCount(0)
+    await expect(page.locator('.send-button--stop')).toBeVisible()
+    await expect(page.locator('.message-list-shell').getByText('继续查天气', { exact: true })).toBeVisible()
+    await input.fill('也查一下明天')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.locator('.task-chat-queue')).toContainText('也查一下明天')
+    expect(requests[1].body).toMatchObject({ execution_id: 'append-1', expected_execution_id: 'append-1', expected_revision: 2 })
+    expect(errors).toEqual([])
+  } finally { accept(); release() }
+})
 
 test('appends every manual task-detail message while preserving the running task, composer and history', async ({ page }) => {
   await page.setViewportSize({width:1280,height:1000})
@@ -168,7 +207,7 @@ test('task details offer safe insertion for eligible messages and show the waiti
 
 test('keeps the original corrective draft when a stale request is rejected', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  const { requests, errors } = await setup(page, true)
+  const { requests, errors } = await setup(page, { failOnce: true })
   await page.locator('textarea').fill('哦不查贵阳的吧')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => requests.length).toBe(1)

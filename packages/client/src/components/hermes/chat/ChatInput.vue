@@ -40,6 +40,9 @@ const dialog = useDialog()
 const { toolTraceVisible, toggleToolTraceVisible } = useToolTraceVisibility()
 
 const props = withDefaults(defineProps<{
+  recipientLabel?: string
+  addMenuOptions?: DropdownOption[]
+  sessionDrafts?: boolean
   modelLabel?: string
   modelDisabled?: boolean
   modelExpanded?: boolean
@@ -82,11 +85,14 @@ const props = withDefaults(defineProps<{
 })
 
 const composerSession = computed(() => props.draft ? null : chatStore.activeSession)
-const submitting = ref(false)
+const submissionKey = computed(() => props.sessionDrafts ? getActiveDraftSessionId() : '')
+const submissions = ref(new Set<string>())
+const submitting = computed(() => submissions.value.has(submissionKey.value))
 const showPermissionPopover = ref(false)
 
 const emit = defineEmits<{
   modelClick: [event: MouseEvent]
+  addAction: [key: string | number, pickFiles: () => void]
   voiceClick: []
   'update:reasoningEffort': [value: string]
   'update:permissionMode': [value: AgentPermissionMode]
@@ -193,6 +199,7 @@ const textareaRef = ref<HTMLTextAreaElement>()
 const commandDropdownRef = ref<HTMLDivElement>()
 const fileInputRef = ref<HTMLInputElement>()
 const attachments = ref<Attachment[]>([])
+const attachmentDrafts = new Map<string, Attachment[]>()
 const previewAttachment = ref<Attachment | null>(null)
 const pendingVideoFrameJobs = new Set<Promise<void>>()
 const isPreparingAttachments = ref(false)
@@ -576,8 +583,7 @@ function loadDraftForActiveSession() {
   inputText.value = sessionId ? readDraftMap()[sessionId] || '' : ''
 }
 
-function saveDraftForActiveSession(value: string) {
-  const sessionId = getActiveDraftSessionId()
+function saveDraft(value: string, sessionId = getActiveDraftSessionId()) {
   if (!sessionId) return
   const drafts = readDraftMap()
   if (value) {
@@ -632,10 +638,18 @@ function handleInputSettingsSelect(key: string | number) {
 }
 
 watch(inputText, (value) => {
-  if (props.persistDraft) saveDraftForActiveSession(value)
+  if (props.persistDraft) saveDraft(value)
 })
 
-watch(() => composerSession.value?.id, () => {
+watch(() => composerSession.value?.id, (id, previous) => {
+  if (props.sessionDrafts) {
+    if (previous && attachments.value.length) attachmentDrafts.set(previous, attachments.value)
+    attachments.value = id ? attachmentDrafts.get(id) ?? [] : []
+    if (id) attachmentDrafts.delete(id)
+    previewAttachment.value = null
+    slashActive.value = false
+    showReasoningEffort.value = false
+  }
   if (props.persistDraft) loadDraftForActiveSession()
   else inputText.value = props.initialText
   nextTick(() => {
@@ -961,13 +975,15 @@ function addFile(file: File) {
   })
   if (!isVideoFile(file)) return
 
+  const key = submissionKey.value
   let job: Promise<void>
   job = extractRepresentativeVideoFrames(file)
     .then((frames) => {
-      if (!attachments.value.some(attachment => attachment.id === id)) return
+      const target = key === submissionKey.value ? attachments.value : attachmentDrafts.get(key)
+      if (!target?.some(attachment => attachment.id === id)) return
       for (const frame of frames) {
-        attachments.value.push({
-          id: `${id}-frame-${attachments.value.length}`,
+        target.push({
+          id: `${id}-frame-${target.length}`,
           name: frame.name,
           type: frame.type,
           size: frame.size,
@@ -992,6 +1008,10 @@ function addFiles(files: File[]) {
   for (const file of files) addFile(file)
   if (files.length > 0) textareaRef.value?.focus()
 }
+
+const addMenuOpen = ref(false)
+watch(submissionKey, () => { addMenuOpen.value = false })
+const addLabel = computed(() => t(props.addMenuOptions ? 'common.add' : 'chat.attachFiles'))
 
 function handleAttachClick() {
   fileInputRef.value?.click()
@@ -1050,9 +1070,9 @@ function handleDrop(e: DragEvent) {
  * Refused on a phone, where taking focus raises the on-screen keyboard over the
  * conversation the user just opened.
  */
-function focusComposer() {
+function focusComposer(options?: FocusOptions) {
   if (isMobileViewport.value) return
-  nextTick(() => textareaRef.value?.focus())
+  nextTick(() => textareaRef.value?.focus(options))
 }
 
 function appendReview(sessionId: string, text: string): boolean {
@@ -1074,6 +1094,7 @@ function handleStop() {
 
 async function handleSend() {
   if (props.sendDisabled || submitting.value) return
+  const key = submissionKey.value
   if (isPreparingAttachments.value) {
     if (sendAwaitingAttachments) return
     sendAwaitingAttachments = true
@@ -1084,6 +1105,7 @@ async function handleSend() {
     } finally {
       sendAwaitingAttachments = false
     }
+    if (key !== submissionKey.value) return
   }
   const text = inputText.value.trim()
   if (!text && attachments.value.length === 0) return
@@ -1102,17 +1124,23 @@ async function handleSend() {
 
   const files = attachments.value.length > 0 ? [...attachments.value] : undefined
   if (props.submit) {
-    submitting.value = true
+    submissions.value.add(key)
     try {
       if (!await props.submit(text, files)) return
     } finally {
-      submitting.value = false
+      submissions.value.delete(key)
     }
   } else {
     chatStore.sendMessage(text, files)
   }
+  if (key !== submissionKey.value) {
+    // The shared Bot composer may already be editing another conversation.
+    saveDraft('', key)
+    attachmentDrafts.delete(key)
+    return
+  }
   inputText.value = ''
-  saveDraftForActiveSession('')
+  saveDraft('')
   previewAttachment.value = null
   attachments.value = []
   slashActive.value = false
@@ -1200,6 +1228,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  for (const [key, files] of attachmentDrafts) {
+    if (!submissions.value.has(key)) for (const file of files) URL.revokeObjectURL(file.url)
+  }
   document.removeEventListener('mousedown', onDocumentMousedown)
   window.removeEventListener('resize', syncViewport)
 })
@@ -1265,8 +1296,9 @@ function openAttachmentPreview(attachment: Attachment) {
         <span class="resize-handle-grip" aria-hidden="true" />
       </div>
 
-      <div v-if="showContextUsage" class="context-usage-row">
-        <span class="context-info" :class="{ 'context-warning': showContextLimit && usagePercent > 80 }">
+      <div v-if="showContextUsage || recipientLabel" class="context-usage-row" :class="{ 'with-recipient': recipientLabel }">
+        <span v-if="recipientLabel" role="status" class="composer-recipient" :title="recipientLabel">{{ recipientLabel }}</span>
+        <span v-if="showContextUsage" class="context-info" :class="{ 'context-warning': showContextLimit && usagePercent > 80 }">
           <template v-if="showSessionUsage">{{ t('chat.sessionUsage') }} </template>
           {{ formatTokens(totalTokens) }}
           <template v-if="showContextLimit">
@@ -1282,7 +1314,7 @@ function openAttachmentPreview(attachment: Attachment) {
             · {{ t('chat.contextRemaining') }} {{ formatTokens(remainingTokens) }}
           </template>
         </span>
-        <div v-if="showContextLimit && totalTokens != null" class="context-bar">
+        <div v-if="showContextUsage && showContextLimit && totalTokens != null" class="context-bar">
           <div
             class="context-bar-fill"
             :class="{
@@ -1364,6 +1396,7 @@ function openAttachmentPreview(attachment: Attachment) {
         v-model="inputText"
         :readonly="submitting"
         class="input-textarea"
+        :aria-label="recipientLabel"
         dir="auto"
         :style="textareaStyle"
         :placeholder="inputPlaceholder"
@@ -1377,16 +1410,23 @@ function openAttachmentPreview(attachment: Attachment) {
       <div class="input-toolbar">
         <!-- Bottom bar: attach + input settings + actions -->
         <div class="input-top-bar">
-          <NTooltip trigger="hover" :disabled="isMobileViewport">
-            <template #trigger>
-              <NButton quaternary size="tiny" @click="handleAttachClick" circle class="toolbar-icon-button" :aria-label="t('chat.attachFiles')">
-                <template #icon>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                </template>
-              </NButton>
-            </template>
-            {{ t('chat.attachFiles') }}
-          </NTooltip>
+          <NDropdown v-model:show="addMenuOpen" trigger="click" placement="top-start"
+            :disabled="!addMenuOptions" :options="addMenuOptions" :menu-props="() => ({ role: 'menu' })"
+            :node-props="option => ({ role: 'menuitem', 'aria-disabled': option.disabled ? 'true' as const : undefined })"
+            @select="key => emit('addAction', key, handleAttachClick)">
+            <NTooltip trigger="hover" :disabled="isMobileViewport || addMenuOpen">
+              <template #trigger>
+                <NButton quaternary size="tiny" circle class="toolbar-icon-button" :aria-label="addLabel"
+                  :aria-haspopup="addMenuOptions ? 'menu' : undefined" :aria-expanded="addMenuOptions ? addMenuOpen : undefined"
+                  @click="!addMenuOptions && handleAttachClick()">
+                  <template #icon>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  </template>
+                </NButton>
+              </template>
+              {{ addLabel }}
+            </NTooltip>
+          </NDropdown>
 
           <slot name="after-attach" />
 
@@ -1610,7 +1650,8 @@ function openAttachmentPreview(attachment: Attachment) {
             class="send-button"
             :class="{ 'send-button--stop': sendButtonIsStop }"
             :disabled="sendButtonIsStop ? (stopDisabled || stopPending) : !canSend || sendDisabled || submitting"
-            :aria-busy="sendButtonIsStop && stopPending"
+            :loading="!!stopControl && submitting"
+            :aria-busy="sendButtonIsStop ? stopPending : !!stopControl && submitting"
             :aria-label="sendButtonIsStop ? t('chat.stop') : t('chat.send')"
             @click="sendButtonIsStop ? handleStop() : handleSend()"
           >
@@ -2000,6 +2041,18 @@ function openAttachmentPreview(attachment: Attachment) {
   border-bottom: var(--border-width, 1px) solid rgba(var(--text-primary-rgb), 0.06);
   color: $text-muted;
   cursor: default;
+}
+
+.context-usage-row.with-recipient { justify-content: flex-start; }
+.composer-recipient {
+  max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: $accent-primary; font-size: 12px; font-weight: 600;
+}
+.composer-recipient + .context-info {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline-start: calc(8px * var(--spacing-scale, 1));
+  border-inline-start: 1px solid $border-color;
 }
 
 .context-info {

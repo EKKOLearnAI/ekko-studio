@@ -140,6 +140,14 @@ export function initPersonTables(db: DatabaseSync): void {
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_person_committed_return
     ON person_task_returns(owner_user_id, execution_id, callback_return_id)
     WHERE callback_return_id IS NOT NULL`)
+  // Creation is permanent even when the Bot later resumes control. Recover
+  // pre-card manual tasks from their original, committed creation receipts.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_person_manual_cards'").get()) {
+    db.exec(`UPDATE session_tasks SET manual_created=1 WHERE (owner_user_id,id) IN (
+        SELECT owner_user_id,json_extract(result_json,'$.taskId') FROM person_operations
+        WHERE operation_key GLOB 'manual-create:*');
+      CREATE INDEX idx_person_manual_cards ON session_tasks(owner_user_id,session_id,created_at,id) WHERE manual_created=1;`)
+  }
   const executionColumns = db.prepare('PRAGMA table_info(person_executions)').all()
   if (!executionColumns.some(column => column.name === 'stop_requested')) migrateStopRequests(db)
   for (const [name, definition] of Object.entries({

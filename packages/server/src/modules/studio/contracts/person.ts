@@ -25,6 +25,8 @@ export interface PersonTaskOrigin {
   messages: AgentMessage[]
   /** Live tool call only. Discarded before persisting the dispatch. */
   turnSignal?: AbortSignal
+  /** Set by the host only on a live user message in the main conversation. */
+  userTurnStartedAt?: number
   returnExecutionId?: string
   /** Host identity for an acceptance decision returned after the initial worker callback. */
   acceptanceReturnId?: string
@@ -51,6 +53,7 @@ export interface PersonSettings {
   taskTimeoutMinutes: number
 }
 export interface PersonTask {
+  manual_control?: number
   id: string
   session_id: string
   session_title?: string

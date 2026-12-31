@@ -18,6 +18,7 @@ import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import ChatEmptyState from "./ChatEmptyState.vue";
 import VirtualMessageList from "./VirtualMessageList.vue";
 import MessageItem from "./MessageItem.vue";
 import { positionTaskPlansAtTurnEnd } from "@/utils/task-plan";
@@ -31,14 +32,15 @@ import { useProfilesStore } from "@/stores/hermes/profiles";
 import { useToolTraceVisibility } from "@/composables/useToolTraceVisibility";
 import { openSubagentStream, subagentIdFromToolCall } from "@/utils/hermes/subagent-stream";
 import { messageScrollPositionKey, rememberMessageScrollPosition } from "./message-scroll-position";
-import { chatSessionAgentAvatar, personAvatarAnimation, personAvatarStyle } from "@/utils/chat-agent-avatar";
+import { chatSessionAgentAvatar } from "@/utils/chat-agent-avatar";
 import { isCatalogCodingAgent, isPluginAgentId } from "@/utils/agent-catalog";
 import { parseThinking } from "@/utils/thinking-parser";
 import { groupCompletedToolsByRun } from "./tool-run-grouping";
 import { useMessageSelection } from './useMessageSelection';
 import type { MessageSelectionRow } from './message-selection';
 import { desktopBridge } from '@/utils/desktop-bridge';
-import type { PersonFlow } from '@/api/person';
+import type { PersonFlow, PersonTaskCard } from '@/api/person';
+import PersonTaskReturnCard from '../person/PersonTaskReturnCard.vue';
 import PersonFlowConversationCard from '../person/PersonFlowConversationCard.vue';
 import { personFlowMessageRows } from '../person/person-flow-message-rows';
 
@@ -46,19 +48,21 @@ const props = withDefaults(defineProps<{
   userLabel?: string
   hideToolCalls?: boolean
   hideRunUsage?: boolean
+  headerActivity?: boolean
   hideReasoning?: boolean
   activityLabel?: string
   approvalPortalToBody?: boolean
   scrollScope?: string
   selectionActionsTarget?: HTMLElement | null
   collaborations?: PersonFlow[]
+  taskCards?: PersonTaskCard[]
 }>(), {
   approvalPortalToBody: false,
   hideToolCalls: false,
   scrollScope: "chat",
   selectionActionsTarget: null,
 })
-const emit = defineEmits<{openCollaboration:[flow:PersonFlow]}>()
+const emit = defineEmits<{openCollaboration:[flow:PersonFlow]; openTaskCard:[task:PersonTaskCard]}>()
 
 usePageScriptRoot('chat', useTemplateRef<HTMLElement>('pageRoot'))
 const chatStore = useChatStore();
@@ -221,22 +225,12 @@ const userProfileName = computed(() => (
 ));
 const userProfileAvatar = computed(() => props.userLabel ? null : activeSessionProfile.value?.avatar || null);
 
-const emptyState = computed(() => {
-  const agent = assistantAgent.value;
-  return {
-    logo: agent.src,
-    alt: agent.label,
-    text: agent.label === "Hermes"
-      ? t("chat.emptyState")
-      : t("chat.emptyStateAgent", { agent: agent.label }),
-  };
-});
 const showEmptyConversation = computed(() => {
   const session = chatStore.activeSession;
   return !chatStore.isLoadingMessages && !isRunIndicatorActive.value
     && !!session && (session.messagesLoaded === true || session.isLocalOnly === true)
     && !session.hasMoreBefore
-    && chatStore.messages.length === 0 && !props.collaborations?.length && (session.messageTotal ?? session.messageCount ?? 0) === 0;
+    && chatStore.messages.length === 0 && !props.collaborations?.length && !props.taskCards?.length && (session.messageTotal ?? session.messageCount ?? 0) === 0;
 });
 
 function assistantMessageBody(message: Message): string {
@@ -316,7 +310,7 @@ const {
   supported: supportsMessageSelection, unavailable: selectionUnavailable, rows: selectionRows,
   start: startSelection, cancel: cancelSelection, toggle: toggleSelection, remove: deleteSelectedMessages,
 } = useMessageSelection(displayMessagesWithForkDivider);
-const messageRows = computed(() => personFlowMessageRows(selectionRows.value,props.collaborations || [],!chatStore.activeSession?.personFlows?.timeline && !!chatStore.activeSession?.hasMoreBefore));
+const messageRows = computed(() => personFlowMessageRows(selectionRows.value,props.collaborations || [],!chatStore.activeSession?.personFlows?.timeline && !!chatStore.activeSession?.hasMoreBefore, props.taskCards));
 const showDeleteConfirmation = ref(false);
 watch(selecting, value => { if (!value) showDeleteConfirmation.value = false; });
 const selectionMenu = ref({ show: false, x: 0, y: 0 });
@@ -456,7 +450,7 @@ const hasFloatingPrompt = computed(() => !!visibleApproval.value || !!visibleCla
 const virtualListPadding = computed(() => {
   if (queuedMessages.value.length > 0 && hasFloatingPrompt.value) return "20px 20px 380px";
   if (queuedMessages.value.length > 0 || hasFloatingPrompt.value) return "20px 20px 260px";
-  return "20px";
+  return props.headerActivity ? "12px" : "20px";
 });
 
 const activeSessionScrollKey = computed(() => {
@@ -839,10 +833,7 @@ defineExpose({
       @top-reach="handleTopReach"
     >
       <template #empty>
-        <div class="empty-state">
-          <img :src="emptyState.logo" :alt="emptyState.alt" class="empty-logo" :class="{ 'empty-logo--person': !!personAvatarAnimation(assistantAgent, 'idle') }" :style="personAvatarStyle(assistantAgent)" />
-          <p>{{ emptyState.text }}</p>
-        </div>
+        <ChatEmptyState :agent="assistantAgent" />
       </template>
       <template #before>
         <div v-if="showHistoryArchiveLink" class="history-archive-link-wrap">
@@ -860,6 +851,16 @@ defineExpose({
       </template>
       <template #item="{ message: row }">
         <PersonFlowConversationCard v-if="row.flow" :flow="row.flow" @open="emit('openCollaboration',$event)" />
+        <MessageItem
+          v-else-if="row.task"
+          :message="{ id: row.id, role: 'assistant', content: '', timestamp: row.task.created_at }"
+          :assistant-agent="assistantAgent"
+          read-only
+        >
+          <template #task-card>
+            <PersonTaskReturnCard :result="row.task" @open="emit('openTaskCard', $event)" />
+          </template>
+        </MessageItem>
         <div v-else @contextmenu="openSelectionMenu" @click.capture="handleSelectionRowClick($event, row)" :class="{
           'message-selection-row': selecting && row.group,
           'message-selection-user': selecting && row.group?.kind === 'message' && ['user', 'command'].includes(row.messages[0]?.role),
@@ -917,8 +918,8 @@ defineExpose({
       </template>
       <template #after>
         <Transition name="fade">
-        <div v-if="isRunIndicatorActive" class="streaming-indicator">
-          <LiveReasoningStatus
+        <div v-if="isRunIndicatorActive && (!headerActivity || chatStore.compressionState || chatStore.abortState || visibleToolCalls.length)" class="streaming-indicator" :class="{ 'streaming-indicator--compact': headerActivity }">
+          <LiveReasoningStatus v-if="!headerActivity"
             :deployment-session-id="chatStore.activeSessionId || ''"
             :agent="assistantAgent"
             :hide-reasoning="hideReasoning"
@@ -1296,7 +1297,6 @@ defineExpose({
 
 <style scoped lang="scss">
 @use "@/styles/variables" as *;
-@use "@/styles/person-avatar" as *;
 
 .message-list-shell {
   color: $text-primary;
@@ -1592,28 +1592,6 @@ defineExpose({
   transform: translateY(10px) scale(0.98);
 }
 
-.empty-state {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: $text-muted;
-  gap: calc(12px * var(--spacing-scale, 1));
-
-  .empty-logo {
-    width: 48px;
-    height: 48px;
-    object-fit: contain;
-    opacity: 0.25;
-    &--person { @include person-avatar(48px); opacity: 1; }
-  }
-
-  p {
-    font-size: calc(var(--font-size-base, 14px) * 14 / 14);
-  }
-}
-
 .history-loader-spinner {
   width: 14px;
   height: 14px;
@@ -1774,6 +1752,12 @@ defineExpose({
   padding: calc(4px * var(--spacing-scale, 1));
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.streaming-indicator--compact {
+  flex-basis: 34px;
+  height: 34px;
+  min-height: 34px;
 }
 
 .tool-calls-panel {
