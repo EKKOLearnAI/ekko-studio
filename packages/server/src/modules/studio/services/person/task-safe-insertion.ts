@@ -75,8 +75,10 @@ export function settlePersonSteering(run: PersonExecution, outcome: SteeringOutc
       // The only result will come from the active worker. Carry the new Bot context
       // or the trusted manual adjustment with that result, just as a new turn would.
       db.prepare(`UPDATE person_deliveries SET origin_json=(SELECT origin_json FROM person_deliveries WHERE execution_id=?),updated_at=?
-        WHERE execution_id=? AND state='waiting' AND EXISTS(SELECT 1 FROM person_deliveries WHERE execution_id=? AND state='waiting')`)
+        WHERE execution_id=? AND state IN ('waiting','cancelled') AND EXISTS(SELECT 1 FROM person_deliveries WHERE execution_id=? AND state IN ('waiting','cancelled'))`)
         .run(target.id, now, run.id, target.id)
+      const manual = db.prepare("SELECT payload FROM person_events WHERE owner_user_id=? AND execution_id=? AND kind='user.followup'").get(run.owner_user_id, target.id)
+      if (manual) personEvent(actual, 'user.followup', JSON.parse(String(manual.payload)))
       db.prepare("UPDATE person_deliveries SET state='cancelled',updated_at=? WHERE execution_id=? AND state='waiting'").run(now, target.id)
     } else if (outcome === 'unknown') {
       db.prepare("UPDATE person_executions SET state='failed',error=?,updated_at=? WHERE id=?").run(unconfirmed, now, target.id)

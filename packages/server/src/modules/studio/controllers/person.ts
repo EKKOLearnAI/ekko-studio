@@ -6,7 +6,7 @@ import { personError, personRevision, personText } from '../contracts/person'
 import { personSnapshot, configurePerson, addPersonProject, updatePersonProject, deletePersonProject } from '../services/person/service'
 import { personUser, personCapabilities, personModelCatalog } from '../services/person/catalog'
 import { personTaskChat } from '../services/person/task-chat'
-import { submitPersonTaskInput } from '../services/person/task-input'
+import { createManualTask, submitPersonTaskInput } from '../services/person/task-input'
 import { insertPersonTaskMessage, removePersonTaskMessage } from '../services/person/task-queue'
 import { applyPersonTask } from '../services/person/tasks'
 import { applyPersonSchedule } from '../services/person/schedules'
@@ -52,7 +52,10 @@ export const capabilities = (ctx: Context) => handle(ctx, async id => { await en
 export const modelCatalog = (ctx: Context) => handle(ctx, id => personModelCatalog(id))
 export const executionModelCatalog = (ctx: Context) => handle(ctx, id => personExecutionModelCatalog(id))
 export const tasks = (ctx: Context) => handle(ctx, (id, body) => ({ tasks: listPersonTasks(id, String(body.search || '').slice(0,200), Math.max(0, Number(body.offset) || 0), { sessionId: body.session_id ? requirePersonSession(id, String(body.session_id)).id : undefined, status: ['open','completed','closed'].includes(String(body.status)) ? String(body.status) : '', order: String(body.order || ''), limit: Number(body.limit) }) }))
-export const taskApply = (ctx: Context) => handle(ctx, (id, body) => applyPersonTask(id, body))
+export const taskApply = (ctx: Context) => handle(ctx, (id, body) => {
+  if (body.action === 'create_manual') return createManualTask(id, body)
+  return applyPersonTask(id, body)
+})
 export const flows = (ctx: Context) => handle(ctx,(id,body)=>({ flows:body.flow_id ? [getPersonFlow(id,personText(body.flow_id,'flow_id',100))] : listPersonFlows(id,String(body.session_id || ''),Math.max(0,Number(body.offset)||0)) }))
 export const flowApply = (ctx: Context) => handle(ctx,(id,body)=>body.action === 'create' ? createPersonFlow(id,body) : controlPersonFlow(id,body))
 export const flowConversation = (ctx: Context) => handle(ctx,id => personFlowConversation(id,ctx.params.id,ctx.query))

@@ -414,3 +414,41 @@ it('keeps waiting acknowledgements out of completion notices and App push envelo
   expect(foregroundNotification('run.completed',completed)).toMatchObject({kind:'completion'})
   expect(appEventEnvelope({...event,id:'result',payload:completed})).toMatchObject({display:{content:completed.output}})
 })
+
+it('can read a manual task and continue it from a new main-chat turn without replaying its result', async () => {
+  const { createManualTask } = await import('../../packages/server/src/modules/studio/services/person/task-input')
+  const { task } = await createManualTask(1, { session_id: 'person-main-1', agent_id: 'reviewer',
+    input: [{ type: 'text', text: '写入 42' }], idempotency_key: randomUUID() })
+  await f.run(task.id)
+  const previous = f.store.getPersonExecution(1, task.execution_id!)
+  const turn = async (content: string, resume: boolean) => {
+    const model = scripted((step, request) => {
+      if (step === 1) return { content: '', toolCalls: [call('bot_tasks_query', { task_id: task.id })] }
+      if (step === 2) {
+        const data = JSON.parse(String(request.messages.findLast(m => m.role === 'tool')?.content))
+        expect(data.task.allowed_actions).toContain('continue')
+        expect(data.latest_record.manual_input).toBe('写入 42')
+        if (resume) return { content: '', toolCalls: [call('bot_task_control', { action: 'continue', task_ref: data.task.task_ref, message: content })] }
+      }
+      return { content: 'ok', finishReason: 'stop' }
+    })
+    const agent = await chat.createPersonChatAgent(1,task.session_id)
+    const messages = [{ role:'user' as const, content }]
+    const result = await agent.run({messages, memoryInput: {messages}, modelClient:model.client,
+      signal:new AbortController().signal, toolContext:{sessionId:task.session_id}})
+    expect(result.steps.filter(step => step.type === 'tool').every(step => step.result.ok)).toBe(true)
+  }
+  await turn('上次写了什么？', false)
+  expect(f.get(task.id)).toMatchObject({manual_control:1,execution_id:previous.id})
+  expect(f.execute).toHaveBeenCalledOnce()
+  expect(f.runtime.deliver).not.toHaveBeenCalled()
+  await turn('请继续写入说明', true)
+  const next = f.store.getPersonExecution(1,f.get(task.id).execution_id!)
+  expect(next.id).not.toBe(previous.id)
+  expect(next.session_id).toBe(previous.session_id)
+  expect(f.get(task.id).manual_control).toBe(0)
+  await f.run(task.id)
+  await f.runner.tickPersonWork()
+  expect(f.runtime.deliver).toHaveBeenCalledOnce()
+  expect(f.runtime.deliver).toHaveBeenCalledWith(expect.objectContaining({executionId:next.id}))
+})

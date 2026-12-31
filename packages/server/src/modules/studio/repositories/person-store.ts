@@ -114,10 +114,16 @@ export function getPersonTask(userId: number, id: string): PersonTask {
   if (!task) throw personError('Task not found', 404)
   return task
 }
-export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; projectId?: string | null; activeOnly?: boolean } = {}): PersonTask[] {
+export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; projectId?: string | null; activeOnly?: boolean; manualSearch?: boolean } = {}): PersonTask[] {
   const filters = ['t.owner_user_id=?', 't.bot_id=?']
   const params: (string | number | null)[] = [userId, `person:${userId}`]
-  if (search) { filters.push('(instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0)'); params.push(search, search) }
+  if (search) {
+    const manual = options.manualSearch ? ` OR EXISTS(SELECT 1 FROM person_executions e JOIN person_events v ON v.execution_id=e.id AND v.owner_user_id=e.owner_user_id
+      WHERE e.task_id=t.id AND e.owner_user_id=t.owner_user_id AND v.kind='user.followup' AND instr(lower(v.payload),lower(?))>0)` : ''
+    filters.push(`(instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0${manual})`)
+    params.push(search, search)
+    if (manual) params.push(search)
+  }
   if (options.sessionId) { filters.push('t.session_id=?'); params.push(options.sessionId) }
   if (options.projectId !== undefined) {
     filters.push('t.session_id IN (SELECT id FROM sessions WHERE project_id IS ?)'); params.push(options.projectId)
@@ -128,13 +134,24 @@ export function listPersonTasks(userId: number, search = '', offset = 0, options
     FROM session_tasks t ${taskExecutionJoin} WHERE ${filters.join(' AND ')}
     ORDER BY t.updated_at ${options.order === 'oldest' ? 'ASC' : 'DESC'},t.id LIMIT ? OFFSET ?`).all(...params, Math.max(1, Math.min(100, Number(options.limit) || 20)), offset) as unknown as PersonTask[]
 }
-export function createPersonTask(userId: number, title: string, requirements: string, selection: PersonSelection, workspace: string, sessionId: string): PersonTask {
+export function createPersonTask(userId: number, title: string, requirements: string, selection: PersonSelection, workspace: string, sessionId: string, options: { manualTaskId?: string } = {}): PersonTask {
+  const id = options.manualTaskId ?? randomUUID()
   requirePersonSession(userId, sessionId)
-  const db = personDb(); const id = randomUUID(); const now = Date.now()
-  db.prepare(`INSERT INTO session_tasks(id,session_id,title,summary,owner_user_id,bot_id,requirements_json,selection_json,workspace,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, sessionId, title, requirements.slice(0,1000), userId, `person:${userId}`, JSON.stringify({ goal: requirements, creator_session_id: sessionId }), JSON.stringify(selection), workspace, now, now)
+  const db = personDb(); const now = Date.now()
+  db.prepare(`INSERT INTO session_tasks(id,session_id,title,summary,owner_user_id,bot_id,requirements_json,selection_json,workspace,created_at,updated_at,manual_created)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, sessionId, title, requirements.slice(0,1000), userId, `person:${userId}`, JSON.stringify({ goal: requirements, creator_session_id: sessionId }), JSON.stringify(selection), workspace, now, now, Number(!!options.manualTaskId))
   return getPersonTask(userId, id)
 }
+// A display-only rename must not invalidate a follow-up's expected revision
+// or change the task's ordering, permissions, requirements or execution.
+export function setManualTaskTitle(task: PersonTask, title: string) {
+  const result = personDb().prepare(`UPDATE session_tasks SET title=?
+    WHERE id=? AND owner_user_id=? AND session_id=? AND manual_created=1
+      AND title=? AND requirements_revision=? AND manual_control=1 AND status!='closed'`)
+    .run(title,task.id,task.owner_user_id,task.session_id,task.title,task.requirements_revision)
+  if (result.changes) personUpdated(task.owner_user_id)
+}
+
 export function updatePersonTask(userId: number, id: string, revision: number, requirements: string) {
   const changed = personDb().prepare(`UPDATE session_tasks SET summary=?, requirements_json=?,revision=revision+1,requirements_revision=requirements_revision+1,updated_at=?
     WHERE id=? AND owner_user_id=? AND bot_id=? AND revision=? AND status='open'`)
@@ -182,8 +199,9 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
       .run(id,task.id,'pending',JSON.stringify({ requirements, prior_inputs: priorInputs, input: input || [], requirements_revision: task.requirements_revision, developer_selection: JSON.parse(task.selection_json), workspace }),now,
         requirements.acceptance.orchestration || 'bot_tasks',carry ? previousAcceptance.cycle_id : id,carry ? previousAcceptance.attempt : 0,carry ? previousAcceptance.deadline : 0)
   }
-  personDb().prepare(`INSERT INTO person_deliveries(execution_id,owner_user_id,origin_json,updated_at)
-    SELECT ?,owner_user_id,${occurrence ? "json_remove(origin_json,'$.memoryRequest')" : 'origin_json'},? FROM person_task_origins WHERE task_id=?`).run(id, now, task.id)
+  personDb().prepare(`INSERT INTO person_deliveries(execution_id,owner_user_id,origin_json,updated_at,state)
+    SELECT ?,owner_user_id,${occurrence ? "json_remove(origin_json,'$.memoryRequest')" : 'origin_json'},?,?
+    FROM person_task_origins WHERE task_id=?`).run(id, now, task.manual_control ? 'cancelled' : 'waiting', task.id)
   personDb().prepare("UPDATE person_task_origins SET origin_json=json_remove(origin_json,'$.memoryRequest') WHERE task_id=?").run(task.id)
   return getPersonExecution(task.owner_user_id, id)
 }
@@ -293,7 +311,7 @@ export function personBackgroundPendingCount(sessionId: string, reportingExecuti
     JOIN session_tasks t ON t.id=e.task_id
     WHERE CASE WHEN json_valid(d.origin_json) THEN json_extract(d.origin_json,'$.sessionId') END=? AND d.execution_id!=?
       AND d.state IN ('waiting','pending','queued') AND e.state NOT IN ('interrupted','stopping')
-      AND t.status!='closed' AND t.requirements_revision=e.requirements_revision`)
+      AND t.manual_control=0 AND t.status!='closed' AND t.requirements_revision=e.requirements_revision`)
     .get(sessionId, reportingExecutionId) as { n: number }).n)
 }
 export function personTaskRunning(taskId: string): boolean {

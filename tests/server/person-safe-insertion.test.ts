@@ -103,9 +103,10 @@ it('offers safe insertion per manual input and rejects stale turns without falli
   expect(send).toHaveBeenCalledOnce()
   await finish()
   await f.runner.tickPersonWork()
-  expect(f.runtime.deliver).toHaveBeenCalledWith(expect.objectContaining({
-    executionId: execution.id, manualFollowup: { executionId: manual.execution.id, input: input.input },
-  }))
+  expect(f.runtime.deliver).not.toHaveBeenCalled()
+  const { executionDigest } = await import('../../packages/server/src/modules/studio/services/person/evidence')
+  expect(executionDigest(1,execution.id)).toMatchObject({ manual_input: 'Recheck the file' })
+  expect(f.get(task.id).manual_control).toBe(1)
 })
 
 it.each(['rejected', 'unknown'] as const)('handles %s native steering without duplicate delivery', async outcome => {

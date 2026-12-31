@@ -1,4 +1,4 @@
-import { afterEach,beforeEach,expect,it } from 'vitest'
+import { afterEach,beforeEach,expect,it,vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { acceptanceFixture,type AcceptanceFixture } from './fixtures/person-acceptance'
 
@@ -132,4 +132,111 @@ it('invalidates App conditional snapshots when history is cleared, including car
   expect(fresh.messagesCached).toBe(false)
   expect(fresh.personFlows!.timeline.history_revision).toBe(1)
   expect(fresh.personFlows!.cards).toEqual([])
+})
+
+it('generates one title asynchronously with the owning Bot and replaces the same card in place', async () => {
+  const { createManualTask } = await import('../../packages/server/src/modules/studio/services/person/task-input')
+  const { onPersonUpdated } = await import('../../packages/server/src/modules/studio/repositories/person-updates')
+  const body = { session_id: creator, agent_id: 'reviewer', idempotency_key: randomUUID(), input: [
+    { type: 'text', text: '帮我看看登录页面\n验证码老是超时' },
+    { type: 'file', name: '截图.png', path: '/private/example.png', context: 'private content' },
+  ] }
+  const current = f.store.personSettings(1,creator)
+  const { selection } = await import('./fixtures/person-acceptance')
+  f.store.savePersonSettings(1,{ ...current.settings,model:selection },current.revision,undefined,creator)
+  // An unavailable global default cannot interfere with the owning Bot's explicit model.
+  vi.mocked(f.runtime.modelConfig).mockResolvedValue({ default:'',default_provider:'',groups:[] })
+  const model = vi.mocked(f.runtime.model)
+  let resolve!: (title: string) => void
+  model.mockImplementation(async input => {
+    input.beforeRequest!()
+    return new Promise<string>(done => { resolve = done })
+  })
+  const [{ task, card: first }, replay] = await Promise.all([createManualTask(1,body), createManualTask(1,body)])
+  await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
+  expect(model).toHaveBeenCalledTimes(1)
+  expect(model.mock.calls[0][0]).toMatchObject({ purpose: 'task_title', selection, tools: [], maxSteps: 1,
+    messages: [{ role: 'user', content: '帮我看看登录页面\n验证码老是超时\n截图.png' }] })
+  expect(replay.card).toEqual(first)
+  expect(first.task?.title).toBe('帮我看看登录页面')
+  expect(first.task).toMatchObject({ agent: 'ekko', state: 'queued', summary: '帮我看看登录页面\n验证码老是超时\n截图.png' })
+  expect(JSON.stringify(first)).not.toContain('/private/')
+  expect(first.task).not.toHaveProperty('selection_json')
+  expect(page().personFlows.timeline.items).toEqual([first])
+  expect(page().messages).toEqual([])
+  expect(conversation.personConversationTimeline(1,peer).personFlows.timeline.items).toEqual([])
+  const updated = vi.fn()
+  const off = onPersonUpdated(updated)
+  try {
+    resolve('修复登录验证码超时')
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledWith(1))
+    const expected = { ...first, task: { ...first.task, title: '修复登录验证码超时' } }
+    expect(page().personFlows.timeline.items).toEqual([expected])
+    expect(conversation.personConversationFlows(1,creator)!.card_updates).toEqual([expected])
+    expect(f.get(task.id)).toMatchObject({ revision: task.revision, requirements_revision: task.requirements_revision, manual_control: 1 })
+    // Simulate a pre-card database where only the creation receipt survives.
+    f.db.exec('DROP INDEX idx_person_manual_cards; UPDATE session_tasks SET manual_created=0')
+    await f.reopen()
+    expect(page().personFlows.timeline.items).toEqual([expected])
+    expect((await createManualTask(1,body)).card).toEqual(expected)
+    expect(model).toHaveBeenCalledTimes(1)
+    expect(f.runtime.deliver).not.toHaveBeenCalled()
+  } finally { off() }
+})
+
+it.each(['timeout', 'renamed', 'invalid'])('keeps the original or edited title on %s', async mode => {
+  const { createManualTask } = await import('../../packages/server/src/modules/studio/services/person/task-input')
+  let resolve!: (title: string) => void
+  vi.mocked(f.runtime.model).mockImplementation(() => new Promise<string>(done => { resolve = done }))
+  const abort = new AbortController()
+  const timeout = vi.spyOn(AbortSignal,'timeout').mockReturnValue(abort.signal)
+  try {
+    const { task } = await createManualTask(1, { session_id:creator,agent_id:'reviewer',idempotency_key:randomUUID(),
+      input:[{type:'file',name:'说明书.pdf',path:'/private/notes.pdf'}] })
+    await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
+    if (mode === 'timeout') abort.abort()
+    if (mode === 'renamed') f.db.prepare('UPDATE session_tasks SET title=? WHERE id=?').run('人工标题',task.id)
+    resolve(mode === 'invalid' ? '一行\n两行' : '迟到的标题')
+    await new Promise(done => setImmediate(done))
+    expect(page().personFlows.timeline.items.map(item => item.task?.title)).toEqual([mode === 'renamed' ? '人工标题' : '说明书.pdf'])
+  } finally { timeout.mockRestore() }
+})
+
+it('paginates manual task cards alongside flows and messages, without creating cards for takeovers', async () => {
+  const { selection } = await import('./fixtures/person-acceptance')
+  const task = f.store.createPersonTask(1,'Original','Task goal',selection,f.workspace,creator)
+  f.db.prepare('UPDATE session_tasks SET manual_control=1 WHERE id=?').run(task.id)
+  const flow = await card(2000)
+  const msg = message(2000)
+  const ids = [randomUUID(), randomUUID()].sort()
+  for (const id of ids) {
+    f.store.createPersonTask(1,'Manual','Private brief',selection,f.workspace,creator,{ manualTaskId:id })
+    f.db.prepare('UPDATE session_tasks SET created_at=2000 WHERE id=?').run(id)
+  }
+  const seen:string[]=[]
+  let before:string|undefined
+  do {
+    const next=page(before,1).personFlows.timeline
+    seen.unshift(next.items[0].id)
+    before=next.before || undefined
+  } while (before)
+  expect(seen).toEqual([msg,flow,...ids])
+  const history=await import('../../packages/server/src/modules/studio/repositories/person-history-store')
+  history.clearPersonHistory(1,creator,0)
+  expect(page().personFlows.timeline.items).toEqual([])
+  expect(conversation.personConversationFlows(1,creator)!.card_updates).toEqual([])
+})
+
+it('keeps the initial card without a Bot model and never retries on replay', async () => {
+  const { createManualTask } = await import('../../packages/server/src/modules/studio/services/person/task-input')
+  vi.mocked(f.runtime.modelConfig).mockResolvedValue({ default:'',default_provider:'',groups:[] })
+  const body = { session_id:creator, agent_id:'reviewer', idempotency_key:randomUUID(),
+    input:[{type:'text',text:'修复登录问题'}] }
+  const first = await createManualTask(1,body)
+  await new Promise(done => setImmediate(done))
+  expect((await createManualTask(1,body)).card).toEqual(first.card)
+  expect(page().personFlows.timeline.items).toEqual([first.card])
+  expect(first.task).toMatchObject({title:'修复登录问题',manual_control:1,execution_state:'queued'})
+  expect(f.runtime.model).not.toHaveBeenCalled()
+  expect(f.runtime.deliver).not.toHaveBeenCalled()
 })

@@ -22,6 +22,14 @@ configurePersonRuntime({
     const { providerConfig } = resolveAgentGatewayModelConfigs({ ...config, provider: selection.provider, model: selection.model })
     const client = createModelClient(providerConfig, { fetch: createEkkoAuthorizedProviderFetch({ profile: selection.profile, provider: selection.provider, model: selection.model, accessToken: config.apiKey }) })
     const guarded = personBudgetedClient(client, input)
+    if (input.purpose === 'task_title') {
+      // One text request, with no Agent tool loop, history, memory or model retries.
+      const response = await guarded.create({
+        model: selection.model, signal: input.signal, maxTokens: 512,
+        messages: [{ role: 'system', content: input.systemPrompt }, ...input.messages],
+      })
+      return response.content
+    }
     const registry = new AgentToolRegistry()
     for (const tool of input.tools) registry.register({ definition: { name: tool.name, description: tool.description, parameters: tool.parameters }, async execute(args) {
       input.beforeRequest?.()

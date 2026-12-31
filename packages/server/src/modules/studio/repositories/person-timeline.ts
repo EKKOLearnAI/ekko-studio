@@ -1,9 +1,12 @@
-import { personError } from '../contracts/person'
-import { personDb } from './person-store'
+import { personError, type PersonTask } from '../contracts/person'
+import { personDb, taskExecutionJoin } from './person-store'
 import type { HermesMessageRow, HermesSessionRow } from './session-store'
 
 export const PERSON_TIMELINE_PAGE_LIMIT = 150
-export interface PersonTimelineItem { id: string; kind: 'message' | 'flow'; timestamp: number; cursor: string }
+type TaskCardSource = Pick<PersonTask, 'id' | 'session_id' | 'title' | 'summary' | 'created_at' | 'status'
+  | 'selection_json' | 'execution_selection_json' | 'execution_state'>
+type TaskCard = Pick<TaskCardSource, 'id' | 'session_id' | 'title' | 'summary' | 'created_at'> & { agent: string; state: string }
+export interface PersonTimelineItem { id: string; kind: 'message' | 'flow' | 'task'; timestamp: number; cursor: string; task?: TaskCard }
 interface TimelineRow { id: string; kind: number; at: number; sort_key: string }
 interface Cursor { at: number; kind: number; key: string; revision: number }
 const cursorFor = (row: TimelineRow, revision: number) => Buffer.from(JSON.stringify({ at: row.at, kind: row.kind, key: row.sort_key, revision })).toString('base64url')
@@ -11,6 +14,31 @@ const cursorFor = (row: TimelineRow, revision: number) => Buffer.from(JSON.strin
 export function personTimelineFlowItem(flow: { id: string; timeline_at?: number | null; updated_at: number }, revision: number): PersonTimelineItem {
   const timestamp = flow.timeline_at ?? flow.updated_at
   return { id:flow.id,kind:'flow',timestamp,cursor:cursorFor({ id:flow.id,kind:1,at:timestamp,sort_key:flow.id },revision) }
+}
+
+// Project the same title, brief, Agent and status as a Bot reply card. The
+// creation entry follows the task, so opening it resolves its latest session.
+export function personTimelineTaskItem(task: TaskCardSource, revision: number): PersonTimelineItem {
+  const { id, session_id, title, summary, created_at } = task
+  const { runtime } = JSON.parse(task.execution_selection_json || task.selection_json)
+  const state = task.status === 'closed' ? 'closed' : task.execution_state || 'idle'
+  return { id, kind: 'task', timestamp: created_at, cursor: cursorFor({ id, kind: 2, at: created_at, sort_key: id }, revision),
+    task: { id, session_id, title, summary, created_at, agent: runtime, state } }
+}
+
+// Push recently changed cards (including older tasks the user continued).
+// History pages always use creation order, independently of title or status.
+export function personTimelineTasks(userId: number, session: HermesSessionRow, page?: { limit: number; cursor?: Cursor }) {
+  const cursor = page?.cursor
+  const tasks = personDb().prepare(`SELECT t.id,t.session_id,t.title,t.summary,t.created_at,t.status,t.selection_json,
+      selected_execution.selection_json AS execution_selection_json,selected_execution.state AS execution_state
+    FROM session_tasks t ${taskExecutionJoin}
+    WHERE t.owner_user_id=? AND t.bot_id=? AND t.session_id=? AND t.manual_created=1 AND t.created_at>=?
+      ${cursor ? 'AND (t.created_at,2,t.id)<(?,?,?)' : ''}
+    ORDER BY ${page ? 't.created_at' : 't.updated_at'} DESC,t.id DESC LIMIT ?`)
+    .all(userId,`person:${userId}`,session.id,session.history_cleared_at || 0,
+      ...(cursor ? [cursor.at,cursor.kind,cursor.key] : []),page?.limit ?? 20) as unknown as TaskCardSource[]
+  return tasks.map(task => personTimelineTaskItem(task, session.history_revision || 0))
 }
 
 /** One bounded page of display references. Cards never become model messages. */
@@ -21,7 +49,7 @@ export function readPersonTimeline(userId: number, session: HermesSessionRow, be
     try {
       if (before.length > 512) throw new Error()
       cursor = JSON.parse(Buffer.from(before, 'base64url').toString('utf8'))
-      if (!cursor || !Number.isFinite(cursor.at) || ![0, 1].includes(cursor.kind) || typeof cursor.key !== 'string'
+      if (!cursor || !Number.isFinite(cursor.at) || ![0, 1, 2].includes(cursor.kind) || typeof cursor.key !== 'string'
         || !cursor.key.length || cursor.key.length > 100 || !Number.isSafeInteger(cursor.revision)) throw new Error()
     } catch { throw personError('Invalid timeline cursor') }
   }
@@ -40,7 +68,9 @@ export function readPersonTimeline(userId: number, session: HermesSessionRow, be
       AND EXISTS(SELECT 1 FROM person_stages s WHERE s.flow_id=f.id AND s.session_id!=f.creator_session_id)
     ORDER BY f.timeline_at DESC,f.id DESC LIMIT ?`)
     .all(userId,session.id,session.history_cleared_at || 0,...boundary,limit+1) as unknown as TimelineRow[]
-  const rows = [...messageRows,...flowRows].sort((a,b)=>b.at-a.at || b.kind-a.kind || (a.sort_key < b.sort_key ? 1 : a.sort_key > b.sort_key ? -1 : 0)).slice(0,limit+1)
+  const taskRows = personTimelineTasks(userId,session,{ limit:limit+1,cursor })
+    .map(item => ({ id:item.id,kind:2,at:item.timestamp,sort_key:item.id,item }))
+  const rows = [...messageRows,...flowRows,...taskRows].sort((a,b)=>b.at-a.at || b.kind-a.kind || (a.sort_key < b.sort_key ? 1 : a.sort_key > b.sort_key ? -1 : 0)).slice(0,limit+1)
   const selected = rows.slice(0,limit)
   const messageIds = selected.filter(row => row.kind === 0).map(row => row.id)
   const flowIds = selected.filter(row => row.kind === 1).map(row => row.id)
@@ -61,7 +91,7 @@ export function readPersonTimeline(userId: number, session: HermesSessionRow, be
   const hasMore = rows.length > limit
   return {
     messages:selected.slice().reverse().filter(row => row.kind === 0).map(row => byId.get(row.id)!),cards:flows,
-    timeline:{ items:selected.slice().reverse().map(row => ({ id:row.id,kind:row.kind === 0 ? 'message' : 'flow',timestamp:row.at,cursor:cursorFor(row,revision) } as PersonTimelineItem)),
+    timeline:{ items:selected.slice().reverse().map(row => 'item' in row ? row.item : ({ id:row.id,kind:row.kind === 0 ? 'message' : 'flow',timestamp:row.at,cursor:cursorFor(row,revision) } as PersonTimelineItem)),
       before:hasMore && selected.length ? cursorFor(selected.at(-1)!,revision) : null,has_more:hasMore,history_revision:revision,reset },
   }
 }
