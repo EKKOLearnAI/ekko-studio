@@ -33,14 +33,17 @@ export function loginURL(value?: string): string | undefined {
 
 type ControlProxies = { http?: string; https?: string }
 
+export function firstPacProxy(rules: string): string | undefined {
+  const match = /^(PROXY|HTTPS) +([a-z0-9._-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(rules.split(';')[0].trim())
+  if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) return
+  return (match[1].toUpperCase() === 'HTTPS' ? 'https://' : 'http://') + match[2] + ':' + match[3]
+}
+
 // Resolve each scheme separately. Honour DIRECT and never pass credentials,
 // unsupported proxy types or a different fallback from the PAC list to Go.
 export async function controlProxies(resolve: (url: string) => Promise<string>): Promise<ControlProxies> {
   async function proxyFor(scheme: string) {
-    const rules = await resolve(scheme + '://controlplane.tailscale.com').catch(() => '')
-    const match = /^(PROXY|HTTPS) +([a-z0-9._-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(rules.split(';')[0].trim())
-    if (!match || Number(match[3]) < 1 || Number(match[3]) > 65535) return
-    return (match[1].toUpperCase() === 'HTTPS' ? 'https://' : 'http://') + match[2] + ':' + match[3]
+    return firstPacProxy(await resolve(scheme + '://controlplane.tailscale.com').catch(() => ''))
   }
   // PAC discovery must not block the start button indefinitely.
   let timer: NodeJS.Timeout | undefined
