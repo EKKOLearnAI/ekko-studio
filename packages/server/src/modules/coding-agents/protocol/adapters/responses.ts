@@ -1,6 +1,7 @@
 import type { ReasoningCodec } from '../../../studio/public/model-reasoning-codec'
 // Shared Responses payload translation for Coding Agent provider proxies.
 import { createHash } from 'node:crypto'
+import { isToolArgumentObjectString } from '../../../studio/public/chat-tool-arguments'
 import { imageUrlToAnthropicSource, openAiImageUrl } from './multimodal'
 import { shouldPreserveReasoningContent } from './anthropic'
 
@@ -416,14 +417,14 @@ function toolSearchArguments(value: unknown): Record<string, unknown> {
   return safeJsonParse(String(value || '{}'))
 }
 
-function responseToolCall(name: unknown, argumentsValue: unknown, id: unknown, index: number, routes?: McpToolRoutes): any {
+function responseToolCall(name: unknown, argumentsValue: unknown, id: unknown, index: number, routes?: McpToolRoutes, cutOff = false): any {
   const rawName = String(name || 'tool')
   const callId = String(id || `call_${index}`)
   if (rawName === TOOL_SEARCH_NAME) {
     return {
       type: 'tool_search_call',
       call_id: callId,
-      status: 'completed',
+      status: cutOff ? 'incomplete' : 'completed',
       execution: 'client',
       arguments: toolSearchArguments(argumentsValue),
     }
@@ -436,6 +437,7 @@ function responseToolCall(name: unknown, argumentsValue: unknown, id: unknown, i
     id: String(id || `fc_${index}`),
     call_id: callId,
     ...normalizeResponseFunctionCall(rawName, rawArguments, routes),
+    ...(cutOff ? { status: 'incomplete' } : {}),
   }
 }
 
@@ -973,6 +975,7 @@ function openAiChatReasoningText(message: any): string {
 export function openAiChatToResponses(data: any, target: ResponsesAdapterTarget): any {
   const choice = data?.choices?.[0] || {}
   const message = choice.message || {}
+  const hitOutputLimit = choice.finish_reason === 'length'
   const output: any[] = []
   const reasoningText = openAiChatReasoningText(message)
 
@@ -989,7 +992,7 @@ export function openAiChatToResponses(data: any, target: ResponsesAdapterTarget)
     output.push({
       type: 'message',
       id: `msg_${responseId(data)}`,
-      status: 'completed',
+      status: hitOutputLimit ? 'incomplete' : 'completed',
       role: 'assistant',
       content: [{ type: 'output_text', text: String(message.content), annotations: [] }],
     })
@@ -1002,6 +1005,7 @@ export function openAiChatToResponses(data: any, target: ResponsesAdapterTarget)
       call.id,
       output.length,
       target.mcpToolRoutes,
+      hitOutputLimit && !isToolArgumentObjectString(call.function?.arguments),
     ))
   }
 
@@ -1009,7 +1013,8 @@ export function openAiChatToResponses(data: any, target: ResponsesAdapterTarget)
     id: responseId(data),
     object: 'response',
     created_at: Number(data?.created || Math.floor(Date.now() / 1000)),
-    status: 'completed',
+    status: hitOutputLimit ? 'incomplete' : 'completed',
+    ...(hitOutputLimit ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
     model: target.model,
     output,
     usage: usageFromChat(data),
@@ -1020,6 +1025,7 @@ export function anthropicMessageToResponses(data: any, target: ResponsesAdapterT
   const output: any[] = []
   const textParts: string[] = []
   const reasoningParts: string[] = []
+  const hitOutputLimit = data?.stop_reason === 'max_tokens'
   const nativeReasoning = (data?.content || []).filter((block: any) => block?.type === 'thinking' || block?.type === 'redacted_thinking')
   for (const block of Array.isArray(data?.content) ? data.content : []) {
     if (block?.type === 'text' && block.text) textParts.push(String(block.text))
@@ -1032,6 +1038,8 @@ export function anthropicMessageToResponses(data: any, target: ResponsesAdapterT
         block.id,
         output.length,
         target.mcpToolRoutes,
+        // The input is already parsed, so only its position shows that it was cut off.
+        hitOutputLimit && block === data.content.at(-1),
       ))
     }
   }
@@ -1039,7 +1047,7 @@ export function anthropicMessageToResponses(data: any, target: ResponsesAdapterT
     output.unshift({
       type: 'message',
       id: `msg_${responseId(data)}`,
-      status: 'completed',
+      status: hitOutputLimit ? 'incomplete' : 'completed',
       role: 'assistant',
       content: [{ type: 'output_text', text: textParts.join('\n'), annotations: [] }],
     })
@@ -1057,7 +1065,8 @@ export function anthropicMessageToResponses(data: any, target: ResponsesAdapterT
     id: responseId(data),
     object: 'response',
     created_at: Math.floor(Date.now() / 1000),
-    status: 'completed',
+    status: hitOutputLimit ? 'incomplete' : 'completed',
+    ...(hitOutputLimit ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
     model: target.model,
     output,
     usage: usageFromAnthropic(data),

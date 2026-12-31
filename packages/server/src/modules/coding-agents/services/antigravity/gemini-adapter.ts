@@ -83,6 +83,9 @@ export function geminiToResponses(body: any): any {
     stream: false }
 }
 
+const hitOutputLimit = (response: any): boolean =>
+  response?.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens'
+
 /** Emit incremental Gemini chunks; never wait for a complete upstream answer. */
 export async function* responsesEventsToGemini(events: AsyncIterable<{ type: string; data: any }>): AsyncGenerator<string> {
   const calls = new Map<string, { name: string; arguments: string }>()
@@ -99,7 +102,8 @@ export async function* responsesEventsToGemini(events: AsyncIterable<{ type: str
       if (call) call.arguments += data.delta || ''
     }
     if (event.type === 'response.output_item.done' && data.item?.type === 'reasoning' && data.item.encrypted_content) yield chunk([{ thought: true, text: '', thoughtSignature: geminiSignature(data.item.encrypted_content) }])
-    if (event.type === 'response.output_item.done' && data.item?.type === 'function_call') {
+    // Gemini calls carry parsed arguments, so a call cut off by the output limit has no valid form.
+    if (event.type === 'response.output_item.done' && data.item?.type === 'function_call' && data.item.status !== 'incomplete') {
       const id = data.item.id || String(data.output_index)
       if (!emitted.has(id)) {
         const call = calls.get(id)
@@ -108,16 +112,17 @@ export async function* responsesEventsToGemini(events: AsyncIterable<{ type: str
         emitted.add(id)
       }
     }
-    if (event.type === 'response.completed') {
+    const cutOff = event.type === 'response.incomplete' && hitOutputLimit(data.response)
+    if (event.type === 'response.completed' || cutOff) {
       const response = data.response || data
       const usage = response.usage || {}
-      yield `data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: 'model', parts: [] }, finishReason: 'STOP' }], usageMetadata: {
+      yield `data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: 'model', parts: [] }, finishReason: cutOff ? 'MAX_TOKENS' : 'STOP' }], usageMetadata: {
         promptTokenCount: usage.input_tokens || 0, candidatesTokenCount: usage.output_tokens || 0, totalTokenCount: usage.total_tokens || 0,
         cachedContentTokenCount: usage.input_tokens_details?.cached_tokens, thoughtsTokenCount: usage.output_tokens_details?.reasoning_tokens,
       } })}\n\n`
       completed = true
     }
-    if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') {
+    if (event.type === 'response.failed' || (event.type === 'response.incomplete' && !cutOff) || event.type === 'error') {
       yield `data: ${JSON.stringify({ error: { code: 502, message: data.response?.error?.message || data.error?.message || 'Provider stream failed', status: 'UNAVAILABLE' } })}\n\n`
       completed = true
     }
@@ -126,7 +131,8 @@ export async function* responsesEventsToGemini(events: AsyncIterable<{ type: str
 }
 
 export function responsesToGemini(response: any): any {
-  if (response.error || response.status === 'failed' || response.status === 'incomplete') {
+  const cutOff = hitOutputLimit(response)
+  if (response.error || response.status === 'failed' || (response.status === 'incomplete' && !cutOff)) {
     throw Object.assign(new Error(response.error?.message || `Provider response ${response.status}`), { status: 502 })
   }
   const parts: any[] = []
@@ -135,7 +141,7 @@ export function responsesToGemini(response: any): any {
     if (item.type === 'message') for (const content of item.content || []) {
       if (typeof content.text === 'string') parts.push({ text: content.text })
     }
-    if (item.type === 'function_call') {
+    if (item.type === 'function_call' && item.status !== 'incomplete') {
       let args = item.arguments
       if (typeof args === 'string') {
         try { args = JSON.parse(args) } catch { throw Object.assign(new Error(`Provider returned malformed tool arguments for ${item.name}`), { status: 502 }) }
@@ -143,9 +149,9 @@ export function responsesToGemini(response: any): any {
       parts.push({ functionCall: { name: item.name, args: args || {} } })
     }
   }
-  if (!parts.length) throw Object.assign(new Error('Provider returned no text or function calls'), { status: 502 })
+  if (!parts.length && !cutOff) throw Object.assign(new Error('Provider returned no text or function calls'), { status: 502 })
   const usage = response.usage
-  return { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }],
+  return { candidates: [{ content: { role: 'model', parts }, finishReason: cutOff ? 'MAX_TOKENS' : 'STOP' }],
     ...(usage ? { usageMetadata: { promptTokenCount: usage.input_tokens,
       candidatesTokenCount: usage.output_tokens, totalTokenCount: usage.total_tokens,
       cachedContentTokenCount: usage.input_tokens_details?.cached_tokens,

@@ -239,3 +239,24 @@ it('blocks absent or deleted final replies without producing a replacement resul
   expect(resumed.stages[0].confirmation?.message_id).toBe(turn.id)
   expect(f.runtime.model).not.toHaveBeenCalled()
 })
+
+it('still rejects a stage reply that is incomplete for another reason',async()=>{
+  const flow=create(),turn=reply(flow,0,false)
+  f.db.prepare("UPDATE messages SET finish_reason='incomplete' WHERE id=?").run(turn.id)
+  await f.reopen();repair.recoverStageConfirmations()
+  expect(now(flow).stages[0].state).toBe('failed')
+})
+
+it('accepts a saved stage reply that was cut off at the output limit, including after a restart',async()=>{
+  const flow=create(),turn=reply(flow,0,false)
+  f.db.prepare("UPDATE messages SET finish_reason='length' WHERE id=?").run(turn.id)
+  await f.reopen();repair.recoverStageConfirmations()
+  expect(store.stageConfirmation(turn.context)).toMatchObject({message_id:turn.id,state:'pending'})
+  await repair.confirmPersonStage(1,turn.context)
+  expect(now(flow).current_position).toBe(1)
+  const next=reply(now(flow),1,false)
+  f.db.prepare("UPDATE messages SET finish_reason='length' WHERE id=?").run(next.id)
+  f.db.prepare('UPDATE person_stages SET completion_run_id=? WHERE id=?').run(next.run,next.context.stageId)
+  flows.recoverPersonStages()
+  expect(now(flow).stages[1]).toMatchObject({state:'completed',result_message_id:next.id})
+})

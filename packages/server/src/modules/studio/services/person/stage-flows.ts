@@ -303,7 +303,7 @@ export function recoverPersonStages() {
   const rows = db.prepare(`SELECT s.*,f.owner_user_id,f.generation FROM person_stages s JOIN person_flows f ON f.id=s.flow_id
     WHERE s.state='active' AND f.state IN ('active','failed') AND s.completion_run_id!=''`).all()
   for (const row of rows) {
-    const message = db.prepare("SELECT id FROM messages WHERE session_id=? AND run_marker=? AND role='assistant' AND finish_reason IN ('stop','end_turn','completed') AND COALESCE(tool_calls,'') IN ('','[]','null') ORDER BY id DESC LIMIT 1").get(row.session_id,row.completion_run_id)
+    const message = db.prepare("SELECT id FROM messages WHERE session_id=? AND run_marker=? AND role='assistant' AND finish_reason IN ('stop','end_turn','completed','length') AND COALESCE(tool_calls,'') IN ('','[]','null') ORDER BY id DESC LIMIT 1").get(row.session_id,row.completion_run_id)
     finishPersonStageTurn(Number(row.owner_user_id),{ flowId:String(row.flow_id),stageId:String(row.id),generation:Number(row.generation) },String(row.completion_run_id),message?.id,!!message)
   }
   // Existing installations may have retained failed deliveries as infinite retries.

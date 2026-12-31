@@ -1286,6 +1286,8 @@ export class CodingAgentRunManager {
     if (!agentSessionId) return
     const run = this.runs.get(agentSessionId)
     if (!run) return
+    // An incomplete response ends the turn too. Keep its text and release the session.
+    if (event.type === 'response.incomplete') event = { ...event, type: 'response.completed' }
     // The app-server streams both deltas and tool activity. The scoped proxy
     // accounts for usage separately and must not replay those same deltas.
     if (run.launch.agentId === 'codex' && run.launch.codexSteering && !run.acceptingPrintEvent) return

@@ -97,6 +97,7 @@ interface OpenAIResponsesResponse {
     output_tokens_details?: { reasoning_tokens?: number }
   }
   status?: string
+  incomplete_details?: { reason?: string } | null
   error?: {
     message?: string
   }
@@ -337,7 +338,8 @@ export function normalizeOpenAIResponsesResponse(response: OpenAIResponsesRespon
     ),
     toolCalls,
     usage: response.usage ? normalizeUsage(response.usage) : undefined,
-    finishReason: response.status,
+    // Name the output limit, so that callers can tell it from other incomplete responses.
+    finishReason: response.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens' ? 'length' : response.status,
     context: response.id ? { responseId: response.id } : undefined,
     raw: response,
   }

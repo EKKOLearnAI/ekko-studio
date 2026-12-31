@@ -149,3 +149,26 @@ it.each([false, true])('does not complete a cancelled turn on SIGINT (protocol c
   manager.stop(sessionId, { reportClosed: false })
   expect(await close(null, 'SIGINT')).toEqual([])
 })
+
+it('ends an observed Claude Code turn whose reply was cut off at the output limit', async () => {
+  const { manager } = start()
+  const terminal: any[] = []
+  const session = { messages: [], isWorking: false, events: [], queue: [] }
+  configureRunState({
+    applyResponseStreamEvent, flushResponseRunToDb, extractResponseText,
+    getChatRunServer: () => ({ emitExternalEvent: (_: string, event: string, payload: any) => { if (event.startsWith('run.')) terminal.push({ ...payload, event }) } }),
+    getOrCreateSession: () => session,
+    calcAndUpdateUsage: async () => ({}), updateContextTokenUsage: vi.fn(),
+    startWorkspaceRunCheckpoint: vi.fn(), completeWorkspaceRunCheckpoint: vi.fn(),
+  } as any)
+  const sessionId = randomUUID()
+  manager.start({
+    agentId: 'claude-code', mode: 'scoped', sessionId, agentSessionId: sessionId, workspaceDir: process.cwd(),
+    command: 'claude', args: [], shellCommand: '', profile: 'default', provider: '', model: '', permissionMode: 'ask',
+  } as any)
+  manager.handleResponseEvent(sessionId, { type: 'response.output_text.delta', data: { delta: 'cut off' } })
+  manager.handleResponseEvent(sessionId, { type: 'response.incomplete', data: { response: { id: 'r1', status: 'incomplete',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'cut off' }] }] } } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(terminal).toMatchObject([{ event: 'run.completed', output: 'cut off' }])
+})

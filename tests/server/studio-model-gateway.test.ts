@@ -413,6 +413,126 @@ it.each([
   if (status === 'incomplete') expect(events.at(-1).response.incomplete_details).toBeNull()
 })
 
+/** One upstream reply that stops at the output limit, optionally inside the arguments of a call. */
+function outputLimitReply(mode: string, stream: boolean, call: boolean) {
+  fixtures.mode = mode
+  const chat = mode === 'chat_completions'
+  const fn = (args: string) => ({ id: 'call-1', type: 'function', function: { name: 'read', arguments: args } })
+  const usage = chat ? { prompt_tokens: 9, completion_tokens: 2, total_tokens: 11, prompt_tokens_details: { cached_tokens: 4 } }
+    : { input_tokens: 5, output_tokens: 2, cache_read_input_tokens: 4 }
+  const message = chat
+    ? { id: 'reply', choices: [{ message: { role: 'assistant', content: 'cut off', ...(call ? { tool_calls: [fn('{"path":"a')] } : {}) }, finish_reason: 'length' }], usage }
+    : { id: 'reply', type: 'message', content: [{ type: 'text', text: 'cut off' }, ...(call ? [{ type: 'tool_use', id: 'call-1', name: 'read', input: {} }] : [])], stop_reason: 'max_tokens', usage }
+  const frames = chat ? [
+    { choices: [{ delta: { content: 'cut off' } }] },
+    ...(call ? [{ choices: [{ delta: { tool_calls: [{ index: 0, ...fn('{"path":"a') }] } }] }] : []),
+    { choices: [{ delta: {}, finish_reason: 'length' }] },
+    { choices: [], usage },
+  ] : [
+    { type: 'message_start', message: { id: 'reply', usage } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'cut off' } },
+    ...(call ? [
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'call-1', name: 'read', input: {} } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":"a' } },
+    ] : []),
+    { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 2 } },
+    { type: 'message_stop' },
+  ]
+  fixtures.respond = () => stream
+    ? new Response(frames.map(data => `data: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+    : Response.json(message)
+}
+
+const sseData = (wire: string) => wire.split('\n').filter(line => line.startsWith('data:') && !line.includes('[DONE]')).map(line => JSON.parse(line.slice(5)))
+const outputLimitPaths = ['chat_completions', 'anthropic_messages'].flatMap(mode => [false, true].map(stream => ({ mode, stream })))
+
+it.each(outputLimitPaths)('reports a $mode reply stopped at the output limit as incomplete (stream=$stream)', async ({ mode, stream }) => {
+  outputLimitReply(mode, stream, true)
+  const request = context({ model: 'deepseek/family/model', input: 'hi', stream })
+  await serveModelGateway(request, 'codex_responses', ['default'])
+  const wire = await readGatewayBody(request)
+  const events = stream ? sseData(wire) : []
+  const response = stream ? events.at(-1).response : JSON.parse(wire)
+  expect(response).toMatchObject({
+    status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+    output: [
+      { type: 'message', status: 'incomplete', content: [{ text: 'cut off' }] },
+      { type: 'function_call', call_id: 'call-1', name: 'read', status: 'incomplete' },
+    ],
+    // Clients read canonical usage, with cached tokens included in the input.
+    usage: { input_tokens: 9, input_tokens_details: { cached_tokens: 4 }, output_tokens: 2, total_tokens: 11 },
+  })
+  if (stream) {
+    expect(wire).toContain('event: response.incomplete\n')
+    expect(events.at(-1).type).toBe('response.incomplete')
+    expect(wire).not.toContain('response.completed')
+  }
+})
+
+it('keeps a finished call usable when a parallel call is cut off', async () => {
+  outputLimitReply('chat_completions', true, false)
+  const calls = ['{"path":"a"}', '{"path":"b'].map((args, index) => ({ index, id: `call-${index}`, function: { name: 'read', arguments: args } }))
+  fixtures.respond = () => new Response([{ choices: [{ delta: { tool_calls: calls } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }]
+    .map(data => `data: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+  const request = context({ model: 'deepseek/family/model', input: 'hi', stream: true })
+  await serveModelGateway(request, 'codex_responses', ['default'])
+  expect(sseData(await readGatewayBody(request)).at(-1).response.output).toMatchObject([
+    { call_id: 'call-0', status: 'completed' }, { call_id: 'call-1', status: 'incomplete' },
+  ])
+})
+
+it.each(outputLimitPaths)('keeps the shortened $mode answer and its usage for Ekko (stream=$stream)', async ({ mode, stream }) => {
+  outputLimitReply(mode, stream, false)
+  const { providerConfig } = resolveAgentGatewayModelConfigs({ provider: 'deepseek', model: fixtures.model,
+    baseUrl: 'http://localhost/api/ekko-studio/models/v1', apiKey: 'studio_model_fixture' })
+  const client = createModelClient(providerConfig, { fetch: async (_url, init) => {
+    const ctx = context(JSON.parse(String(init?.body)))
+    ctx.get = (name: string) => new Headers(init?.headers).get(name) || ''
+    await serveModelGateway(ctx, 'codex_responses', ['default'])
+    return new Response(await readGatewayBody(ctx), { headers: { 'content-type': stream ? 'text/event-stream' : 'application/json' } })
+  } })
+  const request = { model: fixtures.model, messages: [{ role: 'user' as const, content: 'hi' }] }
+  let response: any
+  if (stream) {
+    for await (const event of client.stream(request)) {
+      expect(event.type).not.toBe('error')
+      if (event.type === 'done') response = event.response
+    }
+  } else response = await client.create(request)
+  expect(response).toMatchObject({ content: 'cut off', finishReason: 'length',
+    usage: { inputTokens: 5, cacheReadTokens: 4, outputTokens: 2, totalTokens: 11 } })
+})
+
+it.each(outputLimitPaths)('answers Gemini clients with MAX_TOKENS for a cut-off $mode reply (stream=$stream)', async ({ mode, stream }) => {
+  outputLimitReply(mode, stream, true)
+  const request = context({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }] },
+    `/api/ekko-studio/models/v1beta/models/deepseek/family/model:${stream ? 'streamGenerateContent' : 'generateContent'}`)
+  await serveModelGateway(request, 'gemini_contents', ['default'])
+  expect(request.status).toBe(200)
+  const wire = await readGatewayBody(request)
+  const chunks = stream ? sseData(wire) : [JSON.parse(wire)]
+  // A Gemini call needs parsed arguments, so the unfinished one is left out.
+  expect(chunks.flatMap(chunk => chunk.candidates[0].content.parts)).toEqual([{ text: 'cut off' }])
+  expect(chunks.at(-1)).toMatchObject({ candidates: [{ finishReason: 'MAX_TOKENS' }],
+    usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 2, totalTokenCount: 11 } })
+})
+
+it.each(outputLimitPaths)('lets Codex finish its turn with a cut-off $mode reply (stream=$stream)', async ({ mode, stream }) => {
+  outputLimitReply(mode, stream, false)
+  const target = registerCodexProxyTarget({ profile: 'default', ownerUserId: 1, provider: 'deepseek', model: 'family/model',
+    baseUrl: fixtures.baseUrl, apiKey: 'upstream-secret', apiMode: mode as 'chat_completions', agentId: 'codex' })
+  try {
+    const request = context({ model: 'family/model', input: 'hi', stream })
+    request.get = (name: string) => name === 'authorization' ? `Bearer ${target.token}` : ''
+    await codexProxyResponses(request)
+    const wire = await readGatewayBody(request)
+    const response = stream ? sseData(wire).at(-1).response : JSON.parse(wire)
+    if (stream) expect(sseData(wire).at(-1).type).toBe('response.completed')
+    expect(response).toMatchObject({ status: 'completed', incomplete_details: null,
+      output: [{ content: [{ text: 'cut off' }] }], usage: { input_tokens: 9, output_tokens: 2 } })
+  } finally { revokeCodexProxyTarget(target.routeKey) }
+})
+
 it.each([false, true])('preserves DeepSeek reasoning through a Responses client tool continuation (stream=%s)', async stream => {
   const reasoning = '先读取文件，再判断结果。'
   const call = { id: 'call-1', type: 'function', function: { name: 'read', arguments: '{"path":"a"}' } }

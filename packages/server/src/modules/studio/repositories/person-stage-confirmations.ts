@@ -44,7 +44,7 @@ export function personStageWait(context: PersonStageContext): string {
 
 export function savedStageReply(sessionId: string, runId: string, messageId: unknown) {
   return personDb().prepare(`SELECT id,content FROM messages WHERE id=? AND session_id=? AND run_marker=? AND role='assistant'
-    AND finish_reason IN ('stop','end_turn','completed') AND COALESCE(tool_calls,'') IN ('','[]','null')`)
+    AND finish_reason IN ('stop','end_turn','completed','length') AND COALESCE(tool_calls,'') IN ('','[]','null')`)
     .get(String(messageId || ''),sessionId,runId)
 }
 export const stageReplyHash = (content: unknown) => createHash('sha256').update(String(content)).digest('hex')
