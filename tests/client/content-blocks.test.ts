@@ -25,6 +25,11 @@ describe('parseContentBlocks', () => {
     expect(parseContentBlocks('[{"no_type": true}]')).toBeNull()
     expect(parseContentBlocks('[1, 2, 3]')).toBeNull()
   })
+
+  it('returns null for JSON whose items have a type field of their own', () => {
+    expect(parseContentBlocks('[{"type":"function","function":{"name":"get_weather"}}]')).toBeNull()
+    expect(parseContentBlocks('[{"type":"text","label":"Name"},{"type":"date","label":"Birthday"}]')).toBeNull()
+  })
 })
 
 describe('blocksQueuePreview', () => {

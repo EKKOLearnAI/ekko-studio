@@ -26,9 +26,21 @@ export function parseMessageReference(content: string): ParsedMessageReference |
   }
 }
 
+const CONTENT_BLOCK_TYPES = new Set([
+  'image', 'image_url', 'input_image', 'file', 'input_file', 'input_audio',
+  'thinking', 'redacted_thinking', 'tool_use', 'tool_result',
+])
+
+/** Tells a stored content block from any other object that has a `type` field. */
+function isContentBlock(value: any): boolean {
+  if (value?.type === 'text' || value?.type === 'input_text') return typeof value.text === 'string'
+  return CONTENT_BLOCK_TYPES.has(value?.type)
+}
+
 /**
  * Parse a ContentBlock[] message content string. Returns null when the content
- * is plain text rather than a serialized block array.
+ * is plain text rather than a serialized block array, including text that is
+ * itself a JSON array.
  *
  * Hermes Agent stored some multimodal user messages via Python str(list),
  * e.g. [{'type': 'text'}, {'type': 'image_url', ...}]. Convert that legacy
@@ -40,7 +52,7 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] | null
 
   const parse = (value: string): ParsedContentBlock[] | null => {
     const parsed = JSON.parse(value)
-    return Array.isArray(parsed) && parsed.length > 0 && 'type' in parsed[0]
+    return Array.isArray(parsed) && parsed.some(isContentBlock)
       ? parsed as ParsedContentBlock[]
       : null
   }
