@@ -3697,6 +3697,11 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_51_1: "Faites glisser des bots depuis la barre latérale en écran partagé pour voir leurs messages en direct. La saisie et le workspace suivent le focus ; chaque bot garde son brouillon et ses pièces jointes. La disposition est réinitialisée au départ ou au rechargement. (#4166)",
+    new_0_8_51_2: "Créez et reprenez des tâches dans le chat du bot, puis rouvrez-les ou poursuivez-les depuis leurs cartes. La reprise arrête les rappels automatiques ; le bot peut reprendre sur nouvelle instruction. (#4166)",
+    new_0_8_51_3: "Des bots de projets différents peuvent porter le même nom. Supprimer un projet supprime ses bots, tâches, conversations et sa mémoire ; une activité en cours bloque la suppression et les fichiers du workspace et les autres bots restent intacts. (#4163)",
+    new_0_8_51_4: "Les panneaux de tâches et les espaces des discussions privées, de groupe et des bots s’ouvrent en superposition glissante à droite, sans rétrécir la conversation. (#4165)",
+    new_0_8_51_5: "L’aperçu PDF affiche les scans JPEG 2000, JBIG2 ou fax et les textes chinois, japonais et coréens sans police intégrée. Les gros scans peuvent prendre quelques secondes. (#4164)",
     new_0_8_50_1: "Si vous revenez sur une tâche passée, le bot peut répondre directement à partir des journaux d’exécution, des résultats des outils et des modifications de l’espace de travail auxquels il a accès. Cela évite de relancer inutilement la tâche. (#4126, #4154)",
     new_0_8_50_2: "Arrêter une tâche de bot annule aussi ses rapports d’échec en attente, y compris après un redémarrage. (#4130)",
     new_0_8_50_3: "L’insertion sécurisée reste disponible pendant tout le tour de Claude Code, même après le démarrage des outils. (#4131)",

@@ -3697,6 +3697,11 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_51_1: "Arraste bots da barra lateral para uma vista dividida com mensagens em tempo real. A entrada e o espaço de trabalho seguem o foco; cada bot mantém rascunho e anexos. O layout é reiniciado ao sair ou atualizar. (#4166)",
+    new_0_8_51_2: "Crie tarefas no chat do bot, assuma a execução e reabra ou continue pela ficha da tarefa. Ao assumir, os retornos automáticos param; o bot pode retomar com uma nova instrução. (#4166)",
+    new_0_8_51_3: "Bots de projetos diferentes podem ter o mesmo nome. Excluir um projeto remove seus bots, tarefas, conversas e memória; atividades em andamento bloqueiam a exclusão, e arquivos do espaço de trabalho e bots de outros projetos são mantidos. (#4163)",
+    new_0_8_51_4: "Painéis de tarefas e espaços de conversas individuais, em grupo e de bots abrem como sobreposições deslizantes à direita, sem reduzir a conversa principal. (#4165)",
+    new_0_8_51_5: "A prévia de PDF exibe digitalizações JPEG 2000, JBIG2 ou fax e texto chinês, japonês e coreano sem fontes incorporadas. Arquivos grandes podem levar alguns segundos. (#4164)",
     new_0_8_50_1: "Ao receber uma pergunta sobre uma tarefa anterior, o bot pode responder diretamente com base nos registros de execução, nos resultados das ferramentas e nas alterações do espaço de trabalho que tem permissão para consultar. Isso evita repetir a atribuição da tarefa. (#4126, #4154)",
     new_0_8_50_2: "Interromper uma tarefa do bot também cancela seus avisos de falha pendentes, inclusive após uma reinicialização. (#4130)",
     new_0_8_50_3: "A inserção segura continua disponível durante todo o turno do Claude Code, mesmo depois que as ferramentas começam a executar. (#4131)",
