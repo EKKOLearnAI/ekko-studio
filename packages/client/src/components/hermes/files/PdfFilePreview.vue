@@ -3,6 +3,7 @@ import { NSpin, NButton, NButtonGroup, NInputNumber } from 'naive-ui'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useI18n } from 'vue-i18n'
+import { deploymentUrl } from '@/utils/deployment-url'
 
 const MAX_PDF_PAGES = 500
 const props = defineProps<{ data: ArrayBuffer }>()
@@ -78,8 +79,13 @@ async function loadPdf(): Promise<void> {
     ])
     if (currentGeneration !== generation) return
     pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
+    const files = deploymentUrl(`/assets/pdfjs-${pdfjs.version}`)
     const task = pdfjs.getDocument({
       data: new Uint8Array(props.data.slice(0)),
+      // Needed for CJK text and for JPEG 2000, JBIG2 and fax images; copied in vite.config.ts.
+      cMapUrl: `${files}/cmaps/`,
+      wasmUrl: `${files}/wasm/`,
+      useWasm: false,
       disableAutoFetch: true,
       disableStream: false,
     })

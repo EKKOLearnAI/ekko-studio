@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import type { ProxyOptions } from 'vite'
-import { resolve } from 'path'
+import type { Plugin, ProxyOptions } from 'vite'
+import { cpSync, readFileSync } from 'fs'
+import { basename, resolve } from 'path'
 import pkg from './package.json'
 
 const FRONTEND_PORT = Number(process.env.HERMES_WEB_UI_FRONTEND_PORT || 8649)
@@ -30,12 +31,39 @@ function createProxyConfig(): ProxyOptions {
   }
 }
 
+// pdf.js loads its character maps and image decoders by URL at runtime, so Vite does not
+// see them. The version is part of the path because files in /assets are cached as immutable.
+// The WebAssembly decoders are left out: the server's Content-Security-Policy blocks them.
+function pdfjsFiles(): Plugin {
+  const source = resolve(__dirname, 'node_modules/pdfjs-dist')
+  const { version } = JSON.parse(readFileSync(resolve(source, 'package.json'), 'utf8'))
+  const target = `assets/pdfjs-${version}`
+  return {
+    name: 'studio-pdfjs-files',
+    configureServer({ config, middlewares }) {
+      const served = `${config.base}@fs/${source.replaceAll('\\', '/').replace(/^\//, '')}`
+      middlewares.use((req, _res, next) => {
+        req.url = req.url?.replace(`${config.base}${target}/`, `${served}/`)
+        next()
+      })
+    },
+    writeBundle({ dir }) {
+      const output = resolve(dir!, target)
+      cpSync(resolve(source, 'cmaps'), resolve(output, 'cmaps'), { recursive: true })
+      cpSync(resolve(source, 'wasm'), resolve(output, 'wasm'), {
+        recursive: true,
+        filter: file => /^wasm$|_nowasm_fallback\.js$|^LICENSE.*(JBIG2|OPENJPEG)$/.test(basename(file)),
+      })
+    },
+  }
+}
+
 export default defineConfig({
   root: 'packages/client',
   base: process.env.STUDIO_BASE_PATH || '/',
   // Concurrent test/dev servers must not replace each other's optimized Vue runtime.
   cacheDir: resolve(__dirname, process.env.HERMES_WEB_UI_VITE_CACHE_DIR || 'node_modules/.vite/client'),
-  plugins: [vue()],
+  plugins: [vue(), pdfjsFiles()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
