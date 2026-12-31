@@ -13,30 +13,45 @@ const KILL_GRACE_MS = 2_000
 export function terminateProcessTree(child: ChildProcess): void {
   const pid = child.pid
   if (!pid) return
-  if (process.platform === 'win32') {
-    execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, error => {
-      if (error) child.kill()
-    })
+  const windows = process.platform === 'win32'
+  // A group that never existed (ESRCH) has nothing to SIGKILL, and its id may be reused.
+  let groupGone = false
+  if (windows) {
+    // After the root exited its PID may belong to an unrelated process, so taskkill must not target it.
+    if (!hasExited(child)) {
+      execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: KILL_GRACE_MS }, error => {
+        if (error && !hasExited(child)) child.kill()
+      })
+    }
   } else {
-    signalProcessGroup(pid, 'SIGTERM')
+    groupGone = signalProcessGroup(pid, 'SIGTERM') === 'gone'
   }
   const forceTimer = setTimeout(() => {
-    if (process.platform !== 'win32') signalProcessGroup(pid, 'SIGKILL')
+    if (windows) {
+      // The taskkill callback may never fire; do not wait for it to stop a root that is still running.
+      if (!hasExited(child)) child.kill()
+    } else if (!groupGone) {
+      signalProcessGroup(pid, 'SIGKILL')
+    }
     child.stdout?.destroy()
     child.stderr?.destroy()
   }, KILL_GRACE_MS)
   child.once('close', () => {
     // Descendants with their own output can outlive the pipes. Once the group is
     // empty its id may be reused, so do not signal it again.
-    if (process.platform === 'win32' || !signalProcessGroup(pid, 0)) clearTimeout(forceTimer)
+    if (windows || signalProcessGroup(pid, 0) !== 'alive') clearTimeout(forceTimer)
   })
 }
 
-/** Returns false when the group has no processes left. */
-function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
+/** `gone` means no process group with this id exists (ESRCH). */
+function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): 'alive' | 'gone' | 'failed' {
   try {
-    return process.kill(-pid, signal)
-  } catch {
-    return false
+    return process.kill(-pid, signal) ? 'alive' : 'gone'
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'gone' : 'failed'
   }
 }
