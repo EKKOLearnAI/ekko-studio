@@ -1,3 +1,4 @@
+import { recordedPersonAgent } from '../../../../../../shared/person-task-agent'
 import { personAcceptanceInputSchema, personAcceptanceReportSchema } from '../../contracts/person-acceptance'
 import { canResumeManualTask } from './manual-control'
 import { executionDigest, taskRunPage } from './evidence'
@@ -6,7 +7,7 @@ import { botAcceptanceContext } from './bot-acceptance'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PersonTask, PersonTaskOrigin } from '../../contracts/person'
 import { personError } from '../../contracts/person'
-import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks } from '../../repositories/person-store'
+import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks, personSettings } from '../../repositories/person-store'
 import { applyPersonTask } from './tasks'
 import { continuePersonTask } from './task-chat'
 import { redirectPersonTask } from './task-redirection'
@@ -188,7 +189,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
       }
     },
   })
-  const query = define('bot_tasks_query', 'Search task titles, summaries and user follow-ups, including completed tasks; exact task_id for details. Query existing work before routing follow-ups. Use fresh task_ref/allowed_actions. For blocked collaboration tasks, query collaboration.flow_id with bot_flows_query and resume if permitted, then requery and continue this SAME task. A blocked state is not an ownership denial. assignable=true lists adoptable goals.', {
+  const query = define('bot_tasks_query', 'Search task titles, summaries and user follow-ups, including completed tasks; exact task_id for details. Report execution_agent for each run. Retries keep saved_agent even if its preset changed or was removed. Ask before creating a replacement task. Query existing work before routing follow-ups. Use fresh task_ref/allowed_actions. For blocked collaboration tasks, query collaboration.flow_id with bot_flows_query and resume if permitted, then requery and continue this SAME task. A blocked state is not an ownership denial. assignable=true lists adoptable goals.', {
     session_id: { ...text(100), description: 'Conversation filter.' },
     task_id: { ...text(100), type: ['string', 'null'], minLength: 0 }, search: { ...text(200), minLength: 0 }, offset: { type: 'integer', minimum: 0 }, assignable: { type: 'boolean' },
     execution_offset: { type: 'integer', minimum: 0, description: 'For task details follow next_execution_offset to read older runs, newest first.' },
@@ -197,6 +198,11 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
     const projectId = requirePersonSession(userId, currentSessionId).project_id ?? null
     if (args.assignable && projectId) return { tasks: [] }
     if (args.assignable) return { tasks: (listAssignablePersonGoals(userId, String(args.search || '')) as Snapshot[]).map(task => expose(task, true)) }
+    const presets = personSettings(userId).settings.agents
+    const describe = (task: PersonTask) => ({
+      ...expose(task, false, origin),
+      saved_agent: recordedPersonAgent(task.selection_json, presets),
+    })
     const taskId = String(args.task_id || '').trim()
     if (taskId) {
       const task = getPersonTask(userId, taskId)
@@ -212,12 +218,12 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
       } : null
       const config=requirements.acceptance
       return { latest_record: task.execution_id ? executionDigest(userId,task.execution_id) : undefined,
-        task: { ...expose(task, false, origin), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult },
+        task: { ...describe(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult },
         ...taskRunPage(userId,task.id,Number(args.execution_offset) || 0) }
     }
     const offset = Number(args.offset) || 0
     const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, projectId, manualSearch: true, sessionId: args.session_id ? requireProjectPeer(userId, currentSessionId, String(args.session_id)).id : undefined })
-    return { tasks: tasks.slice(0, 10).map(task => expose(task, false, origin)), next_offset: tasks.length > 10 ? offset + 10 : null }
+    return { tasks: tasks.slice(0, 10).map(describe), next_offset: tasks.length > 10 ? offset + 10 : null }
   })
   const create = define('bot_task_create', 'New background task for THIS role only, never message forwarding. Query existing work first: continue for same-direction additions/fixes; redirect for user corrections replacing a mistaken goal or approach, even if completed. Create only for an independent goal, an explicit separate-task request, or verified inability to continue (explain why). agent_id from bot_agents_list, or omit/use the conversation\'s bound execution Agent directly when configured. Starts unless start=false. Other roles: bot_flow_create. Explicit user requests to accept/review the deliverable (验收/复验, including visual quality) require acceptance.enabled=true, observable criteria and verifier_agent_id; writing self-check in goal alone does not enable it. The host independently verifies, repairs and blocks completion until passed. Omit for ordinary tasks or user opt-out. Check acceptance_enabled in receipt.', {
     acceptance: personAcceptanceInputSchema,

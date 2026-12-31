@@ -1,3 +1,4 @@
+import { recordedPersonAgent } from '../../../../../../shared/person-task-agent'
 import { personDb, listPersonTasks } from '../../repositories/person-store'
 import { asksAboutPriorWork, taskMatches } from '../task-relevance'
 
@@ -39,16 +40,21 @@ const manualPreview = `(SELECT substr((SELECT group_concat(coalesce(json_extract
   WHERE v.owner_user_id=person_executions.owner_user_id AND v.execution_id=person_executions.id
     AND v.kind='user.followup' ORDER BY v.id DESC LIMIT 1) AS manual_input`
 
+function executionRecord(row: Record<string, unknown> = {}) {
+  const { selection_json, ...record } = row
+  return { ...record, execution_agent: recordedPersonAgent(selection_json) }
+}
+
 export function taskRunPage(userId: number, taskId: string, offset: number) {
   const runs = personDb()
     .prepare(
-      `SELECT id,state,requirements_revision,created_at,${manualPreview},
+      `SELECT id,state,requirements_revision,selection_json,created_at,${manualPreview},
       substr(output,1,500) AS output_preview, length(output) AS output_length
     FROM person_executions WHERE owner_user_id=? AND task_id=? AND insertion_phase!='injected'
     ORDER BY created_at DESC,rowid DESC LIMIT 6 OFFSET ?`,
     )
     .all(userId, taskId, offset)
-  return { executions: runs.slice(0, 5), next_execution_offset: runs.length > 5 ? offset + 5 : null }
+  return { executions: runs.slice(0, 5).map(executionRecord), next_execution_offset: runs.length > 5 ? offset + 5 : null }
 }
 
 export function executionDigest(userId: number, executionId: string) {
@@ -56,7 +62,7 @@ export function executionDigest(userId: number, executionId: string) {
   // Project from the live record. Retraction, redirection and history clearing need no second cache.
   const result = db
     .prepare(
-      `SELECT id,state,requirements_revision,${manualPreview},substr(output,1,210) AS result,
+      `SELECT id,state,requirements_revision,selection_json,${manualPreview},substr(output,1,210) AS result,
       CASE WHEN length(output)>210 THEN substr(output,max(211,length(output)-209)) END AS ending,
       length(output) AS output_length,substr(error,1,180) AS error
     FROM person_executions WHERE owner_user_id=? AND id=?`,
@@ -90,7 +96,7 @@ export function executionDigest(userId: number, executionId: string) {
       AND f.type='object' ORDER BY e.id DESC LIMIT 8`,
     )
     .all(userId, executionId)
-  return { ...result, actions, files, evidence: events.reverse() }
+  return { ...executionRecord(result), actions, files, evidence: events.reverse() }
 }
 
 // Follow-ups can introduce a new subject without changing the original title.
