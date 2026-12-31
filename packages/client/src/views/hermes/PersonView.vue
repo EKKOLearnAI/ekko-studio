@@ -630,6 +630,7 @@ onBeforeRouteUpdate((to, from) => to.query.session === from.query.session || can
 onBeforeRouteLeave(() => canChangeContext())
 const chatInputRef = ref<InstanceType<typeof ChatInput> | null>(null)
 const taskChatRef = ref<InstanceType<typeof PersonTaskChat> | null>(null)
+const toolsRef = ref<InstanceType<typeof PersonWorkspaceFiles> | null>(null)
 const toolsOpen = ref(false)
 const toolsSession = computed(() => switchingConversation.value ? null
   : taskPanelOpen.value ? taskChatRef.value?.session : data.value?.session)
@@ -1030,7 +1031,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
             <template #trigger><NButton quaternary circle size="small" :disabled="busy || pending || settingsWrites > 0" :aria-label="t('chat.workspace')" :aria-expanded="showWorkspace" @click="openWorkspace"><FolderIcon /></NButton></template>
             {{ data?.settings.workspace || t('chat.workspace') }}
           </NTooltip>
-          <PersonWorkspaceFiles v-model:show="toolsOpen" panel-target="#person-tools-target" :reserved-width="taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0"
+          <PersonWorkspaceFiles ref="toolsRef" v-model:show="toolsOpen" panel-target="#person-tools-target" :reserved-width="taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0"
             :session-id="toolsSession?.id" :workspace="toolsSession?.workspace" :submit="submitTools"
             :active="data?.session?.id === selectedSessionId" @attach="attachToolFile" />
           <NPopconfirm v-model:show="showClearConfirm" :positive-text="t('common.confirm')" :negative-text="t('common.cancel')" :positive-button-props="{ loading: pending }" :disabled="!data?.can_clear || busy || pending || settingsWrites > 0" @positive-click="clearHistory">
@@ -1095,7 +1096,8 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
         </div>
       </NModal>
       <div v-if="!isNewConversation" class="person-chat-layout">
-      <div ref="chatSurface" class="person-chat-surface" :inert="isMobile && (taskPanelOpen || toolsOpen) || undefined">
+      <div ref="chatSurface" class="person-chat-surface" :inert="isMobile && (taskPanelOpen || toolsOpen) || undefined"
+        :style="{ '--person-task-overlay-width': !isMobile ? `${(taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0) + (toolsOpen ? toolsRef?.panelWidth || 0 : 0)}px` : '0px' }">
       <div v-if="data.session" class="person-chat-messages">
       <PersonTaskActivity :key="selectedSessionId" :session-id="selectedSessionId" :count="sessionStates.backgroundCount(selectedSessionId)" :agent-count="data.session.id === selectedSessionId ? data.active_agent_task_count : 0" :tasks="data.session.id === selectedSessionId ? data.active_tasks || data.tasks : []" :flows="flowSnapshot?.active_flows || []" :flow-count="flowSnapshot?.active_flow_count || 0"
         :avatar="chatSessionAgentAvatar(chatStore.activeSession)" :name="chatStore.activeSession?.title || undefined" :agents="data.settings.agents"
@@ -1118,6 +1120,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
       </div>
       </div>
       <PersonTaskChat v-if="taskPanelOpen" ref="taskChatRef" :inert="isMobile && toolsOpen || undefined"
+        :offset-end="toolsOpen ? toolsRef?.panelWidth || 0 : 0" :offset-animated="!toolsRef?.resizing"
         :loading="switchingConversation" :can-close="canChangeContext" :agents="data.settings.agents" :execution-id="chatExecutionId" :task-id="chatTaskId" :main-session-id="selectedSessionId" @close="closeTaskChat" />
       <div id="person-tools-target" class="person-tools-host" />
       </div>

@@ -3903,14 +3903,17 @@ watch(newChatRequested, (requested) => {
 }
 
 .chat-tool-panel {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 85;
   min-width: 320px;
   max-width: 100%;
   max-inline-size: 100%;
   box-sizing: border-box;
   background: var(--theme-card-bg, $bg-card);
   border-inline-start: var(--border-width, 1px) solid $border-color;
+  box-shadow: var(--overlay-shadow);
   display: flex;
   min-height: 0;
   overflow: visible;
@@ -3918,22 +3921,22 @@ watch(newChatRequested, (requested) => {
 
 .tool-panel-enter-active,
 .tool-panel-leave-active {
-  overflow: hidden;
   pointer-events: none;
-  will-change: width, min-width, opacity;
+  will-change: transform, opacity;
   transition:
-    width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.16s ease,
-    border-color 0.16s ease;
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.16s ease;
 }
 
 .tool-panel-enter-from,
 .tool-panel-leave-to {
-  width: 0 !important;
-  min-width: 0;
+  transform: translateX(100%);
   opacity: 0;
-  border-inline-start-color: transparent;
+}
+
+.tool-panel-enter-from:dir(rtl),
+.tool-panel-leave-to:dir(rtl) {
+  transform: translateX(-100%);
 }
 
 .chat-tool-resize-handle {
@@ -4017,12 +4020,8 @@ watch(newChatRequested, (requested) => {
 
 @media (max-width: $breakpoint-mobile) {
   .chat-tool-panel {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 70;
-    left: 0;
+    inset: 0;
+    z-index: 85;
     width: 100% !important;
     max-width: 100vw !important;
     max-inline-size: 100vw;
@@ -4034,24 +4033,6 @@ watch(newChatRequested, (requested) => {
 
   .chat-tool-resize-handle {
     display: none;
-  }
-
-  .tool-panel-enter-active,
-  .tool-panel-leave-active {
-    transition:
-      transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0.16s ease;
-  }
-
-  .tool-panel-enter-from,
-  .tool-panel-leave-to {
-    width: 100% !important;
-    transform: translateX(100%);
-  }
-
-  .tool-panel-enter-from:dir(rtl),
-  .tool-panel-leave-to:dir(rtl) {
-    transform: translateX(-100%);
   }
 }
 

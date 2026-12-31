@@ -4375,8 +4375,10 @@ export default defineComponent({ components: { CreateRoomForm } })
 }
 
 .group-workspace-panel {
-    position: relative;
-    flex: 0 0 auto;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 85;
     min-width: 320px;
     max-width: 100%;
     min-height: 0;
@@ -4384,26 +4386,27 @@ export default defineComponent({ components: { CreateRoomForm } })
     display: flex;
     background: var(--theme-card-bg, $bg-card);
     border-inline-start: var(--border-width, 1px) solid $border-color;
+    box-shadow: var(--overlay-shadow);
 }
 
 .tool-panel-enter-active,
 .tool-panel-leave-active {
-    overflow: hidden;
     pointer-events: none;
-    will-change: width, min-width, opacity;
+    will-change: transform, opacity;
     transition:
-        width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-        min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-        opacity 0.16s ease,
-        border-color 0.16s ease;
+        transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.16s ease;
 }
 
 .tool-panel-enter-from,
 .tool-panel-leave-to {
-    width: 0 !important;
-    min-width: 0;
+    transform: translateX(100%);
     opacity: 0;
-    border-inline-start-color: transparent;
+}
+
+.tool-panel-enter-from:dir(rtl),
+.tool-panel-leave-to:dir(rtl) {
+    transform: translateX(-100%);
 }
 
 .group-workspace-resize-handle {
@@ -4562,34 +4565,16 @@ export default defineComponent({ components: { CreateRoomForm } })
 
 @media (max-width: $breakpoint-mobile) {
     .group-workspace-panel {
-        position: absolute;
         inset: 0;
-        z-index: 70;
+        z-index: 85;
         width: 100% !important;
         min-width: 0;
         border-inline-start: none;
+        box-shadow: none;
     }
 
     .group-workspace-resize-handle {
         display: none;
-    }
-
-    .tool-panel-enter-active,
-    .tool-panel-leave-active {
-        transition:
-            transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-            opacity 0.16s ease;
-    }
-
-    .tool-panel-enter-from,
-    .tool-panel-leave-to {
-        width: 100% !important;
-        transform: translateX(100%);
-    }
-
-    .tool-panel-enter-from:dir(rtl),
-    .tool-panel-leave-to:dir(rtl) {
-        transform: translateX(-100%);
     }
 }
 
