@@ -1,4 +1,4 @@
-import { createPersonProject, hasProjectCollaboration, listPersonProjects, renamePersonProject } from '../../repositories/person-projects'
+import { createPersonProject, listPersonProjects, renamePersonProject, selectedPersonProject } from '../../repositories/person-projects'
 import { deletePersonProjectMemory, personMemories } from './memory'
 import { readPersonSession, personChatBusy } from './chat-agent'
 import { personError, personRevision, personText } from '../../contracts/person'
@@ -9,10 +9,11 @@ import { effectivePersonSettings, personModelSelection, personUser, validatePers
 import { validatePersonAgents } from './agents'
 import { isAbsolute } from 'node:path'
 import { normalizeDirectoryTarget, requireExistingWorkspaceDirectory } from '../workspace/directory'
-import { personHasPendingWork } from '../../repositories/person-history-store'
+import { deletePersonProjectHistory, personHasPendingWork } from '../../repositories/person-history-store'
 import { personConversationFlows } from './flow-conversation'
 import { personBackgroundTaskCount } from '../../repositories/person-presence-store'
-import { assertPersonBotNamesAvailable, projectPersonSessions } from '../../repositories/person-session-store'
+import { getChatRunServer } from '../../public/chat-run'
+import { logger } from '../../public/logging'
 
 export function addPersonProject(userId: number, name: unknown) {
   personUser(userId)
@@ -28,28 +29,24 @@ export function updatePersonProject(userId: number, projectId: unknown, name: un
   return project
 }
 
-export function deletePersonProject(userId: number, projectId: unknown) {
+export async function deletePersonProject(userId: number, projectId: unknown) {
   personUser(userId)
   const id = personText(projectId, 'project_id', 100)
   const result = personTransaction(() => {
     const db = personDb()
-    const project = db.prepare('SELECT id,name FROM person_projects WHERE owner_user_id=? AND id=?').get(userId, id)
-    if (!project) throw personError('Project not found', 404)
-    const sessions = projectPersonSessions(userId, id)
-    for (const session of sessions) {
-      if (personChatBusy(userId, session.id) || personHasPendingWork(userId, session.id) || hasProjectCollaboration(userId, session.id)) {
-        throw personError('Finish or stop active Bot work before deleting this project', 409)
-      }
-    }
-    assertPersonBotNamesAvailable(userId, null, sessions.map(session => session.title))
-    db.prepare("UPDATE sessions SET project_id=NULL, history_revision=history_revision+1 WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id=?")
-      .run(String(userId), id)
+    selectedPersonProject(userId, id)
+    const removed = deletePersonProjectHistory(userId, id, sessionId => personChatBusy(userId, sessionId))
     db.prepare('DELETE FROM person_projects WHERE owner_user_id=? AND id=?').run(userId, id)
-    return { deleted: true, id, moved_count: sessions.length }
+    return removed
   })
   deletePersonProjectMemory(userId, id)
   personUpdated(userId)
-  return result
+  const server = getChatRunServer()
+  for (const sessionId of result.sessionIds) {
+    try { await server?.disposeSession?.(sessionId) }
+    catch (error) { logger.warn(error, '[person] failed to dispose deleted session %s', sessionId) }
+  }
+  return { deleted: true, id, deleted_session_ids: result.botIds, deleted_tasks: result.deletedTasks }
 }
 
 export async function personSnapshot(userId: number, sessionId = '', options: { includeFlows?: boolean } = {}) {

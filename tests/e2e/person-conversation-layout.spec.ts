@@ -358,14 +358,14 @@ test('moves a Bot from its context menu and expands the destination project', as
   await expect(row).toBeHidden()
 })
 
-test('creates an empty project from the list menu, renames it, and deletes a project moving Bots to unassigned', async ({ page }) => {
+test('deletes all project Bots after confirmation and selects a surviving conversation', async ({ page }) => {
   const { sessions } = await setup(page)
   const projects = [{ id: 'design', name: '设计' }]
   Object.assign(sessions[1], { project_id: 'design', project_name: '设计' })
   let blockDelete = true
-  await page.route('**/api/studio/person/conversations', route => {
+  await page.route(url => url.pathname === '/api/studio/person/conversations', route => {
     if (route.request().method() !== 'GET') return route.fallback()
-    return route.fulfill({ json: { sessions, next_offset: null, projects } })
+    return route.fulfill({ json: { sessions, next_offset: null, projects, project_delete_mode: 'cascade' } })
   })
   await page.route('**/api/studio/person/projects', route => {
     if (route.request().method() !== 'POST') return route.fallback()
@@ -386,14 +386,16 @@ test('creates an empty project from the list menu, renames it, and deletes a pro
       return route.fulfill({ json: target })
     }
     if (route.request().method() === 'DELETE') {
+      expect(route.request().postDataJSON()).toEqual({ delete_bots: true })
       if (blockDelete) {
         blockDelete = false
         return route.fulfill({ status: 409, json: { error: 'Finish or stop active Bot work before deleting this project' } })
       }
       const idx = projects.findIndex(p => p.id === id)
       if (idx >= 0) projects.splice(idx, 1)
-      for (const s of sessions) if (s.project_id === id) { s.project_id = null; s.project_name = null }
-      return route.fulfill({ json: { deleted: true, id, moved_count: 1 } })
+      const deleted = sessions.filter(s => s.project_id === id)
+      for (const bot of deleted) sessions.splice(sessions.indexOf(bot), 1)
+      return route.fulfill({ json: { deleted: true, id, deleted_session_ids: deleted.map(s => s.id), deleted_tasks: 1 } })
     }
     return route.fallback()
   })
@@ -428,18 +430,24 @@ test('creates an empty project from the list menu, renames it, and deletes a pro
   await expect(sidebar.getByRole('button', { name: '研发项目', exact: true })).toBeVisible()
 
   const designRow = sidebar.locator('.person-project-row').filter({ hasText: '设计' })
+  await sidebar.locator('.session-item').filter({ hasText: '研发 Bot' }).click()
+  await expect(page.locator('.person-title')).toHaveText('研发 Bot')
   await designRow.locator('.person-project-menu-button').click()
   await page.getByText('删除项目', { exact: true }).click()
   const deleteDialog = page.getByRole('dialog')
-  await expect(deleteDialog.getByText(/确定删除「设计」吗？.*未归属.*共享记忆/)).toBeVisible()
+  await expect(deleteDialog.getByText(/确定删除「设计」吗？.*所有 Bot.*任务.*记忆.*无法恢复/)).toBeVisible()
   await page.waitForTimeout(200)
   await evidence(page, 'studio-project-delete-modal')
   await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(deleteDialog.getByText(/请先完成或停止该项目中正在进行的 Bot 工作/)).toBeVisible()
+  await expect(page.locator('.person-title')).toHaveText('研发 Bot')
   await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(deleteDialog).toBeHidden()
   await expect(sidebar.getByRole('button', { name: '设计', exact: true })).toHaveCount(0)
-  await expect(sidebar.locator('.session-item').filter({ hasText: '研发 Bot' })).toBeVisible()
+  await expect(sidebar.locator('.session-item').filter({ hasText: '研发 Bot' })).toHaveCount(0)
+  await expect(page.locator('.person-title')).toHaveText('日常助手')
+  await expect(sidebar.getByRole('button', { name: '未归属', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('button', { name: '研发项目', exact: true })).toBeVisible()
 })
 
 test('pins Person conversations ahead of newer unpinned conversations and persists the pin state', async ({ page }) => {

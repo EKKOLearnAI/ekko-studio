@@ -58,26 +58,36 @@ it('checks the current project on rename, excluding the Bot itself and preservin
   expect(getSession(b.id)?.title).toBe('Writer')
 })
 
-it('rejects conflicting moves and project deletion before moving any Bots, then allows retry after renaming', async () => {
+it('rejects conflicting moves but deletes a project without touching same-named Bots elsewhere', async () => {
   const { a, a2, alpha, beta, create } = await projects()
-  const { movePersonConversation, renamePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { movePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
   const { deletePersonProject } = await import('../../packages/server/src/modules/studio/services/person/service')
   const { getSession } = await import('../../packages/server/src/modules/studio/repositories/session-store')
   const { listPersonProjects } = await import('../../packages/server/src/modules/studio/repositories/person-projects')
-  await create('writer', beta.id)
+  const other = await create('writer', beta.id)
   const unassigned = await create('Ｗriter', '')
   const move = (project_id: string | null) => movePersonConversation(1, a.id, { expected_project_id: alpha.id, project_id })
   const conflict = expect.objectContaining({ status: 409, code: 'PERSON_BOT_NAME_EXISTS' })
   expect(() => move(beta.id)).toThrow(conflict)
   expect(() => move(null)).toThrow(conflict)
-  expect(() => deletePersonProject(1, alpha.id)).toThrow(conflict)
+  await expect(deletePersonProject(2, alpha.id)).rejects.toMatchObject({ status: 404 })
   expect(listPersonProjects(1)).toContainEqual(alpha)
   for (const bot of [a, a2]) {
     expect(getSession(bot.id)).toMatchObject({ project_id: alpha.id, history_revision: bot.history_revision })
   }
-  renamePersonConversation(1, unassigned.id, 'Editor')
-  expect(deletePersonProject(1, alpha.id)).toMatchObject({ deleted: true, moved_count: 2 })
-  expect(getSession(a.id)?.project_id).toBeNull()
+  const { projectDelete } = await import('../../packages/server/src/modules/studio/controllers/person')
+  const ctx: any = { state: { user: { id: 1 } }, params: { id: alpha.id }, request: {}, set() {} }
+  await projectDelete(ctx)
+  expect(ctx.status).toBe(409)
+  expect(getSession(a.id)?.project_id).toBe(alpha.id)
+  ctx.request.body = { delete_bots: true }
+  await projectDelete(ctx)
+  expect(ctx.body).toEqual({ deleted: true, id: alpha.id, deleted_session_ids: [a.id, a2.id].sort(), deleted_tasks: 0 })
+  expect(getSession(a.id)).toBeNull()
+  expect(getSession(a2.id)).toBeNull()
+  expect(getSession(other.id)?.project_id).toBe(beta.id)
+  expect(getSession(unassigned.id)?.project_id).toBeNull()
+  await expect(deletePersonProject(1, alpha.id)).rejects.toMatchObject({ status: 404 })
 })
 
 it('binds owned projects at creation and leaves existing Bots and memory in the unclassified group', async () => {
@@ -204,7 +214,57 @@ it('protects a designated reviewer before its verification task has been created
   expect(() => movePersonConversation(1, a2.id, { expected_project_id: alpha.id, project_id: beta.id })).toThrow(/active Bot work/)
 })
 
-it('renames and deletes projects, moving Bots to unassigned, removing project memory, and blocking active work', async () => {
+it('rolls back the entire project on failure and removes worker history, schedules and receipts on retry', async () => {
+  const { existsSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { a, a2, b, alpha } = await projects()
+  const { deletePersonProject } = await import('../../packages/server/src/modules/studio/services/person/service')
+  const { addMessage, getSession } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  const { personMemory } = await import('../../packages/server/src/modules/studio/services/person/memory')
+  const memory = personMemory(1, a.id)
+  const otherMemory = personMemory(1, b.id)
+  const unassignedMemory = personMemory(1)
+  const file = join(f.workspace, 'keep.txt')
+  writeFileSync(file, 'user workspace')
+  const { task, execution } = await f.create({ session_id: a.id, idempotency_key: 'remove-worker' })
+  const other = await f.create({ session_id: b.id, start: false, idempotency_key: 'keep-worker' })
+  const schedule = f.schedules.applyPersonSchedule(1, { action: 'create', session_id: a2.id, mode: 'assistant',
+    title: 'Project reminder', goal: 'Review', kind: 'once', expression: new Date(Date.now() + 86400000).toISOString(),
+    timezone: 'UTC', idempotency_key: 'remove-reminder' })
+  await expect(deletePersonProject(1, alpha.id)).rejects.toMatchObject({ status: 409 })
+  await f.run(task.id)
+  await f.runner.tickPersonWork()
+  await f.reportDelivery(execution.id)
+  addMessage({ session_id: execution.session_id, role: 'user', content: 'private worker history' })
+  f.db.exec("CREATE TRIGGER fail_project_delete BEFORE DELETE ON person_projects BEGIN SELECT RAISE(ABORT,'simulated failure'); END")
+  await expect(deletePersonProject(1, alpha.id)).rejects.toThrow('simulated failure')
+  expect(personMemory(1, a.id).service).toBe(memory.service)
+  expect(f.get(task.id).title).toBe(task.title)
+  expect(getSession(a2.id)?.project_id).toBe(alpha.id)
+  expect(getSession(execution.session_id)).not.toBeNull()
+  expect(f.db.prepare('SELECT id FROM person_schedules WHERE id=?').get(schedule.id)).toBeDefined()
+  f.db.exec('DROP TRIGGER fail_project_delete')
+
+  expect(await deletePersonProject(1, alpha.id)).toMatchObject({ deleted_tasks: 1 })
+  expect(personMemory(1, b.id).service).toBe(otherMemory.service)
+  expect(personMemory(1).service).toBe(unassignedMemory.service)
+  expect(existsSync(file)).toBe(true)
+  await f.reopen()
+  expect(f.get(other.task.id).session_id).toBe(b.id)
+  expect(() => f.get(task.id)).toThrow()
+  for (const id of [a.id, a2.id, execution.session_id]) {
+    expect(getSession(id)).toBeNull()
+    for (const table of ['messages', 'person_conversation_settings', 'person_schedules', 'person_task_returns']) {
+      expect(f.db.prepare(`SELECT 1 FROM ${table} WHERE session_id=?`).get(id), table).toBeUndefined()
+    }
+  }
+  for (const table of ['person_events', 'person_executions', 'person_deliveries']) {
+    expect(f.db.prepare(`SELECT 1 FROM ${table}`).get(), table).toBeUndefined()
+  }
+  expect(f.db.prepare('SELECT operation_key FROM person_operations').all()).toEqual([{ operation_key: 'task:keep-worker' }])
+})
+
+it('blocks active work, then removes project Bots, collaboration history and shared memory together', async () => {
   const { existsSync } = await import('node:fs')
   const { join } = await import('node:path')
   const { a, a2, b, alpha, beta } = await projects()
@@ -242,19 +302,23 @@ it('renames and deletes projects, moving Bots to unassigned, removing project me
     stages: [{ session_id: a2.id, goal: 'Inspect', return_expectation: 'Report' }],
     idempotency_key: 'delete-project-active-flow',
   })
-  expect(() => deletePersonProject(1, alpha.id)).toThrow(/active Bot work/i)
+  await expect(deletePersonProject(1, alpha.id)).rejects.toThrow(/active Bot work/i)
   expect(listPersonProjects(1)).toEqual(expect.arrayContaining([expect.objectContaining({ id: alpha.id })]))
+  expect(await personMemories(1, a2.id)).toContainEqual(expect.objectContaining({ content: 'Portal secret note' }))
 
   await controlPersonFlow(1, { action: 'stop', flow_id: flow.id, expected_revision: flow.revision, idempotency_key: 'stop-before-delete-project' })
-  expect(deletePersonProject(1, alpha.id)).toEqual({ deleted: true, id: alpha.id, moved_count: 2 })
+  expect(await deletePersonProject(1, alpha.id)).toEqual({ deleted: true, id: alpha.id, deleted_session_ids: [a.id, a2.id].sort(), deleted_tasks: 0 })
   expect(listPersonProjects(1).some(p => p.id === alpha.id)).toBe(false)
   expect(existsSync(alphaMemoryDir)).toBe(false)
   const after = personConversations(1)
-  expect(after.sessions.find(s => s.id === a.id)?.project_id).toBeNull()
-  expect(after.sessions.find(s => s.id === a2.id)?.project_id).toBeNull()
+  expect(after.sessions.map(s => s.id)).not.toContain(a.id)
+  expect(after.sessions.map(s => s.id)).not.toContain(a2.id)
   expect(after.sessions.find(s => s.id === b.id)?.project_id).toBe(beta.id)
-  expect(await personMemories(1, a.id)).toEqual([])
+  await expect(personMemories(1, a.id)).rejects.toMatchObject({ status: 404 })
+  for (const table of ['person_flows', 'person_stages', 'person_stage_deliveries', 'person_flow_runs', 'person_operations']) {
+    expect(f.db.prepare(`SELECT 1 FROM ${table}`).get(), table).toBeUndefined()
+  }
 
-  expect(deletePersonProject(1, empty.id)).toEqual({ deleted: true, id: empty.id, moved_count: 0 })
+  expect(await deletePersonProject(1, empty.id)).toEqual({ deleted: true, id: empty.id, deleted_session_ids: [], deleted_tasks: 0 })
   expect(listPersonProjects(1).some(p => p.id === empty.id)).toBe(false)
 })

@@ -37,7 +37,11 @@ export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => move
 export const conversationRename = (ctx: Context) => handle(ctx, (id, body) => renamePersonConversation(id, ctx.params.id, body.title))
 export const projectCreate = (ctx: Context) => handle(ctx, (id, body) => addPersonProject(id, body.name))
 export const projectRename = (ctx: Context) => handle(ctx, (id, body) => updatePersonProject(id, ctx.params.id, body.name))
-export const projectDelete = (ctx: Context) => handle(ctx, id => deletePersonProject(id, ctx.params.id))
+export const projectDelete = (ctx: Context) => handle(ctx, (id, body) => {
+  // Older clients promised to keep the Bots in Unassigned.
+  if (body.delete_bots !== true) throw personError('Update Studio and confirm deletion of all project Bots, tasks and memories', 409)
+  return deletePersonProject(id, ctx.params.id)
+})
 export const snapshot = (ctx: Context) => handle(ctx, id => {
   if (ctx.query.include_flows !== undefined && !['true', 'false'].includes(String(ctx.query.include_flows))) throw personError('include_flows must be true or false')
   return personSnapshot(id, String(ctx.query.session_id || ''), { includeFlows: ctx.query.include_flows !== 'false' })

@@ -5,7 +5,7 @@ import { hasProjectCollaboration, listPersonProjects, selectedPersonProject } fr
 import { personCreationWorkspace } from './workspace'
 import { createSession, getSessionContextMessage, renameSession } from '../../repositories/session-store'
 import { personDisplayMessages } from '../chat-run/person-display'
-import { assertPersonBotNamesAvailable, beginPersonSessionDeletion, listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
+import { assertPersonBotNameAvailable, beginPersonSessionDeletion, listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
 import { clearPersonHistory, personHasPendingWork } from '../../repositories/person-history-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { getChatRunServer } from '../../public/chat-run'
@@ -27,7 +27,7 @@ export function personConversations(userId: number, query = '', offset = 0) {
     const index = content.toLowerCase().indexOf(query.toLowerCase())
     return { ...session, matched_message_id: index >= 0 ? session.matched_message_id : null,
       snippet: index >= 0 ? content.slice(Math.max(0, index - 80), index + 160) : null }
-  }), next_offset: sessions.length > 50 ? offset + 50 : null, projects: listPersonProjects(userId) }
+  }), next_offset: sessions.length > 50 ? offset + 50 : null, projects: listPersonProjects(userId), project_delete_mode: 'cascade' }
 }
 
 export async function createPersonConversation(userId: number, title: unknown, input: Record<string, unknown> = {}) {
@@ -35,7 +35,7 @@ export async function createPersonConversation(userId: number, title: unknown, i
   const name = personText(title, 'conversation name', 100)
   const checkProjectAndName = () => {
     const project = selectedPersonProject(userId, input.project_id)
-    assertPersonBotNamesAvailable(userId, project?.id ?? null, [name])
+    assertPersonBotNameAvailable(userId, project?.id ?? null, name)
     return project
   }
   checkProjectAndName()
@@ -91,7 +91,7 @@ export function renamePersonConversation(userId: number, sessionId: string, titl
   const name = personText(title, 'conversation name', 100)
   personTransaction(() => {
     const session = requirePersonSession(userId, sessionId)
-    assertPersonBotNamesAvailable(userId, session.project_id ?? null, [name], sessionId)
+    assertPersonBotNameAvailable(userId, session.project_id ?? null, name, sessionId)
     if (!renameSession(sessionId, name)) throw personError('Failed to rename session', 500)
   })
   personUpdated(userId)
@@ -117,7 +117,7 @@ export function movePersonConversation(userId: number, sessionId: string, input:
     if (personChatBusy(userId, sessionId) || personHasPendingWork(userId, sessionId) || hasProjectCollaboration(userId, sessionId)) {
       throw personError('Finish or stop active Bot work before moving projects', 409)
     }
-    assertPersonBotNamesAvailable(userId, result.project_id, [session.title])
+    if (session.title) assertPersonBotNameAvailable(userId, result.project_id, session.title)
     // Context indexes and in-flight history snapshots are keyed by history revision.
     db.prepare('UPDATE sessions SET project_id=?, history_revision=history_revision+1 WHERE id=?').run(result.project_id, sessionId)
     personUpdated(userId)

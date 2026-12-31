@@ -2215,7 +2215,15 @@ openapi.paths['/api/studio/sessions/{id}/rename'].post.description = 'Rename a s
 openapi.paths['/api/studio/person/conversations/{id}/project'].put.description = 'Move an owned Bot to an owned project or null for unassigned. Send its observed project as expected_project_id. Returns id, project_id and project_name. Returns 409 for a concurrent change, pending Bot work or a duplicate Bot name in the destination (PERSON_BOT_NAME_EXISTS). Task and history visibility follow the Bot; project memories stay in their own stores.'
 openapi.paths['/api/studio/person/projects'].post.description = 'Create an owned project or return the existing project with this name. Returns its id and name. The Person snapshot and conversation list include the project list.'
 openapi.paths['/api/studio/person/projects/{id}'].put.description = 'Rename an owned project. Duplicate names within the same account return HTTP 409 with code PERSON_PROJECT_NAME_EXISTS.'
-openapi.paths['/api/studio/person/projects/{id}'].delete.description = 'Delete an owned project. Rejects with HTTP 409 when any Bot in the project has active chat, pending background work or active collaboration. Moves the project’s Bots to Unassigned (project_id=null) and permanently deletes the project’s isolated memory store. If the move would create duplicate Bot names, returns HTTP 409 with code PERSON_BOT_NAME_EXISTS and leaves the project intact.'
+const deleteBotProject = openapi.paths['/api/studio/person/projects/{id}'].delete
+deleteBotProject.description = 'Permanently delete the owned project and all its Bots, conversations, tasks, schedules, collaboration records and shared memories. Workspace files are preserved. Returns deleted_session_ids for the removed Bots and deleted_tasks for the task count.'
+deleteBotProject.requestBody = { required: true, content: { 'application/json': { schema: {
+  type: 'object', required: ['delete_bots'], properties: {
+    delete_bots: { type: 'boolean', enum: [true], description: 'Confirm permanent deletion of the project and its contents.' },
+  },
+} } } }
+deleteBotProject.responses['409'] = { description: 'Missing deletion confirmation or active Bot work. The project remains intact.' }
+openapi.paths['/api/studio/person/conversations'].get.description = 'List owned Bots and projects. The response includes project_delete_mode=cascade when deleting a project also deletes its Bots, tasks and memories.'
 openapi.paths['/api/studio/person/conversations'].get.parameters = [
   { name: 'search', in: 'query', schema: { type: 'string', maxLength: 200 }, description: 'Search owned Person conversation names and message contents only.' },
   { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0 } },

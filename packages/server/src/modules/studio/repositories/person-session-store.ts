@@ -11,19 +11,11 @@ export function projectPersonSessions(userId: number, projectId: string | null) 
     .all(String(userId), projectId) as Array<{ id: string; title: string | null }>
 }
 
-export function assertPersonBotNamesAvailable(userId: number, projectId: string | null, names: (string | null)[], exceptId?: string) {
-  if (!names.length) return
-  const keys = new Set<string>()
-  for (const row of projectPersonSessions(userId, projectId)) {
-    if (row.id !== exceptId && row.title) keys.add(personBotNameKey(row.title))
-  }
-  for (const name of names) {
-    if (!name) continue
-    const key = personBotNameKey(name)
-    if (keys.has(key)) {
-      throw Object.assign(personError('A BOT with this name already exists in this project', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
-    }
-    keys.add(key)
+export function assertPersonBotNameAvailable(userId: number, projectId: string | null, name: string, exceptId?: string) {
+  const key = personBotNameKey(name)
+  const bots = projectPersonSessions(userId, projectId)
+  if (bots.some(row => row.id !== exceptId && personBotNameKey(row.title || '') === key)) {
+    throw Object.assign(personError('A BOT with this name already exists in this project', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
   }
 }
 
