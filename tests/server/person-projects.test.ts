@@ -15,6 +15,71 @@ async function projects() {
   return { a, a2, b, alpha, beta, create }
 }
 
+it('allows the same Bot name in separate projects and unassigned, enforcing normalized names within each group', async () => {
+  const { a, alpha, beta, create } = await projects()
+  const { createPersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { personSessionDirectory } = await import('../../packages/server/src/modules/studio/repositories/person-session-store')
+  const mobile = await create('Writer', beta.id)
+  const unassigned = await create('Writer', '')
+  expect(new Set([a.id, mobile.id, unassigned.id]).size).toBe(3)
+  for (const bot of [a, mobile, unassigned]) {
+    expect(personSessionDirectory(1, bot.project_id).filter(s => s.title === 'Writer')).toEqual([{ id: bot.id, title: 'Writer' }])
+  }
+  const conflict = { status: 409, code: 'PERSON_BOT_NAME_EXISTS' }
+  await expect(create('  ＷRITER  ', alpha.id)).rejects.toMatchObject(conflict)
+  await expect(create('writer', beta.id)).rejects.toMatchObject(conflict)
+  await expect(createPersonConversation(1, 'writer', { workspace: f.workspace })).rejects.toMatchObject(conflict)
+  await expect(createPersonConversation(2, 'writer', { workspace: f.workspace })).resolves.toMatchObject({ project_id: null })
+})
+
+it('allows concurrent creates across projects but admits only one equivalent name per project', async () => {
+  const { alpha, beta, create } = await projects()
+  const results = await Promise.allSettled([
+    create('Assistant', alpha.id), create('assistant', alpha.id), create('Assistant', beta.id),
+  ])
+  expect(results.filter(result => result.status === 'fulfilled').map(result => result.value.project_id)).toEqual([alpha.id, beta.id])
+  expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { status: 409, code: 'PERSON_BOT_NAME_EXISTS' } })
+})
+
+it('checks the current project on rename, excluding the Bot itself and preserving ownership', async () => {
+  const { a, a2, b } = await projects()
+  const { rename } = await import('../../packages/server/src/modules/studio/controllers/sessions')
+  const { getSession } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  async function renameBot(id: string, title: string, userId = 1) {
+    const ctx = { state: { user: { id: userId } }, params: { id }, request: { body: { title } }, set() {} }
+    await rename(ctx)
+    return ctx
+  }
+  await expect(renameBot(a.id, 'WRITER')).resolves.toMatchObject({ body: { ok: true } })
+  await expect(renameBot(b.id, 'Writer')).resolves.toMatchObject({ body: { ok: true } })
+  await expect(renameBot(a2.id, ' Ｗriter ')).resolves.toMatchObject({ status: 409, body: { code: 'PERSON_BOT_NAME_EXISTS' } })
+  await expect(renameBot(a2.id, 'Writer', 2)).resolves.toMatchObject({ status: 404 })
+  expect(getSession(a2.id)?.title).toBe('Reviewer')
+  expect(getSession(b.id)?.title).toBe('Writer')
+})
+
+it('rejects conflicting moves and project deletion before moving any Bots, then allows retry after renaming', async () => {
+  const { a, a2, alpha, beta, create } = await projects()
+  const { movePersonConversation, renamePersonConversation } = await import('../../packages/server/src/modules/studio/services/person/conversations')
+  const { deletePersonProject } = await import('../../packages/server/src/modules/studio/services/person/service')
+  const { getSession } = await import('../../packages/server/src/modules/studio/repositories/session-store')
+  const { listPersonProjects } = await import('../../packages/server/src/modules/studio/repositories/person-projects')
+  await create('writer', beta.id)
+  const unassigned = await create('Ｗriter', '')
+  const move = (project_id: string | null) => movePersonConversation(1, a.id, { expected_project_id: alpha.id, project_id })
+  const conflict = expect.objectContaining({ status: 409, code: 'PERSON_BOT_NAME_EXISTS' })
+  expect(() => move(beta.id)).toThrow(conflict)
+  expect(() => move(null)).toThrow(conflict)
+  expect(() => deletePersonProject(1, alpha.id)).toThrow(conflict)
+  expect(listPersonProjects(1)).toContainEqual(alpha)
+  for (const bot of [a, a2]) {
+    expect(getSession(bot.id)).toMatchObject({ project_id: alpha.id, history_revision: bot.history_revision })
+  }
+  renamePersonConversation(1, unassigned.id, 'Editor')
+  expect(deletePersonProject(1, alpha.id)).toMatchObject({ deleted: true, moved_count: 2 })
+  expect(getSession(a.id)?.project_id).toBeNull()
+})
+
 it('binds owned projects at creation and leaves existing Bots and memory in the unclassified group', async () => {
   // Reopen an existing installation with an old Bot and its transcript, before project storage existed.
   const { addMessage } = await import('../../packages/server/src/modules/studio/repositories/session-store')

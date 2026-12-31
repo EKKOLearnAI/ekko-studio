@@ -11,7 +11,7 @@ import PageSidebarNav from '@/components/layout/PageSidebarNav.vue'
 import HeaderSidebarToggle from '@/components/layout/HeaderSidebarToggle.vue'
 import SessionListItem from '@/components/hermes/chat/SessionListItem.vue'
 import { usePageSidebarState } from '@/composables/usePageSidebar'
-import { batchDeleteSessions, renameSession, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
+import { batchDeleteSessions, requestSessionRename, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
 import { ref, nextTick, onMounted, onBeforeUnmount, computed, watch, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NInput, NRadio, NRadioGroup, NButton, NAlert, NTabs, NTabPane, NDrawer, NDrawerContent, NTooltip, NModal, NPopconfirm, NDropdown, useMessage } from 'naive-ui'
@@ -94,7 +94,10 @@ const draftGeneration = ref(0)
 const newConversationWorkspace = ref<string | null>(null)
 const duplicateBotName = ref(false)
 const createdConversation = ref<SessionSummary | null>(null)
-watch(newConversationName, () => { duplicateBotName.value = false })
+watch([newConversationName, draftProjectId], () => { duplicateBotName.value = false })
+function isBotNameConflict(error: unknown) {
+  return (error as { code?: string } | null)?.code === 'PERSON_BOT_NAME_EXISTS'
+}
 const draftLocked = computed(() => creating.value || !!createdConversation.value)
 watch(selectedBotName, (name, previous) => {
   if (!draftLocked.value && (!newConversationName.value.trim() || newConversationName.value === previous)) newConversationName.value = name
@@ -237,6 +240,7 @@ const moveSource = ref<SessionSummary | null>(null)
 const moveTarget = ref('')
 const movingProject = ref(false)
 const moveError = ref('')
+watch(moveTarget, () => { moveError.value = '' })
 const moveChoices = computed(() => [
   { id: '', name: t('person.projectUnassigned') },
   ...allProjects.value,
@@ -261,7 +265,8 @@ async function moveConversation() {
     void refresh()
   } catch (e) {
     const reason = String(e)
-    moveError.value = reason.includes('active Bot work') ? t('person.projectMoveBusy')
+    moveError.value = isBotNameConflict(e) ? t('person.botNameExists')
+      : reason.includes('active Bot work') ? t('person.projectMoveBusy')
       : reason.includes('Bot project changed') ? t('person.projectMoveStale') : reason
     if (reason.includes('Bot project changed')) void loadConversations().catch(() => {})
   } finally { movingProject.value = false }
@@ -401,7 +406,8 @@ async function confirmDeleteProject() {
   } catch (e) {
     if (!disposed) {
       const reason = String(e)
-      deleteProjectError.value = reason.includes('active Bot work') ? t('person.projectDeleteBusy') : reason
+      deleteProjectError.value = isBotNameConflict(e) ? t('person.projectDeleteBotNameConflict')
+        : reason.includes('active Bot work') ? t('person.projectDeleteBusy') : reason
     }
   } finally { deletingProject.value = false }
   return false
@@ -492,14 +498,18 @@ async function saveConversationName() {
   try {
     const title = conversationName.value.trim()
     const renameId = renameConversationId.value
-    if (!renameId || !await renameSession(renameId, title)) throw new Error(t('chat.renameFailed'))
+    if (!renameId) return false
+    await requestSessionRename(renameId, title)
     await loadConversations()
     const session = conversations.value.find(item => item.id === renameId)
     if (session) chatStore.ensureSessionLoaded(session)
     await refresh()
     showCreate.value = false; conversationName.value = ''
     return true
-  } catch (e) { error.value = String(e); return false }
+  } catch (e) {
+    error.value = isBotNameConflict(e) ? t('person.botNameExists') : t('chat.renameFailed')
+    return false
+  }
   finally { creating.value = false }
 }
 async function createDraftConversation(text?: string, attachments?: Attachment[]) {
@@ -533,7 +543,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
   } catch (e) {
     deployment?.cancel()
     if (!disposed) {
-      if ((e as { code?: string }).code === 'PERSON_BOT_NAME_EXISTS') duplicateBotName.value = true
+      if (isBotNameConflict(e)) duplicateBotName.value = true
       else {
         error.value = String(e)
         if ((e as { status?: number }).status === 409 && !createdConversation.value) {

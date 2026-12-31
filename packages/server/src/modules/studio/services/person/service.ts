@@ -12,6 +12,7 @@ import { normalizeDirectoryTarget, requireExistingWorkspaceDirectory } from '../
 import { personHasPendingWork } from '../../repositories/person-history-store'
 import { personConversationFlows } from './flow-conversation'
 import { personBackgroundTaskCount } from '../../repositories/person-presence-store'
+import { assertPersonBotNamesAvailable, projectPersonSessions } from '../../repositories/person-session-store'
 
 export function addPersonProject(userId: number, name: unknown) {
   personUser(userId)
@@ -34,13 +35,13 @@ export function deletePersonProject(userId: number, projectId: unknown) {
     const db = personDb()
     const project = db.prepare('SELECT id,name FROM person_projects WHERE owner_user_id=? AND id=?').get(userId, id)
     if (!project) throw personError('Project not found', 404)
-    const sessions = db.prepare("SELECT id FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id=?")
-      .all(String(userId), id) as Array<{ id: string }>
+    const sessions = projectPersonSessions(userId, id)
     for (const session of sessions) {
       if (personChatBusy(userId, session.id) || personHasPendingWork(userId, session.id) || hasProjectCollaboration(userId, session.id)) {
         throw personError('Finish or stop active Bot work before deleting this project', 409)
       }
     }
+    assertPersonBotNamesAvailable(userId, null, sessions.map(session => session.title))
     db.prepare("UPDATE sessions SET project_id=NULL, history_revision=history_revision+1 WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id=?")
       .run(String(userId), id)
     db.prepare('DELETE FROM person_projects WHERE owner_user_id=? AND id=?').run(userId, id)

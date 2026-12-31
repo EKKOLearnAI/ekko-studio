@@ -6,11 +6,24 @@ import { personBotNameKey } from '../../../../../shared/person-bots'
 
 const deleting = new Set<string>()
 
-export function assertPersonBotNameAvailable(userId: number, name: string) {
-  const key = personBotNameKey(name)
-  const names = personDb().prepare("SELECT title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%'").all(String(userId))
-  if (names.some(row => personBotNameKey(String(row.title || '')) === key)) {
-    throw Object.assign(personError('A BOT with this name already exists', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
+export function projectPersonSessions(userId: number, projectId: string | null) {
+  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id IS ? ORDER BY id")
+    .all(String(userId), projectId) as Array<{ id: string; title: string | null }>
+}
+
+export function assertPersonBotNamesAvailable(userId: number, projectId: string | null, names: (string | null)[], exceptId?: string) {
+  if (!names.length) return
+  const keys = new Set<string>()
+  for (const row of projectPersonSessions(userId, projectId)) {
+    if (row.id !== exceptId && row.title) keys.add(personBotNameKey(row.title))
+  }
+  for (const name of names) {
+    if (!name) continue
+    const key = personBotNameKey(name)
+    if (keys.has(key)) {
+      throw Object.assign(personError('A BOT with this name already exists in this project', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
+    }
+    keys.add(key)
   }
 }
 
@@ -56,6 +69,5 @@ export function personSessionIds(userId: number): string[] {
 
 /** Full prompt directory, independent of search pagination and message history. */
 export function personSessionDirectory(userId: number, projectId: string | null = null) {
-  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id IS ? ORDER BY id")
-    .all(String(userId), projectId).filter(row => !deleting.has(String(row.id))) as Array<{ id: string; title: string | null }>
+  return projectPersonSessions(userId, projectId).filter(row => !deleting.has(row.id))
 }

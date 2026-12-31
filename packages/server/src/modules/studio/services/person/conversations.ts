@@ -3,9 +3,9 @@ import { personError, personRevision, personText } from '../../contracts/person'
 import { requireExistingWorkspaceDirectory } from '../workspace/directory'
 import { hasProjectCollaboration, listPersonProjects, selectedPersonProject } from '../../repositories/person-projects'
 import { personCreationWorkspace } from './workspace'
-import { createSession, getSessionContextMessage } from '../../repositories/session-store'
+import { createSession, getSessionContextMessage, renameSession } from '../../repositories/session-store'
 import { personDisplayMessages } from '../chat-run/person-display'
-import { assertPersonBotNameAvailable, beginPersonSessionDeletion, listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
+import { assertPersonBotNamesAvailable, beginPersonSessionDeletion, listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
 import { clearPersonHistory, personHasPendingWork } from '../../repositories/person-history-store'
 import { personUpdated } from '../../repositories/person-updates'
 import { getChatRunServer } from '../../public/chat-run'
@@ -33,7 +33,12 @@ export function personConversations(userId: number, query = '', offset = 0) {
 export async function createPersonConversation(userId: number, title: unknown, input: Record<string, unknown> = {}) {
   personUser(userId)
   const name = personText(title, 'conversation name', 100)
-  assertPersonBotNameAvailable(userId, name)
+  const checkProjectAndName = () => {
+    const project = selectedPersonProject(userId, input.project_id)
+    assertPersonBotNamesAvailable(userId, project?.id ?? null, [name])
+    return project
+  }
+  checkProjectAndName()
   const bot = personBot(input.bot_type ?? DEFAULT_PERSON_BOT_TYPE)
   if (!bot) throw personError('Unknown bot type')
   const stored = personSettings(userId)
@@ -61,24 +66,36 @@ export async function createPersonConversation(userId: number, title: unknown, i
   if (input.reasoning_effort && !reasoning_efforts.includes(input.reasoning_effort as any)) throw personError('Model does not support this reasoning effort')
   personUser(userId)
   checkRevision()
-  assertPersonBotNameAvailable(userId, name)
-  const project = selectedPersonProject(userId, input.project_id)
+  checkProjectAndName()
   const id = personSessionId()
   const workspace = personCreationWorkspace(input.workspace, settings.model?.profile || 'default', id)
-  personTransaction(() => {
-    // Recheck after model/directory awaits, under the same write lock as insertion.
-    assertPersonBotNameAvailable(userId, name)
+  const project = personTransaction(() => {
+    // Recheck after model resolution and workspace allocation under the insertion lock.
+    const target = checkProjectAndName()
     checkRevision()
     if (defaultAgentId && !personSettings(userId).settings.agents.some(agent => agent.id === defaultAgentId)) throw personError('Execution agent not found', 404)
     requireExistingWorkspaceDirectory(workspace)
-    createSession({ id, user_id: userId, studio_user_id: userId, title: name, bot_type: bot.type, project_id: project?.id ?? null,
+    createSession({ id, user_id: userId, studio_user_id: userId, title: name, bot_type: bot.type, project_id: target?.id ?? null,
       source: 'builtin_agent', agent: 'ekko-agent', agent_preset: 'person', agent_mode: 'scoped',
       profile: settings.model?.profile || 'default', workspace, push_enabled: false })
     personDb().prepare('INSERT INTO person_conversation_settings VALUES (?,?,?)')
       .run(id, userId, JSON.stringify({ model: initial.model, reasoningEffort: settings.reasoningEffort, workspace, defaultAgentId }))
+    return target
   })
   personUpdated(userId)
   return { ...(await ensurePersonSession(userId, id)).session, project_name: project?.name ?? null }
+}
+
+export function renamePersonConversation(userId: number, sessionId: string, title: unknown) {
+  personUser(userId)
+  const name = personText(title, 'conversation name', 100)
+  personTransaction(() => {
+    const session = requirePersonSession(userId, sessionId)
+    assertPersonBotNamesAvailable(userId, session.project_id ?? null, [name], sessionId)
+    if (!renameSession(sessionId, name)) throw personError('Failed to rename session', 500)
+  })
+  personUpdated(userId)
+  return { ok: true }
 }
 
 export function movePersonConversation(userId: number, sessionId: string, input: Record<string, unknown>) {
@@ -100,6 +117,7 @@ export function movePersonConversation(userId: number, sessionId: string, input:
     if (personChatBusy(userId, sessionId) || personHasPendingWork(userId, sessionId) || hasProjectCollaboration(userId, sessionId)) {
       throw personError('Finish or stop active Bot work before moving projects', 409)
     }
+    assertPersonBotNamesAvailable(userId, result.project_id, [session.title])
     // Context indexes and in-flight history snapshots are keyed by history revision.
     db.prepare('UPDATE sessions SET project_id=?, history_revision=history_revision+1 WHERE id=?').run(result.project_id, sessionId)
     personUpdated(userId)
