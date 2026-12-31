@@ -9,6 +9,7 @@ import type { ModelClient, ModelResponse } from '../../packages/ekko-agent/src/m
 import type { PluginCompressionSummarizer, PluginPermission } from '../../packages/plugin-sdk/src'
 import { PluginRuntime } from '../../packages/server/src/modules/studio/services/plugins/runtime'
 import { PluginStore } from '../../packages/server/src/modules/studio/services/plugins/store'
+import { addMessage, updateSessionStats } from '../../packages/server/src/modules/studio/repositories/session-store'
 import type { SessionState } from '../../packages/server/src/modules/studio/services/chat-run/types'
 
 const sessionFixture = {
@@ -353,6 +354,46 @@ it.each([['hermes', '/compress'], ['ekko-agent', '/compact']] as const)('rejects
   expect(handler).toHaveBeenCalledOnce()
   expect(session.emit).toHaveBeenLastCalledWith('session.command', expect.objectContaining({ ok: false, message: expect.stringContaining('Compression snapshot changed') }))
   expect(session.state.isWorking || session.state.isCompressing).toBeFalsy()
+})
+
+it.each(['cleared session', 'replaced run', 'current run'] as const)('resumes a terminal chunk after compression with a %s', async scenario => {
+  const { sessionId, profile, state, sessionMap, nsp, socket, emit, dequeue } = sessionTransport('hermes')
+  state.activeRunMarker = 'original'
+  const bridge = {
+    getResult: vi.fn().mockResolvedValue({ output: '' }),
+    getOutput: vi.fn().mockResolvedValue({
+      run_id: 'run', status: 'completed', done: true, cursor: 1, event_cursor: 2,
+      events: [
+        { event: 'bridge.compression.completed' },
+        { event: 'stream.delta', delta: 'answer' },
+      ],
+    }),
+    contextEstimate: vi.fn(async () => ({ fixed_context_tokens: 100 })),
+    goalEvaluate: vi.fn(async () => ({ should_continue: false })),
+  }
+  await resumeBridgeRun(nsp, socket, {
+    sessionId, profile, runId: 'run', instructions: '',
+    onEvent(event) {
+      if (event !== 'compression.completed') return
+      queueMicrotask(() => {
+        state.isWorking = false
+        if (scenario === 'cleared session') sessionMap.delete(sessionId)
+        if (scenario === 'replaced run') state.activeRunMarker = 'replacement'
+      })
+    },
+  }, sessionMap, bridge, dequeue)
+
+  expect(emit).toHaveBeenCalledWith('compression.completed', expect.anything())
+  if (scenario === 'current run') {
+    expect(addMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: 'answer', run_marker: 'original' }))
+    expect(updateSessionStats).toHaveBeenCalledWith(sessionId)
+    expect(emit).toHaveBeenCalledWith('run.completed', expect.objectContaining({ run_id: 'run' }))
+  } else {
+    expect(addMessage).not.toHaveBeenCalled()
+    expect(updateSessionStats).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalledWith('message.delta', expect.anything())
+    expect(emit).not.toHaveBeenCalledWith(expect.stringMatching(/^run\.(completed|failed)$/), expect.anything())
+  }
 })
 
 it.each(['plugin summary', 'built-in fallback'] as const)('returns the %s to a running Hermes bridge and lets the run complete', async outcome => {

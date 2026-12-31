@@ -1317,7 +1317,8 @@ async function applyBridgeChunkAsync(
   modelGroups?: RunModelGroup[],
   runMetadata?: BridgeRunMetadata,
 ): Promise<void> {
-  if (sessionMap.get(sessionId) !== state || state.activeRunMarker !== runMarker) {
+  const ownsRun = () => sessionMap.get(sessionId) === state && state.activeRunMarker === runMarker
+  if (!ownsRun()) {
     bridgeLogger.info({
       sessionId,
       runId: chunk.run_id,
@@ -1336,6 +1337,7 @@ async function applyBridgeChunkAsync(
   let sawStreamDeltaEvent = false
 
   for (const ev of chunk.events || []) {
+    if (!ownsRun()) return
     const evType = ev.event as string | undefined
     if (evType === 'stream.delta') {
       sawStreamDeltaEvent = true
@@ -1372,7 +1374,7 @@ async function applyBridgeChunkAsync(
         currentInputTokens,
         currentInputIncludedInDb,
       })
-      if (sessionMap.get(sessionId) !== state || state.activeRunMarker !== runMarker) return
+      if (!ownsRun()) return
       updateMessageContextTokenUsage(
         sessionId,
         state,
@@ -1693,6 +1695,7 @@ async function applyBridgeChunkAsync(
       replaceState(sessionMap, sessionId, 'compression.completed', payload)
       emit('compression.completed', payload)
       const usage = await calcAndUpdateUsage(sessionId, state, emit)
+      if (!ownsRun()) return
       if (messageAfterTokensWithInput != null) {
         updateMessageContextTokenUsage(sessionId, state, emit, messageAfterTokensWithInput, usage)
       }
@@ -1723,6 +1726,8 @@ async function applyBridgeChunkAsync(
       emit('agent.event', payload)
     }
   }
+
+  if (!ownsRun()) return
 
   // Only process the aggregated chunk.delta when the bridge did NOT emit
   // ordered stream.delta events for this chunk. With ordered events, the text
@@ -1758,7 +1763,7 @@ async function applyBridgeChunkAsync(
     }
   }
 
-  if (!shouldProcessBridgeTerminalChunk(chunk)) return
+  if (!shouldProcessBridgeTerminalChunk(chunk) || !ownsRun()) return
   if (state.isAborting) {
     bridgeLogger.info({
       sessionId,
@@ -1844,7 +1849,7 @@ async function applyBridgeChunkAsync(
   }
   updateSessionStats(sessionId)
   await delay(BRIDGE_USAGE_FLUSH_DELAY_MS)
-  const isCurrent = () => sessionMap.get(sessionId) === state && state.activeRunMarker === runMarker && !state.isAborting
+  const isCurrent = () => ownsRun() && !state.isAborting
   if (!isCurrent()) return
   const usage = await calcAndUpdateUsage(sessionId, state, emit)
   if (!isCurrent()) return
