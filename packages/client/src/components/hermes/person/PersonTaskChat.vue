@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NButton, NSpin } from 'naive-ui'
+import { NAlert, NButton, NSpin } from 'naive-ui'
+import { recordedPersonAgent } from '../../../../../shared/person-task-agent'
 import { usePersonTaskPanel } from './usePersonTaskPanel'
 import PersonTaskChatContent from './PersonTaskChatContent.vue'
 import PersonTaskDraft from './PersonTaskDraft.vue'
@@ -21,6 +22,12 @@ const currentContent = computed(() => !props.draftAgentId && !props.loading && c
 const composer = computed(() => props.draftAgentId ? draftRef.value : currentContent.value)
 const heading = computed(() => props.draftAgentId ? t('kanban.createTask') : t('person.tasks'))
 const task = computed(() => currentContent.value?.task)
+const savedAgent = computed(() => {
+  // Follow-ups use the task selection even when viewing an older execution.
+  const agent = recordedPersonAgent(task.value?.selection_json, props.agents)
+  if (agent?.preset_status !== 'changed' && agent?.preset_status !== 'removed') return ''
+  return [agent.runtime, agent.provider, agent.model].filter(Boolean).join(' / ')
+})
 const session = computed(() => currentContent.value?.session)
 const closing = ref(false)
 let restoreFocus = false
@@ -67,6 +74,9 @@ defineExpose({ session, panelWidth: width,
           </svg>
         </NButton>
       </header>
+      <NAlert v-if="savedAgent" type="warning" class="task-chat-alert">
+        {{ t('person.savedTaskAgent', { agent: savedAgent }) }}
+      </NAlert>
       <PersonTaskDraft v-if="draftAgentId && !loading && !closing" ref="draftRef" :key="mainSessionId" :main-session-id="mainSessionId"
         :agent="agents?.find(item => item.id === draftAgentId)" @created="(task, card) => emit('created', task, card)" />
       <PersonTaskChatContent v-else-if="taskId && !loading && !closing" ref="content" :key="`${mainSessionId}:${taskId}:${executionId || ''}`"

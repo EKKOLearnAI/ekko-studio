@@ -75,7 +75,7 @@ async function setup(page: Page, mode: 'empty' | 'smart' | 'assigned' = 'empty',
   })
   await openFixture(page, 'person-conversation-layout', resume)
   await expect(page.locator('.person-title')).toHaveText('大厨')
-  return { errors, queries, actions, state, updateTitle }
+  return { errors, queries, actions, state, updateTitle, tasks }
 }
 
 async function openFixture(page: Page, fixture: string, resume = false) {
@@ -117,6 +117,19 @@ test('moves Bot tasks into settings with search, filtering, status changes and t
   await expect(page.locator('.person-workspace-drawer')).toHaveCount(0)
   expect(queries.every(query => query.session_id === 'person-main-0')).toBe(true)
   expect(actions).toMatchObject([{ task_id: 'task-0', action: 'close', expected_revision: 1 }])
+  expect(errors).toEqual([])
+})
+
+test('warns before a follow-up would reuse a saved Agent after the preset changed', async ({ page }, testInfo) => {
+  const { tasks, actions, errors } = await setup(page, 'smart')
+  const saved = { ...JSON.parse(tasks[0].selection_json), agentId: 'agent-1', model: 'previous-model' }
+  tasks[0].selection_json = JSON.stringify(saved)
+  await openTasks(page)
+  await page.getByRole('button', { name: '在会话中查看：检查接口', exact: true }).click()
+  const notice = page.locator('.person-task-chat').getByText(/previous-model/)
+  await expect(notice).toContainText('新建任务')
+  await testInfo.attach('saved-agent', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
+  expect(actions).toEqual([])
   expect(errors).toEqual([])
 })
 
