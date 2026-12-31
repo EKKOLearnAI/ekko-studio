@@ -46,6 +46,7 @@ const props = withDefaults(defineProps<{
   userLabel?: string
   hideToolCalls?: boolean
   hideRunUsage?: boolean
+  headerActivity?: boolean
   hideReasoning?: boolean
   activityLabel?: string
   approvalPortalToBody?: boolean
@@ -456,7 +457,7 @@ const hasFloatingPrompt = computed(() => !!visibleApproval.value || !!visibleCla
 const virtualListPadding = computed(() => {
   if (queuedMessages.value.length > 0 && hasFloatingPrompt.value) return "20px 20px 380px";
   if (queuedMessages.value.length > 0 || hasFloatingPrompt.value) return "20px 20px 260px";
-  return "20px";
+  return props.headerActivity ? "12px" : "20px";
 });
 
 const activeSessionScrollKey = computed(() => {
@@ -917,8 +918,8 @@ defineExpose({
       </template>
       <template #after>
         <Transition name="fade">
-        <div v-if="isRunIndicatorActive" class="streaming-indicator">
-          <LiveReasoningStatus
+        <div v-if="isRunIndicatorActive && (!headerActivity || chatStore.compressionState || chatStore.abortState || visibleToolCalls.length)" class="streaming-indicator" :class="{ 'streaming-indicator--compact': headerActivity }">
+          <LiveReasoningStatus v-if="!headerActivity"
             :deployment-session-id="chatStore.activeSessionId || ''"
             :agent="assistantAgent"
             :hide-reasoning="hideReasoning"
@@ -1774,6 +1775,12 @@ defineExpose({
   padding: calc(4px * var(--spacing-scale, 1));
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.streaming-indicator--compact {
+  flex-basis: 34px;
+  height: 34px;
+  min-height: 34px;
 }
 
 .tool-calls-panel {

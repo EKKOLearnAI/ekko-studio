@@ -25,6 +25,6 @@ if (!new URLSearchParams(location.search).has('resume')) chat.switchSession = as
   // Restore cached messages immediately, independently of the Person snapshot.
   chat.activeSession = chat.sessions.find(session => session.id === id) || null
 }
-chat.sendMessage = async text => { sent.push(text) }
+if (!new URLSearchParams(location.search).has('live')) chat.sendMessage = async text => { sent.push(text) }
 ;(window as any).personWorkspaceFixture = { sent, router, chat, theme, files: useFilesStore(pinia), settings: useSettingsStore(pinia), alignWorkspaceChangeAssistantMessage }
 await router.isReady(); app.mount('#app')

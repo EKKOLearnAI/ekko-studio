@@ -3,7 +3,9 @@ import { resolve } from 'node:path'
 import { mkdir, writeFile } from 'node:fs/promises'
 
 const selection = { runtime: 'codex', mode: 'scoped', profile: 'default', provider: 'fixture', model: 'test-model', reasoningEffort: '' }
-async function setup(page: Page, fullShell = false, widths = { agent: 480, tools: 600 }) {
+async function setup(page: Page, fullShell = false, widths = { agent: 480, tools: 600 }, live = false) {
+  const commands: { name: string; id: string; input?: string }[] = []
+  const streams = new Map<string, (event: string, detail: object) => void>()
   const errors: string[] = [], posts: { path: string; body: any }[] = [], files: string[] = [], taskMutations: string[] = [], pinMutations: { path: string; body: any }[] = []
   const delayed = new Map<string, { promise: Promise<void>; release: () => void }>()
   function hold(path: string) {
@@ -38,6 +40,12 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
   const tasks: any[] = ['a1','a2','b1'].map((id,i) => ({ id, session_id: sessions[i === 2 ? 1 : 0].id, title: ['统一 App 界面（保留顶部）','修复协作流程完成回传','研发任务'][i], summary: '', status: 'open', revision: 1, execution_id: 'run-' + id, execution_state: 'finished', running: true, selection_json: JSON.stringify({ ...selection, agentId: id, agentName: ['前端工程师','后端工程师','研发执行器'][i] }), completion_evidence: '', updated_at: 1 }))
   tasks.push({ id: 'orphan', session_id: 'person-main-orphan', title: '没有执行记录的任务', summary: '', status: 'open', revision: 1, execution_id: null, execution_state: 'finished', running: false, selection_json: JSON.stringify({ ...selection, agentId: 'orphan', agentName: '未启动 Agent' }), completion_evidence: '', updated_at: 1 })
   const taskSession = (task: any) => ({ id: 'person-task-' + task.id, title: task.title, profile: 'default', source: 'coding_agent', agent: 'codex', agent_mode: 'scoped', workspace: '/fixture/' + task.id, model: 'test-model', started_at: 1, last_active: 1 })
+  if (live) {
+    sessions[1].profile = 'second-profile'
+    for (const [index, title] of ['设计助手', '资料整理', '日程管理', '内容校对'].entries()) {
+      sessions.push({ ...sessions[0], id: 'person-main-extra-' + index, title })
+    }
+  }
   await page.routeWebSocket('**/socket.io/**', ws => {
     ws.send('0' + JSON.stringify({ sid: 'fixture', upgrades: [], pingInterval: 60000, pingTimeout: 60000 }))
     ws.onMessage(raw => {
@@ -45,7 +53,13 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
       if (value.startsWith('40')) ws.send(value.split(',')[0] + ',' + JSON.stringify({ sid: 'fixture' }))
       if (!value.startsWith('42')) return
       const start = value.indexOf('['), [event, data] = JSON.parse(value.slice(start))
-      if (event === 'resume') ws.send(value.slice(0, start) + JSON.stringify(['resumed', { session_id: data.session_id, messages: [], isWorking: false, queueLength: 0, events: [], workspace: '/fixture', model: 'test-model' }]))
+      if (live && data.session_id) {
+        commands.push({ name: event, id: data.session_id, input: data.input })
+        streams.set(data.session_id, (name, detail) => ws.send(value.slice(0, start) + JSON.stringify([name, {
+          event: name, session_id: data.session_id, run_id: 'run-' + data.session_id, ...detail,
+        }])))
+      }
+      if (event === 'resume') ws.send(value.slice(0, start) + JSON.stringify(['resumed', { session_id: data.session_id, messages: [], isWorking: false, queueLength: 0, events: [], workspace: '/fixture', model: 'test-model', contextTokens: live ? 16000 : undefined }]))
     })
   })
   await page.route(url => url.pathname.startsWith('/api/'), async (route: Route) => {
@@ -80,13 +94,15 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
     else if (u.pathname === '/api/studio/person') {
       const session = sessions.find(s => s.id === u.searchParams.get('session_id'))
       const ownTasks = tasks.filter(t => t.session_id === session?.id)
-      json = { projects: [{id:'design',name:'设计'}], session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
+      json = { projects: [{id:'design',name:'设计'}], session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: live ? [{ id: 'agent', name: 'Agent', selection }] : [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
     } else if (/\/person\/tasks\/[^/]+\/chat$/.test(u.pathname)) {
       const task = tasks.find(t => u.pathname.includes('/' + t.id + '/'))!
       if (request.method() === 'POST') posts.push({ path: u.pathname, body: request.postDataJSON() })
       const execution = { id: task.execution_id, session_id: taskSession(task).id, state: 'finished', created_at: 1 }
       json = { task, session: taskSession(task), execution, executions: [execution], pending: [], canInsert: false, canRemove: false }
-    } else if (u.pathname.includes('/messages/paginated')) {
+    } else if (u.pathname === '/api/studio/sessions') json = { sessions: [] }
+    else if (u.pathname === '/api/studio/sessions/context-length') json = { context_length: 128000 }
+    else if (u.pathname.includes('/messages/paginated')) {
       const task = tasks.find(t => u.pathname.includes('person-task-' + t.id))!
       json = { session: task ? taskSession(task) : sessions[0], messages: [], total: 0, hasMore: false }
     } else if (u.pathname.includes('/workspace-files/list')) {
@@ -96,10 +112,10 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
     await route.fulfill({ json }).catch(() => {})
   })
   const entry = '/@fs/' + resolve(fullShell ? 'packages/client/src/main.ts' : 'tests/e2e/fixtures/person-conversation-layout.ts').replace(/^\//, '')
-  await page.route('**/__conversation_layout__', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="zh"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="${entry}"></script></body></html>` }))
-  await page.goto('/__conversation_layout__' + (fullShell ? '#/person' : ''))
+  await page.route('**/__conversation_layout__*', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="zh"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="${entry}"></script></body></html>` }))
+  await page.goto('/__conversation_layout__' + (fullShell ? '#/person' : live ? '?resume&live' : ''))
   await expect(page.locator('.person-title')).toHaveText('日常助手')
-  return { errors, posts, files, tasks, sessions, hold, taskMutations, pinMutations }
+  return { errors, posts, files, tasks, sessions, hold, taskMutations, pinMutations, commands, streams }
 }
 async function chooseTask(page: Page, title: string) {
   await page.getByRole('button', { name: /日常助手.*Agent/ }).click()
@@ -852,5 +868,256 @@ test('overlays the Agent task drawer and workspace panel without squeezing the B
   await expect(page.locator('.person-task-chat')).toHaveCount(0)
   const closedSurface = (await page.locator('.person-chat-surface').boundingBox())!
   expect(Math.abs(closedSurface.width - beforeSurface.width)).toBeLessThanOrEqual(1)
+  expect(state.errors).toEqual([])
+})
+
+test('keeps all Bot panes live on one screen with one shared composer and workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 960 })
+  const state = await setup(page, false, undefined, true)
+  const pane = (id: string) => page.locator(`.person-chat-surface[data-session-id="person-main-${id}"]`)
+  const input = page.locator('.person-compose textarea.input-textarea')
+  await expect(input).toBeVisible()
+  const originalInput = await input.elementHandle()
+  const drag = async (title: string, id: string) => {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: title }).dragTo(page.locator('.person-panes'))
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAccessibleName('发送给 ' + title)
+    await expect(page.locator('.pane-active')).toHaveAttribute('data-session-id', 'person-main-' + id)
+    await expect.poll(() => state.streams.has('person-main-' + id)).toBe(true)
+  }
+  await input.fill('draft A')
+  await drag('研发 Bot', 'b')
+  await input.fill('draft B')
+  await drag('空 Bot', 'empty')
+  await drag('无执行任务 Bot', 'orphan')
+  await drag('研发 Bot', 'b')
+  await expect(page.locator('.person-chat-surface')).toHaveCount(4)
+  await expect(page.locator('.person-chat-main textarea.input-textarea')).toHaveCount(1)
+  expect(await originalInput!.evaluate(element => element === document.activeElement)).toBe(true)
+  await expect(input).toHaveValue('draft B')
+  await tools(page)
+  const workspace = (id: string) => expect.poll(() => state.files.at(-1)).toContain('/person-main-' + id + '/')
+  await workspace('b')
+  await pane('a').locator('.person-chat-messages').click({ position: { x: 16, y: 100 } })
+  await expect(input).toBeFocused()
+  await workspace('a')
+  await expect(input).toHaveValue('draft A')
+  await expect(input).toHaveAccessibleName('发送给 日常助手')
+  await pane('b').locator('.pane-select').click()
+  await workspace('b')
+  await expect(input).toBeFocused()
+  await page.locator('.person-tools-close').click()
+  await expect(page.locator('.person-tools-panel')).toHaveCount(0)
+  await page.evaluate(() => (window as any).personWorkspaceFixture.chat.refreshSessionListOnly())
+  const ids = ['a', 'b', 'empty', 'orphan']
+  const publish = (id: string, event: string, detail = {}) => state.streams.get('person-main-' + id)!(event, detail)
+  for (const id of ids) {
+    publish(id, 'run.started')
+    publish(id, 'message.delta', { delta: 'stream-' + id })
+  }
+  for (const id of ids) await expect(pane(id)).toContainText('stream-' + id)
+  await page.setViewportSize({ width: 1140, height: 700 })
+  await bot(page, '无执行任务 Bot')
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  for (const id of ids) await expect(pane(id)).toBeInViewport({ ratio: .99 })
+  for (const id of ids) publish(id, 'message.delta', { delta: '-continued' })
+  for (const id of ids) await expect(pane(id)).toContainText('stream-' + id + '-continued')
+  await bot(page, '日常助手')
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  await page.setViewportSize({ width: 1536, height: 960 })
+  await evidence(page, 'bot-split-live')
+  await pane('b').locator('.pane-select').click()
+  await expect(input).toBeFocused()
+  await pane('b').locator('.pane-close').click()
+  await expect(input).toBeFocused()
+  await expect(page.locator('.person-chat-surface')).toHaveCount(3)
+  for (const id of ['empty', 'orphan']) await pane(id).locator('.pane-close').click()
+  await expect(page.locator('.person-chat-surface')).toHaveCount(1)
+  await expect(input).toHaveValue('draft A')
+  await expect(pane('a')).toContainText('stream-a-continued')
+  expect(state.commands.filter(item => item.name === 'resume').map(item => item.id)).toEqual(ids.map(id => 'person-main-' + id))
+  expect(state.commands.filter(item => item.name === 'abort')).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test('sends and stops only the chosen Bot while another pane continues to stream', async ({ page }) => {
+  const { commands, errors, streams } = await setup(page, false, undefined, true)
+  const panes = page.locator('.person-chat-surface')
+  const first = panes.first(), second = panes.nth(1)
+  await page.locator('.person-sidebar .session-item').filter({ hasText: '研发 Bot' }).dragTo(page.locator('.person-panes'))
+  const input = page.locator('.person-compose textarea.input-textarea')
+  await expect(input).toHaveAccessibleName('发送给 研发 Bot')
+  await expect(input).toBeFocused()
+  await input.fill('只发给研发')
+  await input.press('Enter')
+  await expect.poll(() => commands.filter(item => item.name === 'run')).toEqual([
+    { name: 'run', id: 'person-main-b', input: '只发给研发' },
+  ])
+  const reply = streams.get('person-main-b')!
+  reply('run.started', {})
+  reply('message.delta', { delta: '研发进度' })
+  await first.locator('.pane-select').click()
+  await expect(input).toHaveAccessibleName('发送给 日常助手')
+  await input.fill('只发给日常')
+  await input.press('Enter')
+  await expect.poll(() => commands.filter(item => item.name === 'run').at(-1)).toEqual(
+    { name: 'run', id: 'person-main-a', input: '只发给日常' })
+  const daily = streams.get('person-main-a')!
+  daily('run.started', {})
+  daily('message.delta', { delta: '日常进度' })
+  await expect(first).toContainText('日常进度')
+  await expect(first).not.toContainText('研发进度')
+  await expect(second).toContainText('研发进度')
+  await expect(second).not.toContainText('日常进度')
+  await second.locator('.pane-select').click()
+  await expect(input).toHaveAccessibleName('发送给 研发 Bot')
+  await page.locator('.person-compose .input-actions button').last().click()
+  await expect.poll(() => commands.filter(item => item.name === 'abort').map(item => item.id)).toEqual(['person-main-b'])
+  daily('message.delta', { delta: '继续更新' })
+  await expect(first).toContainText('日常进度继续更新')
+  expect(errors).toEqual([])
+})
+
+test('swaps, docks, resizes and resets Bot panes without remounting transcripts or the shared input', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const state = await setup(page, false, undefined, true)
+  const panes = page.locator('.person-chat-surface')
+  const grid = page.locator('.person-panes')
+  const input = page.locator('.person-compose textarea.input-textarea')
+  const original = await panes.first().elementHandle()
+  for (const title of ['研发 Bot', '空 Bot']) {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: title }).dragTo(grid)
+    await expect(input).toHaveAccessibleName('发送给 ' + title)
+  }
+  const box = async (i: number) => (await panes.nth(i).boundingBox())!
+  const initial = await box(0)
+  const second = await box(1)
+  const title = panes.first().locator('.pane-select')
+  const preview = page.locator('.pane-drag-preview')
+  await title.hover()
+  await page.mouse.down()
+  await expect(preview).toHaveCount(0)
+  await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2, { steps: 12 })
+  await expect(preview).toHaveText('日常助手')
+  await expect(panes.nth(1)).toHaveAttribute('data-drop', 'center')
+  await evidence(page, 'bot-split-drag')
+  await page.mouse.up()
+  await expect(preview).toHaveCount(0)
+  await expect.poll(async () => (await box(0)).x).toBe(second.x)
+  await title.dragTo(panes.nth(2), { targetPosition: { x: 14, y: 120 } })
+  await expect.poll(async () => (await box(0)).y).toBe((await box(2)).y)
+  expect((await box(0)).x).toBeLessThan((await box(2)).x)
+  const divider = page.locator('.pane-divider[aria-orientation="vertical"]').first()
+  const rect = (await divider.boundingBox())!
+  const before = (await box(0)).width
+  await page.mouse.move(rect.x + 3, rect.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 85, rect.y + 40, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => (await box(0)).width).toBeGreaterThan(before + 60)
+  await expect(input).toHaveCount(1)
+  await evidence(page, 'bot-split-arranged')
+  const tile = page.getByRole('button', { name: '自动平铺' })
+  await expect(tile).toHaveText('')
+  await tile.click()
+  await expect(tile).toBeDisabled()
+  await expect.poll(() => box(0)).toEqual(initial)
+  expect(await original!.evaluate(element => element.isConnected)).toBe(true)
+  expect(state.commands.filter(c => c.name === 'resume')).toHaveLength(3)
+  expect(state.errors).toEqual([])
+})
+
+test('opens an ungrouped Bot alone and returns to the live layout without implicitly adding it', async ({ page }) => {
+  const { errors, streams, commands } = await setup(page, false, undefined, true)
+  const grid = page.locator('.person-panes')
+  const visible = grid.locator('.person-chat-surface:visible')
+  const input = page.locator('.person-compose textarea.input-textarea')
+  await page.locator('.person-sidebar .session-item').filter({ hasText: '研发 Bot' }).dragTo(grid)
+  await expect(visible).toHaveCount(2)
+  await input.fill('研发草稿')
+  await page.locator('.person-compose input[type=file]').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('draft') })
+  await expect(page.locator('.person-compose')).toContainText('draft.txt')
+  await page.locator('.pane-divider').press('ArrowRight')
+  const width = (await visible.first().boundingBox())!.width
+  await bot(page, '空 Bot')
+  await expect(visible).toHaveCount(1)
+  await expect(visible).toHaveAttribute('data-session-id', 'person-main-empty')
+  await expect(input).toHaveValue('')
+  await expect(page.locator('.person-compose')).not.toContainText('draft.txt')
+  const reply = streams.get('person-main-b')!
+  reply('run.started', {})
+  reply('message.delta', { delta: '后台继续更新' })
+  await bot(page, '研发 Bot')
+  await expect(visible).toHaveCount(2)
+  await expect(visible.last()).toContainText('后台继续更新')
+  await expect(input).toHaveAccessibleName('发送给 研发 Bot')
+  await expect(input).toHaveValue('研发草稿')
+  await expect(page.locator('.person-compose')).toContainText('draft.txt')
+  await expect.poll(async () => (await visible.first().boundingBox())!.width).toBe(width)
+  expect(commands.filter(item => item.name === 'resume').map(item => item.id))
+    .toEqual(['person-main-a', 'person-main-b', 'person-main-empty'])
+  expect(errors).toEqual([])
+})
+
+test('fits eight live Bot transcripts and the shared input on one laptop screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 768 })
+  const state = await setup(page, false, undefined, true)
+  const grid = page.locator('.person-panes')
+  const input = page.locator('.person-compose textarea.input-textarea')
+  for (const item of state.sessions.slice(1)) {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: item.title }).dragTo(grid)
+    await expect(input).toHaveAccessibleName('发送给 ' + item.title)
+  }
+  for (const item of state.sessions) {
+    await expect.poll(() => state.streams.has(item.id)).toBe(true)
+    const push = state.streams.get(item.id)!
+    push('run.started', {})
+    push('message.delta', { delta: item.title + '已收到消息' })
+  }
+  const panes = grid.locator('.person-chat-surface')
+  await expect(panes).toHaveCount(8)
+  await expect(input).toBeInViewport({ ratio: 1 })
+  for (const item of state.sessions) {
+    await expect(grid.getByText(item.title + '已收到消息', { exact: true })).toBeInViewport()
+  }
+  const overlaps = await panes.evaluateAll(items => {
+    const rects = items.map(el => el.getBoundingClientRect())
+    return rects.some((a, i) => rects.slice(i + 1).some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))
+  })
+  expect(overlaps).toBe(false)
+  await expect.poll(() => grid.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0)
+  const recipient = page.locator('.person-compose .composer-recipient')
+  const usage = page.locator('.person-compose .context-info')
+  await expect(usage).toContainText('16.0k')
+  await expect(page.locator('.person-compose .context-bar')).toBeVisible()
+  const nameRect = (await recipient.boundingBox())!
+  const usageRect = (await usage.boundingBox())!
+  expect(usageRect.x - nameRect.x - nameRect.width).toBeLessThan(18)
+  expect(Math.abs(usageRect.y - nameRect.y)).toBeLessThan(4)
+  await evidence(page, 'bot-split-eight')
+  await page.evaluate(() => {
+    const theme = (window as any).personWorkspaceFixture.theme
+    theme.previewThemeSettings({ brightness: 'dark', appearance: { global: { opacity: .7 }, regions: { card: { opacity: 0, blur: 4, radius: 10, backgroundColor: '#627a94' } } } })
+    document.documentElement.classList.add('theme-has-custom-background')
+    document.documentElement.style.setProperty('--app-background-image', 'linear-gradient(120deg, #394454, #293442)')
+  })
+  await panes.first().locator('.pane-select').click()
+  await expect(input).toHaveAccessibleName('发送给 日常助手')
+  await expect(input).toBeFocused()
+  await evidence(page, 'bot-split-eight-dark')
+  const target = (await panes.nth(2).boundingBox())!
+  await panes.first().locator('.pane-select').hover()
+  await page.mouse.down()
+  await page.mouse.move(target.x + target.width - 12, target.y + target.height / 2, { steps: 8 })
+  await expect(panes.nth(2)).toHaveAttribute('data-drop', 'right')
+  await expect(page.locator('.pane-drag-preview')).toHaveText('日常助手')
+  await expect(page.locator('.pane-drag-preview')).toBeInViewport({ ratio: 1 })
+  await evidence(page, 'bot-split-drag-dark')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.pane-drag-preview, [data-drop]')).toHaveCount(0)
+  await page.mouse.up()
+  expect(await panes.nth(2).boundingBox()).toEqual(target)
   expect(state.errors).toEqual([])
 })

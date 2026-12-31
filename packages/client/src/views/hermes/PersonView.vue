@@ -21,7 +21,9 @@ import ChatInput from '@/components/hermes/chat/ChatInput.vue'
 import NewChatPage from '@/components/hermes/chat/NewChatPage.vue'
 import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.vue'
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
-import MessageList from '@/components/hermes/chat/MessageList.vue'
+import PersonChatPane from '@/components/hermes/person/PersonChatPane.vue'
+import { usePersonTiles } from '@/components/hermes/person/usePersonTiles'
+import { usePersonSplit } from '@/components/hermes/person/usePersonSplit'
 import SessionTasksPanel from '@/components/hermes/tasks/SessionTasksPanel.vue'
 import PersonTaskChat from '@/components/hermes/person/PersonTaskChat.vue'
 import PersonWorkspaceFiles from '@/components/hermes/person/PersonWorkspaceFiles.vue'
@@ -35,7 +37,6 @@ import { useTaskDrawerLayout } from '@/components/hermes/tasks/useTaskDrawerLayo
 import PersonAgentSettings from '@/components/hermes/person/PersonAgentSettings.vue'
 import PersonAgentSelector from '@/components/hermes/person/PersonAgentSelector.vue'
 import PersonGeneralSettings from '@/components/hermes/person/PersonGeneralSettings.vue'
-import PersonTaskActivity from '@/components/hermes/person/PersonTaskActivity.vue'
 import { onPersonUpdated } from '@/api/studio/chat'
 import ModelCascader from '@/components/hermes/models/ModelCascader.vue'
 import ModelProtocolModal from '@/components/hermes/models/ModelProtocolModal.vue'
@@ -51,13 +52,11 @@ import { useChatStore, mapHermesSession, type Attachment } from '@/stores/hermes
 import { useFilesStore } from '@/stores/hermes/files'
 import { useSettingsStore } from '@/stores/hermes/settings'
 import { useSessionReadState } from '@/composables/useSessionReadState'
-import { useChatSurfaceReveal } from '@/composables/useChatSurfaceReveal'
 import type { AvailableModelGroup } from '@/api/hermes/system'
 import { personRequest, type PersonSnapshot, type PersonModel, type PersonModelGroup, type PersonTask, type PersonSchedule, type PersonMemory, type PersonFlow } from '@/api/person'
 import { clientUuid } from '@/utils/secure-uuid'
 import { DEFAULT_PERSON_BOT_TYPE, personBot } from '../../../../shared/person-bots'
 import { modelReasoningEfforts } from '@/utils/model-reasoning-effort'
-import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 import { personBotLabel } from '@/utils/person-bot-label'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { prepareAgentDeployment, type AgentDeploymentController } from '@/components/hermes/chat/agentDeployment.mjs'
@@ -198,6 +197,7 @@ async function openCreateConversation() {
   if (!canChangeContext()) return
   showPanel.value = false; taskPanelOpen.value = false; showModelPicker.value = false
   if (isMobile.value) showSessions.value = false
+  split.cancelDrops()
   showNewConversation.value = true
   try { newConversationDefaults.value = await personRequest<PersonSnapshot>('?include_flows=false', undefined, 'GET', lifetime.signal) }
   catch (e) { if (!disposed) error.value = String(e) }
@@ -393,6 +393,7 @@ async function confirmDeleteProject() {
     const result = await personRequest<{ deleted_session_ids: string[] }>(`/projects/${encodeURIComponent(target.id)}`, { delete_bots: true }, 'DELETE', lifetime.signal)
     if (disposed) return false
     const deleted = new Set(result.deleted_session_ids)
+    await split.removePanes(deleted)
     for (const id of deleted) {
       chatStore.forgetSession(id)
       delete taskSelections.value[id]
@@ -466,6 +467,7 @@ async function deleteSelectedConversations() {
     const result = await batchDeleteSessions(targets)
     const failedIds = new Set(result.errors.map(item => item.id))
     const deletedIds = new Set(targets.filter(target => !failedIds.has(target.id)).map(target => target.id))
+    await split.removePanes(deletedIds)
     for (const id of deletedIds) chatStore.forgetSession(id)
     selectedConversationIds.value = failedIds
     await loadConversations()
@@ -507,6 +509,7 @@ function selectConversation(id: string) {
   showConversationMenu.value = false
   if (isMobile.value) showSessions.value = false
   showPanel.value = false
+  if (openIds.value.has(id)) return split.activate(id, true)
   return router.push({ name: 'hermes.person', query: { session: id } })
 }
 async function saveConversationName() {
@@ -579,6 +582,7 @@ async function deleteConversation(id: string) {
     const snapshot = await personRequest<PersonSnapshot>(`?session_id=${encodeURIComponent(id)}`, undefined, 'GET', lifetime.signal)
     await personRequest(`/conversations/${encodeURIComponent(id)}`, { expected_history_revision: snapshot.history_revision }, 'DELETE', lifetime.signal)
     error.value = ''
+    await split.removePanes(new Set([id]))
     chatStore.forgetSession(id)
     await loadConversations()
     if (selectedSessionId.value === id) await router.replace({ name: 'hermes.person', query: conversations.value[0] ? { session: conversations.value[0].id } : {} })
@@ -594,9 +598,6 @@ const data = ref<PersonSnapshot | null>(null)
 provide(personWorkspacePreviewContext, computed(() => data.value?.session
   ? { sessionId: data.value.session.id, workspace: data.value.session.workspace } : null))
 const initializing = ref(true)
-const chatSurface = ref<HTMLElement | null>(null)
-useChatSurfaceReveal(chatSurface, () => selectedSessionId.value, () => !initializing.value
-  && chatStore.activeSessionId === selectedSessionId.value && (!chatStore.isLoadingMessages || chatStore.messages.length > 0))
 const switchingConversation = computed(() => !isNewConversation.value && !!selectedSessionId.value
   && data.value?.session?.id !== selectedSessionId.value)
 const sessionStates = useSessionReadState(() => !initializing.value && !isNewConversation.value && !chatStore.isLoadingMessages
@@ -610,12 +611,6 @@ const requestedFlow = ref<{ flow: PersonFlow; request: number } | null>(null)
 const conversationFlow = ref<PersonFlow | null>(null)
 const flowSnapshot = computed(() => chatStore.activeSessionId === selectedSessionId.value && chatStore.activeSession?.id === selectedSessionId.value
   ? chatStore.activeSession.personFlows : undefined)
-const collaborations = computed(() => {
-  const snapshot = flowSnapshot.value
-  if (!snapshot) return []
-  return (snapshot.cards || snapshot.flows).filter(flow => ['completed','stopped','failed'].includes(flow.state) && flow.creator_session_id === selectedSessionId.value
-    && (flow.created_at ?? 0) >= snapshot.history_cleared_at && flow.stages.some(stage => stage.session_id !== selectedSessionId.value))
-})
 watch(selectedSessionId,() => {conversationFlow.value=null})
 let flowFocusSequence = 0
 const flowFocus = computed(() => {
@@ -656,6 +651,31 @@ function canChangeContext() {
 onBeforeRouteUpdate((to, from) => to.query.session === from.query.session || canChangeContext())
 onBeforeRouteLeave(() => canChangeContext())
 const chatInputRef = ref<InstanceType<typeof ChatInput> | null>(null)
+function focusComposer(id: string) {
+  void nextTick(() => {
+    if (selectedSessionId.value !== id || switchingConversation.value) return
+    chatInputRef.value?.focusComposer()
+  })
+}
+const canSplit = computed(() => !isMobile.value && !batchMode.value && !isNewConversation.value
+  && !switchingConversation.value && !pending.value && !creating.value && !!data.value?.session)
+const split = usePersonSplit({
+  selected: selectedSessionId, data, enabled: canSplit, canChange: canChangeContext,
+  focus: focusComposer,
+  failed: reason => { error.value = String(reason) },
+})
+const { panes, isSplit, openIds, over: draggingOver, dragging, loading: openingBot } = split
+const tiles = usePersonTiles(openIds)
+const { layout, custom, preview } = tiles
+function activatePane(id: string, event: Event) {
+  if (!canChangeContext()) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.type === 'focusin') (event.target as HTMLElement).blur()
+    return
+  }
+  void split.activate(id)
+}
 const taskChatRef = ref<InstanceType<typeof PersonTaskChat> | null>(null)
 const toolsRef = ref<InstanceType<typeof PersonWorkspaceFiles> | null>(null)
 const toolsOpen = ref(false)
@@ -731,7 +751,7 @@ function checkExecutionAgent() {
   return false
 }
 async function sendMessage(text: string, attachments?: Attachment[]) {
-  if (!checkExecutionAgent()) return false
+  if (chatStore.activeSessionId !== selectedSessionId.value || data.value?.session?.id !== selectedSessionId.value || !checkExecutionAgent()) return false
   await chatStore.sendMessage(text, attachments)
   return true
 }
@@ -949,6 +969,8 @@ function saveSchedule(input: Record<string, unknown>) { return act(() => personR
 
 watch(busy, (running, wasRunning) => { if (wasRunning && !running) void refresh() })
 watch(selectedSessionId, id => {
+  if (isSplit.value) taskPanelOpen.value = false
+  showClearConfirm.value = false
   requestedFlow.value=null
   optimisticEffort.value = null; optimisticAgentId.value = undefined; showModelPicker.value = false; showAgentSetup.value = false
   if (!id) resetConversationDraft()
@@ -957,11 +979,12 @@ const stopPersonUpdates = onPersonUpdated(() => { void loadConversations().catch
 function resumeSelectedConversation() {
   const sessionId = selectedSessionId.value
   const focus = typeof route.query.message === 'string' ? route.query.message : null
-  const cached = conversations.value.find(session => session.id === sessionId)
+  const cached = isSplit.value && data.value?.session?.id === sessionId
+    ? data.value.session : conversations.value.find(session => session.id === sessionId)
   if (!cached || (chatStore.activeSessionId === sessionId && chatStore.focusMessageId === focus)) return
   const sequence = snapshotSequence
   chatStore.ensureSessionLoaded(cached)
-  void chatStore.switchSession(sessionId, focus)
+  void chatStore.switchSession(sessionId, focus, split.reuseSession(sessionId))
     .catch(e => { if (!disposed && sequence === snapshotSequence) error.value = String(e) })
 }
 watch([selectedSessionId, () => route.query.message], async () => {
@@ -1033,6 +1056,8 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           </div>
           <template v-if="!collapsedProjects[group.id]">
             <SessionListItem v-for="session in group.sessions" :key="session.id" :session="session" :active="session.id === selectedSessionId" :pinned="Boolean(session.isPinned)" :can-delete="!isMobile" :delete-disabled="pending"
+                :draggable="canSplit" :class="{ 'session-pane-open': openIds.has(session.id) }"
+                @dragstart="split.startDrag($event, session.id)" @dragend="split.endDrag"
                 :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
                 single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
                 :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
@@ -1054,11 +1079,19 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           <span class="person-title">{{ isNewConversation ? t('person.newConversation') : conversations.find(session => session.id === selectedSessionId)?.title || data?.session?.title || t('person.title') }}</span>
         </div>
         <div v-if="!isNewConversation" class="person-header-actions">
+          <NTooltip v-if="isSplit" trigger="hover">
+            <template #trigger>
+              <NButton quaternary circle size="small" :disabled="!custom" :aria-label="t('person.tilePanes')" @click="custom = null">
+                <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="2" /><path d="M2 10h16M10 2v16" /></svg>
+              </NButton>
+            </template>
+            {{ t('person.tilePanes') }}
+          </NTooltip>
           <NTooltip trigger="hover">
             <template #trigger><NButton quaternary circle size="small" :disabled="busy || pending || settingsWrites > 0" :aria-label="t('chat.workspace')" :aria-expanded="showWorkspace" @click="openWorkspace"><FolderIcon /></NButton></template>
             {{ data?.settings.workspace || t('chat.workspace') }}
           </NTooltip>
-          <PersonWorkspaceFiles ref="toolsRef" v-model:show="toolsOpen" panel-target="#person-tools-target" :reserved-width="taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0"
+          <PersonWorkspaceFiles ref="toolsRef" v-model:show="toolsOpen" panel-target="#person-tools-target" :split="isSplit && !isMobile" :reserved-width="taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0"
             :session-id="toolsSession?.id" :workspace="toolsSession?.workspace" :submit="submitTools"
             :active="data?.session?.id === selectedSessionId" @attach="attachToolFile" />
           <NPopconfirm v-model:show="showClearConfirm" :positive-text="t('common.confirm')" :negative-text="t('common.cancel')" :positive-button-props="{ loading: pending }" :disabled="!data?.can_clear || busy || pending || settingsWrites > 0" @positive-click="clearHistory">
@@ -1122,30 +1155,45 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           <NButton v-for="entry in recentWorkspaces" :key="entry.path" size="tiny" :title="entry.path" @click="workspaceValue = entry.path">{{ folderName(entry.path) }}</NButton>
         </div>
       </NModal>
-      <div v-if="!isNewConversation" class="person-chat-layout">
-      <div ref="chatSurface" class="person-chat-surface" :inert="isMobile && (taskPanelOpen || toolsOpen) || undefined"
-        :style="{ '--person-task-overlay-width': !isMobile ? `${(taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0) + (toolsOpen ? toolsRef?.panelWidth || 0 : 0)}px` : '0px' }">
-      <div v-if="data.session" class="person-chat-messages">
-      <PersonTaskActivity :key="selectedSessionId" :session-id="selectedSessionId" :count="sessionStates.backgroundCount(selectedSessionId)" :agent-count="data.session.id === selectedSessionId ? data.active_agent_task_count : 0" :tasks="data.session.id === selectedSessionId ? data.active_tasks || data.tasks : []" :flows="flowSnapshot?.active_flows || []" :flow-count="flowSnapshot?.active_flow_count || 0"
-        :avatar="chatSessionAgentAvatar(chatStore.activeSession)" :name="chatStore.activeSession?.title || undefined" :agents="data.settings.agents"
-        @refresh="refresh" @open-task="openTask" @open-flow="openActivityFlow" />
-      <MessageList v-if="data.session" :user-label="t('person.you')" hide-tool-calls hide-run-usage hide-reasoning :activity-label="t('person.executing')"
-        :collaborations="collaborations" @open-collaboration="conversationFlow=$event" />
-      </div>
-      <div v-if="data.session" class="person-compose">
-        <button v-if="!currentModel" type="button" class="person-model-hint" @click="openModels">{{ t('person.defaultUnavailable') }}</button>
-        <ChatInput ref="chatInputRef" hide-settings managed-reasoning-effort :send-disabled="!currentModel || pending || settingsWrites > 0" :submit="sendMessage"
-          :model-label="modelLabel" :model-disabled="busy || settingsWrites > 0" :model-expanded="showModelPicker"
-          :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="busy || !currentModel"
-          :default-effort-label="t('person.defaultEffort')"
-          :scoped-reasoning-efforts="data.reasoning_efforts" @update:reasoning-effort="selectEffort" @model-click="openModels">
-          <template #after-attach>
-            <PersonAgentSelector :agents="availableAgents" :model-value="currentAgentId" :disabled="busy || pending || settingsWrites > 0" :mobile="isMobile"
-              @update:model-value="selectDefaultAgent" @configure="configureAgents" />
-          </template>
-        </ChatInput>
-      </div>
-      </div>
+      <div v-if="!isNewConversation" class="person-chat-layout" :class="{ 'person-chat-split': isSplit }"
+        @dragover.capture="split.dragOver" @dragleave="split.dragLeave" @drop.capture="split.drop">
+        <div class="person-chat-main" :inert="isMobile && (taskPanelOpen || toolsOpen) || undefined">
+          <div ref="grid" class="person-panes"
+            :style="{ '--person-task-overlay-width': !isMobile && !isSplit ? `${(taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0) + (toolsOpen ? toolsRef?.panelWidth || 0 : 0)}px` : '0px' }">
+            <PersonChatPane v-for="pane in panes" v-show="isSplit || pane.id === selectedSessionId"
+              :key="pane.key" :style="tiles.tileStyle(pane.id)"
+              :data-drop="preview?.id === pane.id ? preview.zone : undefined"
+              @preview-move="tiles.hover($event, pane.id)" @end-move="tiles.endMove(pane.id, $event)"
+              :session-id="pane.id" :snapshot="pane.snapshot" :active="pane.id === selectedSessionId" :split="isSplit"
+              :initializing="initializing" :background-count="sessionStates.backgroundCount(pane.id)"
+              @activate="activatePane(pane.id, $event)" @close="split.removePanes(new Set([pane.id]))"
+              @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask"
+              @open-flow="openActivityFlow" @open-collaboration="conversationFlow = $event" />
+            <div v-for="(divider, index) in isSplit ? layout.dividers : []" :key="index" class="pane-divider"
+              role="separator" tabindex="0" :aria-label="t('person.resizePanes')"
+              :aria-orientation="divider.branch.axis === 'x' ? 'vertical' : 'horizontal'"
+              :aria-valuenow="Math.round(divider.branch.ratio * 100)" :style="tiles.dividerStyle(divider)"
+              @pointerdown.left.prevent="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
+              @pointermove="tiles.dragDivider($event, divider)" @keydown="tiles.nudge($event, divider)" />
+          </div>
+          <div v-if="data.session" class="person-compose">
+            <button v-if="!currentModel" type="button" class="person-model-hint" @click="openModels">{{ t('person.defaultUnavailable') }}</button>
+            <ChatInput ref="chatInputRef" session-drafts :recipient-label="isSplit ? t('person.sendTo', { name: chatStore.activeSession?.title || data.session.title }) : undefined"
+              hide-settings managed-reasoning-effort :send-disabled="!currentModel || pending || settingsWrites > 0" :submit="sendMessage"
+              :model-label="modelLabel" :model-disabled="busy || settingsWrites > 0" :model-expanded="showModelPicker"
+              :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="busy || !currentModel"
+              :default-effort-label="t('person.defaultEffort')"
+              :scoped-reasoning-efforts="data.reasoning_efforts" @update:reasoning-effort="selectEffort" @model-click="openModels">
+              <template #after-attach>
+                <PersonAgentSelector :agents="availableAgents" :model-value="currentAgentId" :disabled="busy || pending || settingsWrites > 0" :mobile="isMobile"
+                  @update:model-value="selectDefaultAgent" @configure="configureAgents" />
+              </template>
+            </ChatInput>
+          </div>
+        </div>
+        <div v-if="draggingOver || openingBot" class="person-drop" role="status">
+          <span data-theme-surface="card">{{ openingBot ? t('common.loading') : t(openIds.has(dragging) || dragging === selectedSessionId ? 'person.focusPane' : 'person.dropPane') }}</span>
+        </div>
       <PersonTaskChat v-if="taskPanelOpen" ref="taskChatRef" :inert="isMobile && toolsOpen || undefined"
         :offset-end="toolsOpen ? toolsRef?.panelWidth || 0 : 0" :offset-animated="!toolsRef?.resizing"
         :loading="switchingConversation" :can-close="canChangeContext" :agents="data.settings.agents" :execution-id="chatExecutionId" :task-id="chatTaskId" :main-session-id="selectedSessionId" @close="closeTaskChat" />
@@ -1313,12 +1361,35 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-header-actions { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
 .person-workspace-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .person-alert { margin: 12px; width: auto; }
-.person-compose { flex-shrink: 0; min-width: 0; }
 .person-chat-layout { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .person-tools-host { display: contents; }
-.person-chat-surface { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.person-chat-messages { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.person-chat-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.person-compose { flex-shrink: 0; min-width: 0; }
 .person-model-hint { display: block; margin: 0 auto; border: 0; background: transparent; color: $accent-primary; cursor: pointer; font: inherit; font-size: 12px; padding: 8px; }
+.person-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.person-chat-split .person-panes { position: relative; margin: 3px 6px; overflow: hidden; }
+.person-chat-split .person-chat-surface {
+  position: absolute; box-sizing: border-box; container-type: inline-size;
+  border: 1px solid $border-color;
+  border-radius: var(--radius-component, 10px); overflow: hidden;
+  &.pane-active { border-color: rgba(var(--accent-primary-rgb), .65); }
+}
+.pane-divider { position: absolute; touch-action: none; user-select: none; border-radius: 3px; }
+.pane-divider[aria-orientation="vertical"] { cursor: col-resize; }
+.pane-divider[aria-orientation="horizontal"] { cursor: row-resize; }
+.pane-divider:hover, .pane-divider:focus-visible, .pane-divider:active { background: rgba(var(--accent-primary-rgb), .35); }
+.session-pane-open :deep(.session-item-title-main)::after {
+  content: ''; width: 12px; height: 10px; flex: none; box-sizing: border-box;
+  border: 1px solid currentColor; border-radius: 2px;
+  border-inline-start: 5px double currentColor;
+}
+.session-item[draggable="true"] :deep(img) { pointer-events: none; }
+.person-drop {
+  position: absolute; inset: 8px; pointer-events: none; z-index: 90; display: grid; place-items: center;
+  border: 2px dashed $accent-primary; border-radius: var(--radius-component, 10px);
+  background: rgba(var(--accent-primary-rgb), .08);
+}
+.person-drop span { padding: 12px 18px; font-weight: 600; background: var(--theme-card-bg, $bg-card); border-radius: var(--radius-component, 10px); }
 .person-workspace { padding: 0 24px 28px; min-width: 0; }
 .person-settings-tasks { height: calc(100dvh - 240px); min-height: 280px; }
 .workspace-tab { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; }
@@ -1327,7 +1398,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-workspace :deep(.n-tab-pane) { padding-top: 28px; }
 @media (max-width: 640px) { .person-workspace { padding: 0 16px 24px; } .workspace-tab { gap: 6px; } .workspace-tab-count { display: none; } }
 @media (max-width: 768px) {
-  .person-chat-layout:has(.person-task-chat, .person-tools-panel) .person-chat-surface { visibility: hidden; }
+  .person-chat-layout:has(.person-task-chat, .person-tools-panel) .person-chat-main { visibility: hidden; }
   .person-chat-layout:has(.person-tools-panel) :deep(.person-task-chat) { visibility: hidden; }
   .person-sidebar :deep(.session-item) { -webkit-touch-callout: none; user-select: none; }
   .person-header { padding: calc(16px + env(safe-area-inset-top, 0px)) 12px 16px 52px; }
