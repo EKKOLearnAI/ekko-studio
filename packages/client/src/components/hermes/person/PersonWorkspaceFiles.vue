@@ -259,7 +259,7 @@ defineExpose({ panelWidth, resizing })
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
-.person-tools-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 85; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: $bg-card; border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
+.person-tools-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 85; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--theme-overlay-bg, $bg-card); border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
 .person-tools-panel-enter-active, .person-tools-panel-leave-active {
   pointer-events: none;
   will-change: transform, opacity;

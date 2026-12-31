@@ -73,7 +73,7 @@ defineExpose({ session, panelWidth: width,
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
-.person-task-chat { position: absolute; inset-block: 0; inset-inline-end: var(--person-task-panel-offset, 0px); z-index: 80; display: flex; flex-direction: column; width: var(--person-task-panel-width); max-width: 100%; min-width: 0; min-height: 0; background: $bg-card; border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
+.person-task-chat { position: absolute; inset-block: 0; inset-inline-end: var(--person-task-panel-offset, 0px); z-index: 80; display: flex; flex-direction: column; width: var(--person-task-panel-width); max-width: 100%; min-width: 0; min-height: 0; background: var(--theme-overlay-bg, $bg-card); border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
 .person-task-chat--offset-animated { transition: inset-inline-end 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
 .person-task-panel-enter-active, .person-task-panel-leave-active {
   pointer-events: none;
