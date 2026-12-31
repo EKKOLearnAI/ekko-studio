@@ -46,7 +46,8 @@ export interface PersonFlowSnapshot {
   active_flow_count: number
   history_cleared_at: number
 }
-export interface PersonTimelineItem { id: string; kind: 'message' | 'flow'; timestamp: number; cursor: string }
+export type PersonTaskCard = Pick<PersonTask, 'id' | 'session_id' | 'title' | 'summary'> & { created_at: number; agent: string; state: string }
+export interface PersonTimelineItem { id: string; kind: 'message' | 'flow' | 'task'; timestamp: number; cursor: string; task?: PersonTaskCard }
 export interface PersonTimeline {
   items: PersonTimelineItem[]
   before: string | null
@@ -82,7 +83,7 @@ export function personTaskCanStop(task?: PersonTask | null) {
   return !!task?.execution_id && ['pending','queued','starting','running','waiting_person','waiting_user','waiting_approval','stopping'].includes(task.execution_state)
 }
 export function stopPersonTask(task: PersonTask, signal?: AbortSignal) {
-  return personRequest<{ task: PersonTask }>('/tasks/apply', { action: 'stop', task_id: task.id,
+  return personRequest<{ task: PersonTask }>('/tasks/apply', { action: 'stop', manual_control: true, task_id: task.id,
     execution_id: task.execution_id, expected_revision: task.revision, idempotency_key: clientUuid() }, 'POST', signal)
 }
 export function removePersonTaskMessage(task: PersonTask, queueId: string, signal?: AbortSignal) {

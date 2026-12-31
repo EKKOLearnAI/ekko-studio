@@ -41,6 +41,7 @@ const { toolTraceVisible, toggleToolTraceVisible } = useToolTraceVisibility()
 
 const props = withDefaults(defineProps<{
   recipientLabel?: string
+  addMenuOptions?: DropdownOption[]
   sessionDrafts?: boolean
   modelLabel?: string
   modelDisabled?: boolean
@@ -91,6 +92,7 @@ const showPermissionPopover = ref(false)
 
 const emit = defineEmits<{
   modelClick: [event: MouseEvent]
+  addAction: [key: string | number, pickFiles: () => void]
   voiceClick: []
   'update:reasoningEffort': [value: string]
   'update:permissionMode': [value: AgentPermissionMode]
@@ -1007,6 +1009,10 @@ function addFiles(files: File[]) {
   if (files.length > 0) textareaRef.value?.focus()
 }
 
+const addMenuOpen = ref(false)
+watch(submissionKey, () => { addMenuOpen.value = false })
+const addLabel = computed(() => t(props.addMenuOptions ? 'common.add' : 'chat.attachFiles'))
+
 function handleAttachClick() {
   fileInputRef.value?.click()
 }
@@ -1064,9 +1070,9 @@ function handleDrop(e: DragEvent) {
  * Refused on a phone, where taking focus raises the on-screen keyboard over the
  * conversation the user just opened.
  */
-function focusComposer() {
+function focusComposer(options?: FocusOptions) {
   if (isMobileViewport.value) return
-  nextTick(() => textareaRef.value?.focus())
+  nextTick(() => textareaRef.value?.focus(options))
 }
 
 function appendReview(sessionId: string, text: string): boolean {
@@ -1404,16 +1410,23 @@ function openAttachmentPreview(attachment: Attachment) {
       <div class="input-toolbar">
         <!-- Bottom bar: attach + input settings + actions -->
         <div class="input-top-bar">
-          <NTooltip trigger="hover" :disabled="isMobileViewport">
-            <template #trigger>
-              <NButton quaternary size="tiny" @click="handleAttachClick" circle class="toolbar-icon-button" :aria-label="t('chat.attachFiles')">
-                <template #icon>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                </template>
-              </NButton>
-            </template>
-            {{ t('chat.attachFiles') }}
-          </NTooltip>
+          <NDropdown v-model:show="addMenuOpen" trigger="click" placement="top-start"
+            :disabled="!addMenuOptions" :options="addMenuOptions" :menu-props="() => ({ role: 'menu' })"
+            :node-props="option => ({ role: 'menuitem', 'aria-disabled': option.disabled ? 'true' as const : undefined })"
+            @select="key => emit('addAction', key, handleAttachClick)">
+            <NTooltip trigger="hover" :disabled="isMobileViewport || addMenuOpen">
+              <template #trigger>
+                <NButton quaternary size="tiny" circle class="toolbar-icon-button" :aria-label="addLabel"
+                  :aria-haspopup="addMenuOptions ? 'menu' : undefined" :aria-expanded="addMenuOptions ? addMenuOpen : undefined"
+                  @click="!addMenuOptions && handleAttachClick()">
+                  <template #icon>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  </template>
+                </NButton>
+              </template>
+              {{ addLabel }}
+            </NTooltip>
+          </NDropdown>
 
           <slot name="after-attach" />
 
@@ -1637,7 +1650,8 @@ function openAttachmentPreview(attachment: Attachment) {
             class="send-button"
             :class="{ 'send-button--stop': sendButtonIsStop }"
             :disabled="sendButtonIsStop ? (stopDisabled || stopPending) : !canSend || sendDisabled || submitting"
-            :aria-busy="sendButtonIsStop && stopPending"
+            :loading="!!stopControl && submitting"
+            :aria-busy="sendButtonIsStop ? stopPending : !!stopControl && submitting"
             :aria-label="sendButtonIsStop ? t('chat.stop') : t('chat.send')"
             @click="sendButtonIsStop ? handleStop() : handleSend()"
           >

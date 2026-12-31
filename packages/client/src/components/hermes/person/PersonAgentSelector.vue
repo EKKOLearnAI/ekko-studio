@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NPopover, NTooltip } from 'naive-ui'
 import type { PersonAgentPreset } from '@/api/person'
@@ -15,10 +15,24 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [agentId: string | null]
   configure: []
+  taskAgent: [agentId: string]
 }>()
 
 const { t } = useI18n()
-const open = ref(false)
+const menu = ref<'default' | 'task' | null>(null)
+const open = computed({
+  get: () => menu.value !== null,
+  set: (show: boolean) => { menu.value = show ? menu.value || 'default' : null },
+})
+const choosingForTask = computed(() => menu.value === 'task')
+// A busy Bot locks changes to its default Agent, but a one-off choice is independent.
+const selectionDisabled = computed(() => props.disabled && !choosingForTask.value)
+const agentList = ref<HTMLElement | null>(null)
+function chooseForTask() {
+  menu.value = 'task'
+  void nextTick(() => agentList.value?.querySelector('button')?.focus({ preventScroll: true }))
+}
+defineExpose({ chooseForTask })
 
 const selectedAgent = computed(() => (
   props.modelValue ? props.agents.find(agent => agent.id === props.modelValue) ?? null : null
@@ -32,7 +46,12 @@ function avatarSrc(runtime: string) {
 }
 
 function selectAgent(agentId: string | null) {
-  if (props.disabled) return
+  if (selectionDisabled.value) return
+  if (choosingForTask.value) {
+    if (agentId) emit('taskAgent', agentId)
+    open.value = false
+    return
+  }
   open.value = false
   if ((selectedAgent.value?.id ?? null) === agentId) return
   emit('update:modelValue', agentId)
@@ -49,7 +68,7 @@ function openConfigure() {
     v-model:show="open"
     trigger="click"
     placement="top-start"
-    :disabled="disabled"
+    :disabled="selectionDisabled"
   >
     <template #trigger>
       <NTooltip trigger="hover" :disabled="mobile || open">
@@ -59,7 +78,7 @@ function openConfigure() {
             size="tiny"
             class="person-agent-selector-button"
             :class="{ active: !!selectedAgent, mobile }"
-            :disabled="disabled"
+            :disabled="selectionDisabled"
             :aria-label="triggerAriaLabel"
             aria-haspopup="menu"
             :aria-expanded="open"
@@ -101,18 +120,19 @@ function openConfigure() {
     <div
       class="person-agent-popover"
       role="radiogroup"
-      :aria-label="t('person.associateAgent')"
+      :aria-label="t(choosingForTask ? 'person.chooseTaskAgent' : 'person.associateAgent')"
       @keydown.esc.stop="open = false"
     >
-      <div class="person-agent-popover-heading">{{ t('person.associateAgent') }}</div>
+      <div class="person-agent-popover-heading">{{ t(choosingForTask ? 'person.chooseTaskAgent' : 'person.associateAgent') }}</div>
 
       <button
+        v-if="!choosingForTask"
         type="button"
         role="radio"
         class="person-agent-option"
         :class="{ active: !selectedAgent }"
         :aria-checked="!selectedAgent"
-        :disabled="disabled"
+        :disabled="selectionDisabled"
         @click="selectAgent(null)"
       >
         <span class="person-agent-option-icon" aria-hidden="true">
@@ -128,9 +148,9 @@ function openConfigure() {
         <span class="person-agent-option-check" aria-hidden="true">{{ !selectedAgent ? '✓' : '' }}</span>
       </button>
 
-      <div class="person-agent-popover-divider" />
+      <div v-if="!choosingForTask" class="person-agent-popover-divider" />
 
-      <div v-if="agents.length" class="person-agent-popover-list">
+      <div v-if="agents.length" ref="agentList" class="person-agent-popover-list">
         <button
           v-for="agent in agents"
           :key="agent.id"
@@ -139,7 +159,7 @@ function openConfigure() {
           class="person-agent-option"
           :class="{ active: selectedAgent?.id === agent.id }"
           :aria-checked="selectedAgent?.id === agent.id"
-          :disabled="disabled"
+          :disabled="selectionDisabled"
           @click="selectAgent(agent.id)"
         >
           <img

@@ -4,25 +4,29 @@ import { useI18n } from 'vue-i18n'
 import { NButton, NSpin } from 'naive-ui'
 import { usePersonTaskPanel } from './usePersonTaskPanel'
 import PersonTaskChatContent from './PersonTaskChatContent.vue'
+import PersonTaskDraft from './PersonTaskDraft.vue'
 import PersonTaskIdentity from './PersonTaskIdentity.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import type { Attachment } from '@/stores/hermes/chat'
-import type { PersonAgentPreset } from '@/api/person'
-const props = defineProps<{ taskId?: string | null; mainSessionId: string; executionId?: string; agents?: PersonAgentPreset[]; loading?: boolean; canClose?: () => boolean; offsetEnd?: number; offsetAnimated?: boolean }>()
-const emit = defineEmits<{ close: [restoreFocus: boolean] }>()
+import type { PersonAgentPreset, PersonTask, PersonTimelineItem } from '@/api/person'
+const props = defineProps<{ draftAgentId?: string; taskId?: string | null; mainSessionId: string; executionId?: string; agents?: PersonAgentPreset[]; loading?: boolean; canClose?: () => boolean; offsetEnd?: number; offsetAnimated?: boolean }>()
+const emit = defineEmits<{ created: [task: PersonTask, card?: PersonTimelineItem]; close: [restoreFocus: boolean] }>()
 const { t } = useI18n()
 const reducedMotion = useReducedMotion()
 const taskPanel = useTemplateRef<HTMLElement>('taskPanel')
 const { isMobile, width, maxWidth, startResize, resizeWithKeyboard } = usePersonTaskPanel(taskPanel)
 const content = ref<InstanceType<typeof PersonTaskChatContent> | null>(null)
-const currentContent = computed(() => !props.loading && content.value?.task?.id === props.taskId ? content.value : null)
+const draftRef = useTemplateRef<InstanceType<typeof PersonTaskDraft>>('draftRef')
+const currentContent = computed(() => !props.draftAgentId && !props.loading && content.value?.task?.id === props.taskId ? content.value : null)
+const composer = computed(() => props.draftAgentId ? draftRef.value : currentContent.value)
+const heading = computed(() => props.draftAgentId ? t('kanban.createTask') : t('person.tasks'))
 const task = computed(() => currentContent.value?.task)
 const session = computed(() => currentContent.value?.session)
 const closing = ref(false)
 let restoreFocus = false
 let disposed = false
 function close() {
-  if (closing.value || props.canClose?.() === false) return
+  if (closing.value || draftRef.value?.saving || props.canClose?.() === false) return
   restoreFocus = !!taskPanel.value?.contains(document.activeElement)
   closing.value = true
 }
@@ -43,27 +47,29 @@ function handleEscape(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', handleEscape))
 onBeforeUnmount(() => { disposed = true; window.removeEventListener('keydown', handleEscape) })
 defineExpose({ session, panelWidth: width,
-  send: (text: string, attachments?: Attachment[]) => !closing.value && currentContent.value?.send(text, attachments) || Promise.resolve(false),
-  addFiles: (files: File[]) => { if (!closing.value) currentContent.value?.addFiles(files) },
+  send: (text: string, attachments?: Attachment[]) => !closing.value && composer.value?.send(text, attachments) || Promise.resolve(false),
+  addFiles: (files: File[]) => { if (!closing.value) composer.value?.addFiles(files) },
 })
 </script>
 <template>
   <Transition name="person-task-panel" appear :css="!reducedMotion" @before-leave="disablePanel" @after-leave="finishClose">
   <aside v-if="!closing" ref="taskPanel" class="person-task-chat" :class="{ 'person-task-chat--offset-animated': offsetAnimated && !isMobile }" role="complementary"
-    :aria-label="task?.title || t('person.tasks')" :style="{ '--person-task-panel-width': `${width}px`, '--person-task-panel-offset': `${isMobile ? 0 : (offsetEnd || 0)}px` }">
+    :aria-label="task?.title || heading" :style="{ '--person-task-panel-width': `${width}px`, '--person-task-panel-offset': `${isMobile ? 0 : (offsetEnd || 0)}px` }">
       <div v-if="!isMobile" class="task-chat-resize" role="separator" tabindex="0" aria-orientation="vertical"
         :aria-label="t('person.tasks')" :aria-valuemin="320" :aria-valuemax="maxWidth" :aria-valuenow="Math.round(width)"
         @pointerdown="startResize" @keydown="resizeWithKeyboard" />
       <header class="task-chat-heading">
         <PersonTaskIdentity v-if="task" :task="task" :agents="agents" compact />
-        <span v-else class="task-chat-fallback-title">{{ t('person.tasks') }}</span>
-        <NButton quaternary circle size="tiny" class="task-chat-close" :aria-label="t('common.close')" @click="close">
+        <span v-else class="task-chat-fallback-title">{{ heading }}</span>
+        <NButton quaternary circle size="tiny" class="task-chat-close" :disabled="draftRef?.saving" :aria-label="t('common.close')" @click="close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </NButton>
       </header>
-      <PersonTaskChatContent v-if="taskId && !loading && !closing" ref="content" :key="`${mainSessionId}:${taskId}:${executionId || ''}`"
+      <PersonTaskDraft v-if="draftAgentId && !loading && !closing" ref="draftRef" :key="mainSessionId" :main-session-id="mainSessionId"
+        :agent="agents?.find(item => item.id === draftAgentId)" @created="(task, card) => emit('created', task, card)" />
+      <PersonTaskChatContent v-else-if="taskId && !loading && !closing" ref="content" :key="`${mainSessionId}:${taskId}:${executionId || ''}`"
         :task-id="taskId" :main-session-id="mainSessionId" :execution-id="executionId" />
       <div v-else-if="loading" class="task-chat-loading"><NSpin /></div>
       <p v-else class="task-chat-alert">{{ t('person.noExecution') }}</p>

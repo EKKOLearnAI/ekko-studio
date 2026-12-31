@@ -1,26 +1,36 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PersonTaskReturn } from '@/api/person'
+import type { PersonTaskCard, PersonTaskReturn } from '@/api/person'
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue'
 import { personTaskNavigation } from './task-navigation'
 import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 
-const props = defineProps<{ result: PersonTaskReturn }>()
+type Card = PersonTaskReturn | PersonTaskCard
+const props = defineProps<{ result: Card }>()
+const emit = defineEmits<{ open: [task: PersonTaskCard] }>()
 const { t } = useI18n()
 const openTask = inject(personTaskNavigation, undefined)
-const results = computed(() => [props.result, ...(props.result.relatedTasks || [])].map(result => ({
-  ...result, avatar: chatSessionAgentAvatar({ agent: result.agent }),
-})))
+const results = computed(() => {
+  const related = 'relatedTasks' in props.result ? props.result.relatedTasks || [] : []
+  return [props.result, ...related].map(result => ({
+    ...result, avatar: chatSessionAgentAvatar({ agent: result.agent }),
+    key: 'executionId' in result ? result.executionId : result.id,
+  }))
+})
+function open(result: Card) {
+  if ('executionId' in result) openTask?.(result.taskId, result.executionId)
+  else emit('open', result)
+}
 </script>
 
 <template>
-  <template v-if="openTask">
-  <section v-for="result in results" :key="result.executionId" class="person-task-return-card" data-theme-surface="card" :aria-label="result.title">
+  <template v-if="openTask || !('executionId' in props.result)">
+  <section v-for="result in results" :key="result.key" class="person-task-return-card" data-theme-surface="card" :aria-label="result.title">
     <img class="task-return-logo" :src="result.avatar.src" :alt="result.avatar.label" :title="result.avatar.label" />
     <div class="task-return-content">
       <div class="task-return-header">
-        <button type="button" class="task-return-title" :aria-label="t('sessionTasks.openTask', { title: result.title })" @click="openTask(result.taskId, result.executionId)">{{ result.title }}</button>
+        <button type="button" class="task-return-title" :aria-label="t('sessionTasks.openTask', { title: result.title })" @click="open(result)">{{ result.title }}</button>
         <span class="task-status" :class="{ 'task-status--completed': result.state === 'finished' }" role="status">
           <SessionTaskIcon :name="result.state === 'finished' ? 'completed' : 'circle'" :size="13" />
           {{ t(`person.states.${result.state}`) }}
@@ -43,7 +53,6 @@ const results = computed(() => [props.result, ...(props.result.relatedTasks || [
   align-items: flex-start;
   gap: 12px;
   width: 100%;
-  margin-top: 12px;
   padding: 12px 14px;
   background: $bg-card;
   border: var(--border-width, 1px) solid $border-light;
@@ -51,6 +60,7 @@ const results = computed(() => [props.result, ...(props.result.relatedTasks || [
   color: $text-primary;
   font: inherit;
   text-align: start;
+  &:not(:first-child) { margin-top: 12px; }
 }
 .task-return-logo { width: 56px; height: 56px; object-fit: contain; border-radius: 22%; flex-shrink: 0; }
 .task-return-content { min-width: 0; flex: 1; }

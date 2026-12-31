@@ -12,7 +12,7 @@ import HeaderSidebarToggle from '@/components/layout/HeaderSidebarToggle.vue'
 import SessionListItem from '@/components/hermes/chat/SessionListItem.vue'
 import { usePageSidebarState } from '@/composables/usePageSidebar'
 import { batchDeleteSessions, requestSessionRename, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
-import { ref, nextTick, onMounted, onBeforeUnmount, computed, watch, provide } from 'vue'
+import { h, ref, nextTick, onMounted, onBeforeUnmount, computed, watch, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NInput, NRadio, NRadioGroup, NButton, NAlert, NTabs, NTabPane, NDrawer, NDrawerContent, NTooltip, NModal, NPopconfirm, NDropdown, useMessage } from 'naive-ui'
 import PageLoading from '@/components/common/PageLoading.vue'
@@ -53,7 +53,8 @@ import { useFilesStore } from '@/stores/hermes/files'
 import { useSettingsStore } from '@/stores/hermes/settings'
 import { useSessionReadState } from '@/composables/useSessionReadState'
 import type { AvailableModelGroup } from '@/api/hermes/system'
-import { personRequest, type PersonSnapshot, type PersonModel, type PersonModelGroup, type PersonTask, type PersonSchedule, type PersonMemory, type PersonFlow } from '@/api/person'
+import { applyCreatedTaskCard } from '@/utils/person-timeline'
+import { personRequest, type PersonTaskCard, type PersonTimelineItem, type PersonSnapshot, type PersonModel, type PersonModelGroup, type PersonTask, type PersonSchedule, type PersonMemory, type PersonFlow } from '@/api/person'
 import { clientUuid } from '@/utils/secure-uuid'
 import { DEFAULT_PERSON_BOT_TYPE, personBot } from '../../../../shared/person-bots'
 import { modelReasoningEfforts } from '@/utils/model-reasoning-effort'
@@ -631,7 +632,8 @@ const workspaceValue = ref<string | null>('')
 const workspaceDirectories = useDefaultWorkspace()
 const { defaultWorkspaces, recentWorkspaces } = workspaceDirectories
 const taskPanelOpen = ref(false)
-const taskSelections = ref<Record<string, { taskId: string | null; executionId?: string; flowId?: string }>>({})
+const taskSelections = ref<Record<string, { taskId: string | null; executionId?: string; flowId?: string; draftAgentId?: string; fromTimeline?: boolean }>>({})
+const draftAgentId = computed(() => taskSelections.value[selectedSessionId.value]?.draftAgentId)
 function taskWithExecution(tasks: PersonTask[] | undefined): PersonTask | undefined {
   return tasks?.find(task => !!task.execution_id)
 }
@@ -714,9 +716,47 @@ function openCollaborationTask(taskId:string,executionId?:string) {
   // Related worker tasks may belong to a participating Bot. Task APIs still enforce ownership.
   if (conversationFlow.value && showTaskChat(taskId,executionId,conversationFlow.value.id)) conversationFlow.value=null
 }
+const agentSelector = ref<InstanceType<typeof PersonAgentSelector> | null>(null)
+const taskCreationDisabled = computed(() => !!draftAgentId.value || switchingConversation.value || pending.value || settingsWrites.value > 0)
+const addMenuOptions = computed(() => [
+  { key: 'task', label: t('kanban.createTask'), disabled: taskCreationDisabled.value, icon: () => h(SessionTaskIcon) },
+  { key: 'media', label: t('person.addMedia'), icon: () => h('svg', {
+    width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'aria-hidden': true,
+  }, [h('rect', { x: 3, y: 3, width: 18, height: 18, rx: 3 }), h('circle', { cx: 9, cy: 9, r: 2 }), h('path', { d: 'm4 19 5-5 3 3 5-6 4 5' })]) },
+])
+function handleAddAction(key: string | number, pickFiles: () => void) {
+  if (key === 'media') return pickFiles()
+  if (key !== 'task' || taskCreationDisabled.value || !checkExecutionAgent()) return
+  if (currentAgentId.value) openTaskDraft(currentAgentId.value)
+  else agentSelector.value?.chooseForTask()
+}
+function openTaskDraft(agentId: string) {
+  const id = selectedSessionId.value
+  if (!id || taskCreationDisabled.value || data.value?.session?.id !== id || !canChangeContext()) return
+  if (!availableAgents.value.some(agent => agent.id === agentId)) return
+  showPanel.value = false
+  taskSelections.value[id] = { taskId: null, draftAgentId: agentId }
+  taskPanelOpen.value = true
+}
+async function openTaskCard(task: PersonTaskCard) {
+  if (task.session_id !== selectedSessionId.value && (!isSplit.value || !await split.activate(task.session_id))) return
+  if (task.session_id !== selectedSessionId.value || !showTaskChat(task.id)) return
+  // A history card can outlive the snapshot's 100 most recent tasks.
+  taskSelections.value[task.session_id].fromTimeline = true
+}
+function manualTaskCreated(task: PersonTask, card?: PersonTimelineItem) {
+  const session = chatStore.sessions.find(item => item.id === task.session_id)
+  if (session && card) applyCreatedTaskCard(session, card)
+  if (!taskPanelOpen.value || !draftAgentId.value || selectedSessionId.value !== task.session_id) return
+  chatTaskId.value = task.id
+  // A snapshot requested before the first message cannot contain the new task.
+  snapshotSequence++
+  void refresh()
+}
 function openTask(task: PersonTask) { selectTask(task.id) }
 async function closeTaskChat(restoreFocus: boolean) {
   if (!canChangeContext()) return
+  if (draftAgentId.value) delete taskSelections.value[selectedSessionId.value]
   taskPanelOpen.value = false
   void refresh()
   if (!restoreFocus) return
@@ -808,7 +848,7 @@ async function refresh() {
   try {
     const next = await personRequest<PersonSnapshot>(`?include_flows=false${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ''}`, undefined, 'GET', request.controller.signal)
     if (!isCurrent()) return
-    if (taskPanelOpen.value && next.session?.id === sessionId && !taskSelections.value[sessionId]?.flowId) {
+    if (taskPanelOpen.value && !draftAgentId.value && next.session?.id === sessionId && !taskSelections.value[sessionId]?.flowId && !taskSelections.value[sessionId]?.fromTimeline) {
       // A pending/failed/stale read is not evidence that this Bot has no tasks.
       // Only a successful snapshot for the selected Bot can close the UI panel.
       const tasks = [...(next.active_tasks || []), ...next.tasks].filter(task => task.session_id === sessionId)
@@ -971,8 +1011,10 @@ function scheduleAction(schedule: PersonSchedule, action: string) { return act((
 function saveSchedule(input: Record<string, unknown>) { return act(() => personRequest('/schedules/apply', input)) }
 
 watch(busy, (running, wasRunning) => { if (wasRunning && !running) void refresh() })
-watch(selectedSessionId, id => {
-  if (isSplit.value) taskPanelOpen.value = false
+watch(selectedSessionId, (id, previous) => {
+  const wasDraft = taskSelections.value[previous]?.draftAgentId
+  if (isSplit.value || wasDraft) taskPanelOpen.value = false
+  if (wasDraft) delete taskSelections.value[previous]
   showClearConfirm.value = false
   requestedFlow.value=null
   optimisticEffort.value = null; optimisticAgentId.value = undefined; showModelPicker.value = false; showAgentSetup.value = false
@@ -1170,7 +1212,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               :session-id="pane.id" :snapshot="pane.snapshot" :active="pane.id === selectedSessionId" :split="isSplit"
               :initializing="initializing" :working="isBotWorking(pane.id)" :background-count="sessionStates.backgroundCount(pane.id)"
               @activate="activatePane(pane.id, $event)" @close="split.removePanes(new Set([pane.id]))"
-              @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask"
+              @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask" @open-task-card="openTaskCard"
               @open-flow="openActivityFlow" @open-collaboration="conversationFlow = $event" />
             <div v-for="(divider, index) in isSplit ? layout.dividers : []" :key="index" class="pane-divider"
               role="separator" tabindex="0" :aria-label="t('person.resizePanes')"
@@ -1181,14 +1223,16 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           </div>
           <div v-if="data.session" class="person-compose">
             <button v-if="!currentModel" type="button" class="person-model-hint" @click="openModels">{{ t('person.defaultUnavailable') }}</button>
-            <ChatInput ref="chatInputRef" session-drafts :recipient-label="isSplit ? t('person.sendTo', { name: chatStore.activeSession?.title || data.session.title }) : undefined"
+            <ChatInput ref="chatInputRef" session-drafts :add-menu-options="addMenuOptions" @add-action="handleAddAction"
+              :recipient-label="isSplit ? t('person.sendTo', { name: chatStore.activeSession?.title || data.session.title }) : undefined"
               hide-settings managed-reasoning-effort :send-disabled="!currentModel || pending || settingsWrites > 0" :submit="sendMessage"
               :model-label="modelLabel" :model-disabled="busy || settingsWrites > 0" :model-expanded="showModelPicker"
               :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="busy || !currentModel"
               :default-effort-label="t('person.defaultEffort')"
               :scoped-reasoning-efforts="data.reasoning_efforts" @update:reasoning-effort="selectEffort" @model-click="openModels">
               <template #after-attach>
-                <PersonAgentSelector :agents="availableAgents" :model-value="currentAgentId" :disabled="busy || pending || settingsWrites > 0" :mobile="isMobile"
+                <PersonAgentSelector ref="agentSelector" :key="selectedSessionId" @task-agent="openTaskDraft"
+                  :agents="availableAgents" :model-value="currentAgentId" :disabled="busy || pending || settingsWrites > 0" :mobile="isMobile"
                   @update:model-value="selectDefaultAgent" @configure="configureAgents" />
               </template>
             </ChatInput>
@@ -1199,6 +1243,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
         </div>
       <PersonTaskChat v-if="taskPanelOpen" ref="taskChatRef" :inert="isMobile && toolsOpen || undefined"
         :offset-end="toolsOpen ? toolsRef?.panelWidth || 0 : 0" :offset-animated="!toolsRef?.resizing"
+        :draft-agent-id="draftAgentId" @created="manualTaskCreated"
         :loading="switchingConversation" :can-close="canChangeContext" :agents="data.settings.agents" :execution-id="chatExecutionId" :task-id="chatTaskId" :main-session-id="selectedSessionId" @close="closeTaskChat" />
       <div id="person-tools-target" class="person-tools-host" />
       </div>
@@ -1402,7 +1447,8 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-workspace :deep(.n-tab-pane) { padding-top: 28px; }
 @media (max-width: 640px) { .person-workspace { padding: 0 16px 24px; } .workspace-tab { gap: 6px; } .workspace-tab-count { display: none; } }
 @media (max-width: 768px) {
-  .person-chat-layout:has(.person-task-chat, .person-tools-panel) .person-chat-main { visibility: hidden; }
+  // Keep the inert conversation behind the drawer until the slide covers it.
+  .person-chat-layout:has(.person-task-chat:not(.person-task-panel-enter-active, .person-task-panel-leave-active), .person-tools-panel) .person-chat-main { visibility: hidden; }
   .person-chat-layout:has(.person-tools-panel) :deep(.person-task-chat) { visibility: hidden; }
   .person-sidebar :deep(.session-item) { -webkit-touch-callout: none; user-select: none; }
   .person-header { padding: calc(16px + env(safe-area-inset-top, 0px)) 12px 16px 52px; }

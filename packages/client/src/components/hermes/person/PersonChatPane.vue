@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PersonFlow, PersonSnapshot, PersonTask } from '@/api/person'
+import type { PersonFlow, PersonSnapshot, PersonTask, PersonTaskCard } from '@/api/person'
 import { provideChatSession } from '@/stores/hermes/chat'
 import { useChatSurfaceReveal } from '@/composables/useChatSurfaceReveal'
 import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
@@ -25,6 +25,7 @@ const emit = defineEmits<{
   close: []
   refresh: []
   openTask: [task: PersonTask]
+  openTaskCard: [task: PersonTaskCard]
   openFlow: [flow: PersonFlow]
   openCollaboration: [flow: PersonFlow]
   focusComposer: []
@@ -36,6 +37,12 @@ const avatar = computed(() => chatSessionAgentAvatar(chat.activeSession))
 const title = computed(() => chat.activeSession?.title || props.snapshot.session?.title || avatar.value.label)
 const settings = computed(() => props.snapshot.settings)
 const flows = computed(() => chat.activeSession?.personFlows)
+const taskCards = computed(() => {
+  const snapshot = flows.value
+  if (!snapshot) return []
+  return (snapshot.timeline?.items ?? snapshot.card_updates ?? []).flatMap(({ task }) =>
+    task && task.session_id === props.sessionId && task.created_at >= snapshot.history_cleared_at ? [task] : [])
+})
 const collaborations = computed(() => {
   const snapshot = flows.value
   if (!snapshot) return []
@@ -117,7 +124,7 @@ function startMove(event: PointerEvent) {
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
       </button>
     </div>
-    <div class="person-chat-messages">
+    <div class="person-chat-messages" :class="{ 'has-task-cards': taskCards.length }">
       <PersonTaskActivity :key="sessionId" :compact-header="split" :session-id="sessionId" :count="backgroundCount"
         :agent-count="snapshot.session?.id === sessionId ? snapshot.active_agent_task_count : 0"
         :tasks="snapshot.session?.id === sessionId ? snapshot.active_tasks || snapshot.tasks : []"
@@ -125,6 +132,7 @@ function startMove(event: PointerEvent) {
         :avatar="avatar" :name="title" :agents="settings.agents"
         @refresh="active && emit('refresh')" @open-task="active && emit('openTask', $event)" @open-flow="active && emit('openFlow', $event)" />
       <MessageList :header-activity="split" :user-label="t('person.you')" hide-tool-calls hide-run-usage hide-reasoning :activity-label="t('person.executing')"
+        :task-cards="taskCards" @open-task-card="emit('openTaskCard', $event)"
         :collaborations="collaborations" @open-collaboration="active && emit('openCollaboration', $event)" />
     </div>
   </section>
@@ -134,6 +142,11 @@ function startMove(event: PointerEvent) {
 @use '@/styles/variables' as *;
 @use '@/styles/session-glow' as *;
 .person-chat-surface { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+// The floating activity control occupies 60px with a 12px inset on either side.
+// Split panes already place it in their header.
+.has-task-cards :deep(.person-task-activity:not(.compact-activity):has(.person-task-island) + .message-list-shell .virtual-message-list) {
+  padding-block-start: 84px;
+}
 .person-chat-messages { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .pane-header {
   display: flex; align-items: center; gap: 8px; flex: none; padding: 0 10px 0 14px;

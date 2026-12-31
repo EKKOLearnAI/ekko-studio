@@ -1,5 +1,5 @@
 import { expect,it } from 'vitest'
-import { applyPersonTimelinePage,applyPersonFlowUpdate,preservePersonTimelineWindow } from '../../packages/client/src/utils/person-timeline'
+import { applyCreatedTaskCard,applyPersonTimelinePage,applyPersonFlowUpdate,preservePersonTimelineWindow } from '../../packages/client/src/utils/person-timeline'
 import type { PersonFlow,PersonFlowSnapshot,PersonTimelineItem } from '../../packages/client/src/api/person'
 import type { Message,Session } from '../../packages/client/src/stores/hermes/chat'
 
@@ -92,4 +92,29 @@ it('bounds live replies as well as history and keeps task plans attached to reta
   expect(target.personFlows!.timeline!.items.length+target.messages.filter(message=>message.id.startsWith('live-')).length).toBe(300)
   expect(target.messages.filter(message=>!message.taskPlan).length+target.personFlows!.cards!.length).toBeLessThanOrEqual(300)
   expect(target.personFlows!.timeline!.before).toBe('cursor-150')
+})
+
+it('handles the title push before or after the HTTP receipt, without duplicating or moving the card', () => {
+  for (const pushFirst of [false, true]) {
+    const target = session(), latest = page(0, 4)
+    applyPersonTimelinePage(target, latest, messages(latest))
+    const task = { id: 'manual', title: '临时标题', created_at: 2, session_id: target.id, agent: 'codex', summary: '修复登录失败的原因', state: 'queued' }
+    const card: PersonTimelineItem = { id: task.id, kind: 'task', task, timestamp: 2, cursor: 'task-cursor' }
+    const titled = { ...card, task: { ...task, title: '修复登录失败' } }
+    const push = () => applyPersonFlowUpdate(target, { ...latest, card_updates: [titled] })
+    if (pushFirst) push()
+    applyCreatedTaskCard(target, card)
+    if (!pushFirst) push()
+    const items = target.personFlows!.timeline!.items
+    expect(items.map(item => item.id)).toEqual(['flow-0','1','flow-2','manual','3'])
+    expect(items[3]).toEqual(titled)
+    const finished = { ...titled, task: { ...titled.task, state: 'finished' } }
+    applyPersonFlowUpdate(target, { ...latest, card_updates: [finished] })
+    expect(target.personFlows!.timeline!.items[3]).toEqual(finished)
+    expect(target.messages).toEqual(messages(latest))
+    applyPersonFlowUpdate(target, { ...latest, history_cleared_at: 9, card_updates: [] })
+    applyCreatedTaskCard(target, card)
+    push()
+    expect(target.personFlows!.timeline!.items).toEqual([])
+  }
 })

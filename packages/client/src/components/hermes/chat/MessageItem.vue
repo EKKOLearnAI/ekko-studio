@@ -1031,6 +1031,7 @@ onBeforeUnmount(() => {
           <div
             class="message-bubble"
             :class="{
+              'task-card-bubble': !!$slots['task-card'],
               system: isSystem,
               'agent-error': isAgentError,
               command: isCommandMessage,
@@ -1217,7 +1218,9 @@ onBeforeUnmount(() => {
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 
-            <PersonTaskReturnCard v-if="message.personTaskReturn && !message.isStreaming" :result="message.personTaskReturn" />
+            <slot name="task-card">
+              <PersonTaskReturnCard v-if="message.personTaskReturn && !message.isStreaming" :result="message.personTaskReturn" />
+            </slot>
             <RunUsageCard v-if="!hideRunUsage && message.runUsage && !message.isStreaming" :usage="message.runUsage" />
 
             <ToolChangeCard
@@ -1488,6 +1491,10 @@ onBeforeUnmount(() => {
   min-width: 0;
   position: relative;
   box-sizing: border-box;
+
+  &.task-card-bubble {
+    width: 520px;
+  }
 
   &.system {
     border-inline-start: 3px solid $warning;

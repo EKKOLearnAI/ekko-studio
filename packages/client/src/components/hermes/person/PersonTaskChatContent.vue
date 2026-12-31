@@ -82,7 +82,17 @@ async function send(text: string, attachments?: Attachment[]) {
       input, execution_id: selectedExecutionId.value || undefined, expected_execution_id: task.value.execution_id || null, expected_revision: task.value.revision, idempotency_key: clientUuid(),
     }, 'POST', lifetime.signal)
     task.value = result.task; pending.value = result.pending || []
-    await refresh(result.execution?.id || '')
+    const execution = result.execution
+    if (execution && execution.session_id === session.value?.id) {
+      // The receipt is enough for the next send. Refresh queue controls in the background.
+      selectedExecutionId.value = execution.id
+      if (execution.id === result.task.execution_id) {
+        executions.value = [execution, ...executions.value.filter(run => run.session_id !== execution.session_id)]
+      }
+      void refresh()
+    } else {
+      await refresh(execution?.id || '')
+    }
     return true
   } catch (e) { if (!lifetime.signal.aborted) { error.value = String(e); await refresh() }; return false }
   finally { sending.value = false }
