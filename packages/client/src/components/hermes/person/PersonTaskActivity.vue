@@ -144,7 +144,9 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
-.person-task-activity { position: absolute; z-index: 5; top: 12px; left: 50%; width: min(440px, calc(100% - 32px)); transform: translateX(-50%); pointer-events: none; }
+.person-task-activity { position: absolute; z-index: 5; top: 12px; left: calc((100% - var(--person-task-overlay-width, 0px)) / 2); width: min(440px, max(216px, calc(100% - var(--person-task-overlay-width, 0px) - 24px))); max-width: calc(100% - 24px); transform: translateX(-50%); pointer-events: none; transition: left 250ms cubic-bezier(0.4, 0, 0.2, 1); }
+.person-task-activity:has(.person-task-island--expanded) { z-index: 86; }
+.person-task-activity:dir(rtl) { left: calc((100% + var(--person-task-overlay-width, 0px)) / 2); }
 .activity-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .person-task-island { width: min(280px, 100%); margin-inline: auto; padding: 0; border: 0; border-radius: 30px; background: $bg-card; color: $text-primary; overflow: hidden; pointer-events: auto; box-shadow: 0 6px 22px rgba(var(--text-primary-rgb), .05); transition: width 440ms cubic-bezier(.22, 1, .36, 1), height 440ms cubic-bezier(.22, 1, .36, 1), border-radius 440ms cubic-bezier(.22, 1, .36, 1), box-shadow 440ms ease; }
 .person-task-island--expanded { width: 100%; border-radius: 24px; box-shadow: 0 14px 40px rgba(var(--text-primary-rgb), .07); }
@@ -184,7 +186,7 @@ onBeforeUnmount(() => {
 @keyframes activity-arrive { from { clip-path: inset(0 calc(50% - 24px) round 30px); transform: translateY(-5px); opacity: 0; } to { clip-path: inset(0 0 round 30px); transform: translateY(0); opacity: 1; } }
 @media (max-width: 640px) { .person-task-island:not(.person-task-island--expanded) { width: min(216px, 100%); } }
 @media (prefers-reduced-motion: reduce) {
-  .person-task-island, .person-task-island__chevron, .activity-details, .person-task-island--expanded .activity-details, .row-chevron { transition: none; }
+  .person-task-activity, .person-task-island, .person-task-island__chevron, .activity-details, .person-task-island--expanded .activity-details, .row-chevron { transition: none; }
   .person-task-island-enter-active { animation: none; }
 }
 </style>

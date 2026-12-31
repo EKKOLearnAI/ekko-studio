@@ -109,6 +109,7 @@ async function bot(page: Page, id: string) { await page.locator('.person-sidebar
 async function tools(page: Page) {
   await page.locator('.person-header-actions button[aria-controls^="person-files-panel"]').click()
   await expect(page.locator('.person-tools-panel')).toBeVisible()
+  await expect(page.locator('.person-tools-panel')).toHaveCSS('transform', 'none')
 }
 async function evidence(page: Page, name: string, data?: unknown) {
   const dir = process.env.CONVERSATION_LAYOUT_EVIDENCE_DIR
@@ -611,7 +612,7 @@ test('keeps identity and controls readable through light/dark, wallpaper, region
       return { color: getComputedStyle(n).color, background: getComputedStyle(el.parentElement!).backgroundColor, opacity: getComputedStyle(el.parentElement!).opacity, logoHeight: logo.getBoundingClientRect().height, name: n.textContent }
     })
     expect(visual.opacity).toBe('1')
-    expect(visual.logoHeight).toBe(40)
+    expect(visual.logoHeight).toBe(28)
     await page.getByRole('tab', { name: '浏览器', exact: true }).click()
     await expect(page.getByRole('tab', { name: '浏览器', exact: true })).toHaveAttribute('aria-selected', 'true')
     await evidence(page, 'theme-' + name, visual)
@@ -780,15 +781,16 @@ test('keeps Bot Agent workspace order with wide saved panels, Agent close/reopen
   await page.getByRole('tab', { name: '浏览器', exact: true }).click()
   await chooseTask(page, state.tasks[0].title)
   await expect(page.locator('.person-task-chat')).toHaveCSS('width', '840px')
+  await expect(page.locator('.person-task-chat')).toHaveCSS('transform', 'none')
   async function alignment() {
     const bot = (await page.locator('.person-chat-surface').boundingBox())!
     const agent = (await page.locator('.person-task-chat').boundingBox())!
     const workspace = (await page.locator('.person-tools-panel').boundingBox())!
     const viewport = (await page.locator('.native-viewport').boundingBox())!
     const native = await page.evaluate(() => (window as any).nativeViewportCalls.at(-1))
-    expect(bot.width).toBeGreaterThanOrEqual(300)
-    expect(bot.x + bot.width).toBeLessThanOrEqual(agent.x)
-    expect(agent.x + agent.width).toBeLessThanOrEqual(workspace.x)
+    expect(bot.width).toBeGreaterThanOrEqual(agent.width + workspace.width)
+    expect(Math.abs((bot.x + bot.width) - (workspace.x + workspace.width))).toBeLessThanOrEqual(1)
+    expect(agent.x + agent.width).toBeLessThanOrEqual(workspace.x + 1)
     expect(workspace.x + workspace.width).toBeLessThanOrEqual(1988)
     await expect.poll(async () => {
       const r = (await page.locator('.native-viewport').boundingBox())!
@@ -803,6 +805,7 @@ test('keeps Bot Agent workspace order with wide saved panels, Agent close/reopen
   await expect(page.locator('.person-tools-panel')).toBeVisible()
   await chooseTask(page, state.tasks[1].title)
   await expect(page.locator('.person-task-chat')).toHaveCSS('width', '840px')
+  await expect(page.locator('.person-task-chat')).toHaveCSS('transform', 'none')
   await alignment()
   await bot(page, '研发 Bot')
   await expect(page.locator('.task-chat-heading .task-identity-name')).toHaveText('研发执行器')
@@ -817,5 +820,37 @@ test('keeps Bot Agent workspace order with wide saved panels, Agent close/reopen
   await expect(page.locator('.native-viewport')).toBeVisible()
   const after = await alignment()
   await evidence(page, '12-wide-panel-order', { before, after, errors: state.errors })
+  expect(state.errors).toEqual([])
+})
+
+test('overlays the Agent task drawer and workspace panel without squeezing the Bot conversation surface', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  const state = await setup(page, true, { agent: 480, tools: 420 })
+  const beforeSurface = (await page.locator('.person-chat-surface').boundingBox())!
+  await chooseTask(page, state.tasks[0].title)
+  await expect(page.locator('.person-task-chat')).toHaveCSS('width', '480px')
+  await expect(page.locator('.person-task-chat')).toHaveCSS('transform', 'none')
+  const openedSurface = (await page.locator('.person-chat-surface').boundingBox())!
+  const openedAgent = (await page.locator('.person-task-chat').boundingBox())!
+  expect(Math.abs(openedSurface.width - beforeSurface.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(openedSurface.x - beforeSurface.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs((openedAgent.x + openedAgent.width) - (openedSurface.x + openedSurface.width))).toBeLessThanOrEqual(1)
+  await tools(page)
+  const bothSurface = (await page.locator('.person-chat-surface').boundingBox())!
+  const bothAgent = (await page.locator('.person-task-chat').boundingBox())!
+  const bothTools = (await page.locator('.person-tools-panel').boundingBox())!
+  expect(Math.abs(bothSurface.width - beforeSurface.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs((bothTools.x + bothTools.width) - (bothSurface.x + bothSurface.width))).toBeLessThanOrEqual(1)
+  expect(bothAgent.x + bothAgent.width).toBeLessThanOrEqual(bothTools.x + 1)
+  await page.locator('.person-tools-close').click()
+  await expect(page.locator('.person-tools-panel')).toHaveCount(0)
+  await page.locator('.task-chat-resize').press('ArrowLeft')
+  await expect(page.locator('.person-task-chat')).toHaveCSS('width', '512px')
+  const resizedSurface = (await page.locator('.person-chat-surface').boundingBox())!
+  expect(Math.abs(resizedSurface.width - beforeSurface.width)).toBeLessThanOrEqual(1)
+  await page.locator('.task-chat-heading').getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page.locator('.person-task-chat')).toHaveCount(0)
+  const closedSurface = (await page.locator('.person-chat-surface').boundingBox())!
+  expect(Math.abs(closedSurface.width - beforeSurface.width)).toBeLessThanOrEqual(1)
   expect(state.errors).toEqual([])
 })
