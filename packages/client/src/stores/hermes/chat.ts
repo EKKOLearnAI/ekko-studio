@@ -623,14 +623,14 @@ function errorMessageText(error: unknown): string {
   }
 }
 
-export async function uploadFiles(attachments: Attachment[], signal?: AbortSignal): Promise<{ name: string; path: string }[]> {
+export async function uploadFiles(attachments: Attachment[], signal?: AbortSignal, profile?: string): Promise<{ name: string; path: string }[]> {
   if (attachments.length === 0) return []
   const formData = new FormData()
   for (const att of attachments) {
     if (att.file) formData.append('file', att.file, att.name)
   }
   const token = localStorage.getItem('hermes_api_key') || ''
-  const profileName = getActiveProfileName()
+  const profileName = profile || getActiveProfileName()
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
   if (profileName) headers['X-Hermes-Profile'] = profileName
@@ -3932,6 +3932,9 @@ function createChatState(scopedSessionId?: string) {
       await refreshActiveSession({latest:true})
       if (generation !== runtimeGeneration || activeSessionId.value !== sid) return
     }
+    // The server only recognizes attachments stored under the profile that runs the session,
+    // which can differ from the active one. Capture it before the upload so both always agree.
+    const sessionProfile = activeSession.value?.profile || useProfilesStore().activeProfileName || undefined
     const shouldSendInitialSessionConfig = activeSession.value
       ? activeSession.value.messageCount == null || activeSession.value.messageCount === 0
       : false
@@ -4008,7 +4011,7 @@ function createChatState(scopedSessionId?: string) {
       let displayInput: string | ContentBlock[] | undefined
       if (attachments && attachments.length > 0) {
         // Has attachments: upload first, then build content blocks
-        const uploaded = await uploadFiles(attachments, pendingAttachmentSend?.controller.signal)
+        const uploaded = await uploadFiles(attachments, pendingAttachmentSend?.controller.signal, sessionProfile)
         if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
 
         // Update attachment URLs on the user message for display
@@ -4049,7 +4052,6 @@ function createChatState(scopedSessionId?: string) {
       if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
       const sessionModel = activeSession.value?.model || appStore.selectedModel
       const sessionProvider = activeSession.value?.provider || appStore.selectedProvider
-      const sessionProfile = activeSession.value?.profile || useProfilesStore().activeProfileName || undefined
       const profileModelGroups = sessionProfile
         ? appStore.profileModelGroups.find(entry => entry.profile === sessionProfile)?.groups
         : undefined
