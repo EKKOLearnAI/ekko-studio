@@ -5,6 +5,7 @@ import type { PersonFlow, PersonSnapshot, PersonTask, PersonTaskCard } from '@/a
 import { provideChatSession } from '@/stores/hermes/chat'
 import { useChatSurfaceReveal } from '@/composables/useChatSurfaceReveal'
 import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
+import { personBotTitle } from '@/utils/person-bot-label'
 import MessageList from '@/components/hermes/chat/MessageList.vue'
 import PersonTaskActivity from './PersonTaskActivity.vue'
 import { personWorkspacePreviewContext } from './task-navigation'
@@ -14,6 +15,7 @@ const props = defineProps<{
   snapshot: PersonSnapshot
   active: boolean
   split: boolean
+  projectName?: string
   initializing: boolean
   working: boolean
   backgroundCount: number
@@ -34,7 +36,8 @@ const { t } = useI18n()
 const chat = provideChatSession(() => props.sessionId)
 const surface = ref<HTMLElement | null>(null)
 const avatar = computed(() => chatSessionAgentAvatar(chat.activeSession))
-const title = computed(() => chat.activeSession?.title || props.snapshot.session?.title || avatar.value.label)
+const botName = computed(() => chat.activeSession?.title || props.snapshot.session?.title || avatar.value.label)
+const title = computed(() => personBotTitle(botName.value, props.projectName))
 const settings = computed(() => props.snapshot.settings)
 const flows = computed(() => chat.activeSession?.personFlows)
 const taskCards = computed(() => {
@@ -110,7 +113,11 @@ function startMove(event: PointerEvent) {
         <svg class="pane-grip" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true" fill="currentColor">
           <circle v-for="i in 6" :key="i" :cx="i % 2 ? 2 : 6" :cy="2 + Math.floor((i - 1) / 2) * 5" r="1" />
         </svg>
-        <img :src="avatar.src" alt="" draggable="false"><span>{{ title }}</span>
+        <img :src="avatar.src" alt="" draggable="false">
+        <span class="pane-label">
+          <span>{{ botName }}</span>
+          <span v-if="projectName" class="pane-project"><span class="pane-separator"> · </span>{{ projectName }}</span>
+        </span>
         <span v-if="working" class="pane-running" role="status" :title="t('person.states.running')">
           <span>{{ t('person.states.running') }}</span>
         </span>
@@ -194,6 +201,9 @@ function startMove(event: PointerEvent) {
 .person-chat-surface:has(.compact-activity .activity-counter:nth-child(3)) .pane-select { padding-inline-end: 152px; }
 .pane-select img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 .pane-select span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.pane-label { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content); align-items: baseline; text-align: start; }
+.pane-project { color: $text-secondary; font-size: 12px; font-weight: 400; }
+.pane-project .pane-separator { white-space: pre; }
 .pane-running {
   display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 55%;
   box-sizing: border-box; padding: 3px 8px; border-radius: 999px;
@@ -227,6 +237,8 @@ function startMove(event: PointerEvent) {
 // Measure the space left after task counters and the close button.
 @container pane-title (max-width: 172px) {
   .pane-select img { display: none; }
+  .pane-label { grid-auto-flow: row; line-height: 16px; }
+  .pane-separator { display: none; }
 }
 @container pane-title (max-width: 128px) {
   .pane-running { padding: 5px; }

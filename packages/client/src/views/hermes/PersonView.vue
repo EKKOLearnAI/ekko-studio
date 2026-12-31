@@ -58,7 +58,7 @@ import { personRequest, type PersonTaskCard, type PersonTimelineItem, type Perso
 import { clientUuid } from '@/utils/secure-uuid'
 import { DEFAULT_PERSON_BOT_TYPE, personBot } from '../../../../shared/person-bots'
 import { modelReasoningEfforts } from '@/utils/model-reasoning-effort'
-import { personBotLabel } from '@/utils/person-bot-label'
+import { personBotLabel, personBotTitle } from '@/utils/person-bot-label'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { prepareAgentDeployment, type AgentDeploymentController } from '@/components/hermes/chat/agentDeployment.mjs'
 
@@ -148,11 +148,11 @@ function toggleProject(id: string) {
 }
 const listedProjects = ref<Array<{ id: string; name: string }>>([])
 const supportsProjectDeletion = ref(false)
-const allProjects = computed(() => {
+const projectsById = computed(() => {
   const merged = new Map<string, { id: string; name: string }>()
   for (const project of data.value?.projects || []) merged.set(project.id, project)
   for (const project of listedProjects.value) merged.set(project.id, project)
-  return Array.from(merged.values())
+  return merged
 })
 const draftProjects = computed(() => {
   const merged = new Map<string, { id: string; name: string }>()
@@ -245,7 +245,7 @@ const moveError = ref('')
 watch(moveTarget, () => { moveError.value = '' })
 const moveChoices = computed(() => [
   { id: '', name: t('person.projectUnassigned') },
-  ...allProjects.value,
+  ...projectsById.value.values(),
 ])
 const moveTargetName = computed(() => moveChoices.value.find(project => project.id === moveTarget.value)?.name || '')
 async function moveConversation() {
@@ -670,6 +670,25 @@ const split = usePersonSplit({
   failed: reason => { error.value = String(reason) },
 })
 const { panes, isSplit, openIds, over: draggingOver, dragging, loading: openingBot } = split
+const splitProjectNames = computed(() => {
+  const names = new Map<string, string>()
+  if (!isSplit.value) return names
+  // Inactive panes keep their snapshots when a Bot moves or a project is renamed.
+  const sessions = new Map(conversations.value.map(session => [session.id, session]))
+  for (const { id, snapshot } of panes.value) {
+    const session = sessions.get(id) ?? snapshot.session
+    if (!session?.project_id) continue
+    const name = projectsById.value.get(session.project_id)?.name || session.project_name
+    if (name) names.set(id, name)
+  }
+  return names
+})
+const selectedTitle = computed(() => {
+  if (isNewConversation.value) return t('person.newConversation')
+  const id = selectedSessionId.value
+  const name = conversations.value.find(session => session.id === id)?.title || data.value?.session?.title || t('person.title')
+  return personBotTitle(name, splitProjectNames.value.get(id))
+})
 const tiles = usePersonTiles(openIds)
 const { layout, custom, preview } = tiles
 function activatePane(id: string, event: Event) {
@@ -1121,7 +1140,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
       <header class="person-header">
         <div class="header-left">
           <HeaderSidebarToggle class="header-sidebar-toggle" :expanded="showSessions" @toggle="showSessions = !showSessions" />
-          <span class="person-title">{{ isNewConversation ? t('person.newConversation') : conversations.find(session => session.id === selectedSessionId)?.title || data?.session?.title || t('person.title') }}</span>
+          <span class="person-title" :title="selectedTitle">{{ selectedTitle }}</span>
         </div>
         <div v-if="!isNewConversation" class="person-header-actions">
           <NTooltip v-if="isSplit" trigger="hover">
@@ -1210,6 +1229,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               :data-drop="preview?.id === pane.id ? preview.zone : undefined"
               @preview-move="tiles.hover($event, pane.id)" @end-move="tiles.endMove(pane.id, $event)"
               :session-id="pane.id" :snapshot="pane.snapshot" :active="pane.id === selectedSessionId" :split="isSplit"
+              :project-name="splitProjectNames.get(pane.id)"
               :initializing="initializing" :working="isBotWorking(pane.id)" :background-count="sessionStates.backgroundCount(pane.id)"
               @activate="activatePane(pane.id, $event)" @close="split.removePanes(new Set([pane.id]))"
               @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask" @open-task-card="openTaskCard"
@@ -1224,7 +1244,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           <div v-if="data.session" class="person-compose">
             <button v-if="!currentModel" type="button" class="person-model-hint" @click="openModels">{{ t('person.defaultUnavailable') }}</button>
             <ChatInput ref="chatInputRef" session-drafts :add-menu-options="addMenuOptions" @add-action="handleAddAction"
-              :recipient-label="isSplit ? t('person.sendTo', { name: chatStore.activeSession?.title || data.session.title }) : undefined"
+              :recipient-label="isSplit ? t('person.sendTo', { name: selectedTitle }) : undefined"
               hide-settings managed-reasoning-effort :send-disabled="!currentModel || pending || settingsWrites > 0" :submit="sendMessage"
               :model-label="modelLabel" :model-disabled="busy || settingsWrites > 0" :model-expanded="showModelPicker"
               :reasoning-effort="reasoningEffort" :reasoning-effort-disabled="busy || !currentModel"
