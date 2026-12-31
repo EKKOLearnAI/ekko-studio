@@ -4114,6 +4114,11 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_51_1: "Drag bots from the sidebar into a split view with live messages. Input and workspace follow focus; drafts and attachments stay with each bot. Drag headers to adjust the layout, which resets on refresh or leaving the page. (#4166)",
+    new_0_8_51_2: "Create tasks manually in bot chat, take over execution, and reopen or continue from task cards. Taking over stops automatic callbacks; the bot can resume after a new instruction. (#4166)",
+    new_0_8_51_3: "Bots in different projects may share a name. Deleting a project removes its bots, tasks, conversations and project memory; active work blocks deletion, while workspace files and other projects’ bots remain. (#4163)",
+    new_0_8_51_4: "Task drawers and direct, group and bot workspaces now open as sliding right-side overlays without resizing the main conversation. (#4165)",
+    new_0_8_51_5: "PDF preview displays JPEG 2000, JBIG2 or fax scans and Chinese, Japanese and Korean text without embedded fonts. Large scans may take seconds to load. (#4164)",
     new_0_8_50_1: "When you ask about a past task, the bot can answer directly from the execution records, tool results, and workspace changes it is allowed to read, reducing repeat assignments. (#4126, #4154)",
     new_0_8_50_2: "Stopping a bot task also cancels its pending failure reports, so old notifications stay cancelled after a restart. (#4130)",
     new_0_8_50_3: "Safe insertion stays available throughout a Claude Code chat turn, including after tools start running. (#4131)",

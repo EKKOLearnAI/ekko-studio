@@ -3697,6 +3697,11 @@ jobTriggered: 'Job ejecutado',
   },
 
   changelog: {
+    new_0_8_51_1: "Arrastra bots desde la barra lateral a una vista dividida con mensajes en directo. La entrada y el espacio de trabajo siguen el foco; cada bot conserva su borrador y adjuntos. La disposición se reinicia al salir o recargar. (#4166)",
+    new_0_8_51_2: "Crea tareas en el chat del bot, toma el control y ábrelas o continúalas desde sus tarjetas. Al tomar el control se detienen las devoluciones automáticas; el bot puede reanudar con una nueva instrucción. (#4166)",
+    new_0_8_51_3: "Los bots de distintos proyectos pueden compartir nombre. Al eliminar un proyecto se eliminan sus bots, tareas, conversaciones y memoria; el trabajo activo bloquea la eliminación y se conservan los archivos del espacio y los bots de otros proyectos. (#4163)",
+    new_0_8_51_4: "Los paneles de tareas y espacios de chats individuales, de grupo y de bots se abren como superposiciones deslizantes a la derecha sin reducir la conversación principal. (#4165)",
+    new_0_8_51_5: "La vista previa PDF muestra escaneos JPEG 2000, JBIG2 o fax y texto chino, japonés y coreano sin fuentes incrustadas. Los archivos grandes pueden tardar unos segundos. (#4164)",
     new_0_8_50_1: "Cuando preguntas por una tarea anterior, el bot puede responder directamente a partir de los registros de ejecución, los resultados de las herramientas y los cambios del espacio de trabajo que tiene permiso para consultar. Así se evitan encargos repetidos. (#4126, #4154)",
     new_0_8_50_2: "Al detener una tarea del bot también se cancelan sus avisos de fallo pendientes, incluso tras reiniciar. (#4130)",
     new_0_8_50_3: "La inserción segura sigue disponible durante todo el turno de Claude Code, incluso cuando las herramientas ya están en marcha. (#4131)",

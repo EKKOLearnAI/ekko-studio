@@ -3697,6 +3697,11 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_51_1: "Bots aus der Seitenleiste in eine geteilte Ansicht ziehen und Live-Nachrichten ansehen. Eingabe und Arbeitsbereich folgen dem Fokus; Entwürfe und Anhänge bleiben je Bot erhalten. Beim Verlassen oder Neuladen wird das Layout zurückgesetzt. (#4166)",
+    new_0_8_51_2: "Aufgaben im Bot-Chat manuell erstellen und übernehmen sowie über Aufgabenkarten erneut öffnen oder fortsetzen. Die Übernahme stoppt automatische Rückmeldungen; nach einer neuen Anweisung kann der Bot fortfahren. (#4166)",
+    new_0_8_51_3: "Bots in verschiedenen Projekten dürfen gleich heißen. Beim Löschen eines Projekts werden zugehörige Bots, Aufgaben, Gespräche und Projektspeicher entfernt. Laufende Arbeit verhindert das Löschen; Arbeitsbereichsdateien und andere Bots bleiben erhalten. (#4163)",
+    new_0_8_51_4: "Aufgaben und Arbeitsbereiche für Einzel-, Gruppen- und Bot-Chats öffnen sich rechts als gleitende Überlagerung, ohne das Hauptgespräch zu verkleinern. (#4165)",
+    new_0_8_51_5: "Die PDF-Vorschau zeigt JPEG-2000-, JBIG2- und Fax-Scans sowie chinesischen, japanischen und koreanischen Text ohne eingebettete Schrift. Große Scans können einige Sekunden benötigen. (#4164)",
     new_0_8_50_1: "Bei Rückfragen zu früheren Aufgaben kann der Bot anhand der für ihn zugänglichen Ausführungsprotokolle, Werkzeugergebnisse und Änderungen im Arbeitsbereich direkt antworten. So muss die Aufgabe seltener erneut vergeben werden. (#4126, #4154)",
     new_0_8_50_2: "Beim Stoppen einer Bot-Aufgabe werden auch ausstehende Fehlermeldungen dieser Aufgabe verworfen, sodass sie nach einem Neustart nicht erneut erscheinen. (#4130)",
     new_0_8_50_3: "Das sichere Einfügen bleibt während der gesamten Antwortrunde in Claude Code verfügbar, auch wenn bereits Werkzeuge laufen. (#4131)",

@@ -213,6 +213,11 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_51_1: "Canlı mesajları birlikte görmek için botları kenar çubuğundan bölünmüş görünüme sürükleyin. Giriş ve çalışma alanı odağı izler, taslaklar ve ekler bot başına saklanır. Sayfadan çıkınca veya yenilenince düzen sıfırlanır. (#4166)",
+    new_0_8_51_2: "Bot sohbetinde elle görev oluşturun, yürütmeyi devralın ve görev kartlarından yeniden açın veya devam edin. Devralma otomatik geri çağrıları durdurur; bot yeni talimatla devam edebilir. (#4166)",
+    new_0_8_51_3: "Farklı projelerdeki botlar aynı adı kullanabilir. Proje silindiğinde ilgili botlar, görevler, konuşmalar ve proje belleği silinir; etkin çalışma silmeyi engeller, çalışma alanı dosyaları ve diğer projelerin botları korunur. (#4163)",
+    new_0_8_51_4: "Görev çekmeceleri ve bireysel, grup ve bot çalışma alanları ana sohbeti daraltmadan sağda kayan katmanlar olarak açılır. (#4165)",
+    new_0_8_51_5: "PDF önizleme JPEG 2000, JBIG2 veya faks kodlu taramaları ve gömülü yazı tipi olmayan Çince, Japonca ve Korece metinleri gösterir. Büyük taramaların yüklenmesi birkaç saniye sürebilir. (#4164)",
     new_0_8_50_1: "Önceki bir görev hakkında soru sorduğunuzda bot, okuma izni olan yürütme kayıtlarını, araç sonuçlarını ve çalışma alanındaki değişiklikleri inceleyerek doğrudan yanıt verebilir. Böylece aynı görevi yeniden atama ihtiyacı azalır. (#4126, #4154)",
     new_0_8_50_2: "Bir bot görevini durdurmak, görevin bekleyen hata bildirimlerini de iptal eder. Eski bildirimler yeniden başlatma sonrasında görünmez. (#4130)",
     new_0_8_50_3: "Claude Code sohbetinde güvenli ekleme, araçlar çalışmaya başladıktan sonra da tur boyunca kullanılabilir. (#4131)",
