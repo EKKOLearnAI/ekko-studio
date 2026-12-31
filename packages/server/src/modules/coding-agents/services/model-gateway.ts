@@ -31,7 +31,10 @@ export const codingModelGatewayAdapters: ModelGatewayAdapters = {
       else await codexProxyResponses(ctx)
       if (ctx.body instanceof Readable) {
         ctx.body.once('close', cleanup)
-        ctx.body.once('error', cleanup)
+        // Koa cannot answer once the SSE headers are out, so a mid-stream upstream
+        // failure would leave the client waiting forever. Dropping the socket lets
+        // its retry/timeout logic run.
+        ctx.body.once('error', () => { cleanup(); if (ctx.res.headersSent) ctx.res.destroy() })
       } else cleanup()
     } catch (error) { cleanup(); throw error }
   },
