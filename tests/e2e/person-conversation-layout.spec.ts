@@ -1061,6 +1061,53 @@ test('opens an ungrouped Bot alone and returns to the live layout without implic
   expect(errors).toEqual([])
 })
 
+test('highlights each running Bot pane independently of focus and respects reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 768 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const { streams, errors } = await setup(page, false, undefined, true)
+  const grid = page.locator('.person-panes')
+  const panes = grid.locator('.person-chat-surface')
+  const input = page.locator('.person-compose textarea.input-textarea')
+  for (const title of ['研发 Bot', '设计助手', '资料整理']) {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: title }).dragTo(grid)
+    await expect(input).toHaveAccessibleName('发送给 ' + title)
+  }
+  const status = (i: number) => panes.nth(i).locator('.pane-running')
+  const glow = (i: number) => panes.nth(i).evaluate(el => getComputedStyle(el, '::before').animationName)
+  const daily = streams.get('person-main-a')!
+  const development = streams.get('person-main-b')!
+  await expect(grid.locator('.pane-running')).toHaveCount(0)
+  daily('run.started', {})
+  daily('message.delta', { delta: '正在整理今天的会议纪要。' })
+  await expect(status(0)).toHaveText('执行中')
+  await expect.poll(() => glow(0)).not.toBe('none')
+  expect(await glow(3)).toBe('none')
+  await panes.first().locator('.pane-select').click()
+  await expect(input).toHaveAccessibleName('发送给 日常助手')
+  development('run.started', {})
+  development('message.delta', { delta: '正在检查工作区的改动。' })
+  await expect(status(1)).toBeVisible()
+  expect(await glow(0)).not.toBe('none')
+  expect(await glow(1)).not.toBe('none')
+  await evidence(page, 'bot-split-running')
+  daily('run.completed', { output: '已整理好今天的会议纪要。' })
+  await expect(status(0)).toHaveCount(0)
+  expect(await glow(0)).toBe('none')
+  expect(await glow(1)).not.toBe('none')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(() => glow(1)).toBe('none')
+  await expect(status(1)).toHaveText('执行中')
+  await expect(input).toHaveAccessibleName('发送给 日常助手')
+  const divider = grid.locator('.pane-divider[aria-orientation="vertical"]').first()
+  for (let step = 0; step < 7; step++) await divider.press('ArrowRight')
+  await expect(status(1)).toBeInViewport({ ratio: 1 })
+  const badge = (await status(1).boundingBox())!
+  const tasks = (await panes.nth(1).locator('.person-task-island__toggle').boundingBox())!
+  expect(badge.x + badge.width).toBeLessThan(tasks.x)
+  await evidence(page, 'bot-split-narrow')
+  expect(errors).toEqual([])
+})
+
 test('fits eight live Bot transcripts and the shared input on one laptop screen', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 768 })
   const state = await setup(page, false, undefined, true)
@@ -1078,6 +1125,9 @@ test('fits eight live Bot transcripts and the shared input on one laptop screen'
   }
   const panes = grid.locator('.person-chat-surface')
   await expect(panes).toHaveCount(8)
+  const labels = grid.locator('.pane-running span')
+  await expect(labels).toHaveCount(8)
+  expect(await labels.evaluateAll(items => items.every(el => el.clientWidth >= el.scrollWidth))).toBe(true)
   await expect(input).toBeInViewport({ ratio: 1 })
   for (const item of state.sessions) {
     await expect(grid.getByText(item.title + '已收到消息', { exact: true })).toBeInViewport()

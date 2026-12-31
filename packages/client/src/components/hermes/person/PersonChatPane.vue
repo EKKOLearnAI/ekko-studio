@@ -15,6 +15,7 @@ const props = defineProps<{
   active: boolean
   split: boolean
   initializing: boolean
+  working: boolean
   backgroundCount: number
 }>()
 const emit = defineEmits<{
@@ -94,7 +95,7 @@ function startMove(event: PointerEvent) {
 </script>
 
 <template>
-  <section ref="surface" class="person-chat-surface" :class="{ 'pane-active': split && active }"
+  <section ref="surface" class="person-chat-surface" :class="{ 'pane-active': split && active, 'pane-executing': split && working }"
     :data-session-id="sessionId" :aria-label="title" @pointerdown.capture="activate" @focusin.capture="activate" @click="focusOnClick">
     <div v-if="split" class="pane-header">
       <button type="button" class="pane-select" :title="dragPosition ? undefined : title" :aria-pressed="active"
@@ -103,7 +104,9 @@ function startMove(event: PointerEvent) {
           <circle v-for="i in 6" :key="i" :cx="i % 2 ? 2 : 6" :cy="2 + Math.floor((i - 1) / 2) * 5" r="1" />
         </svg>
         <img :src="avatar.src" alt="" draggable="false"><span>{{ title }}</span>
-        <span v-if="chat.isRunActive" class="pane-running" role="status">{{ t('person.executing') }}</span>
+        <span v-if="working" class="pane-running" role="status" :title="t('person.states.running')">
+          <span>{{ t('person.states.running') }}</span>
+        </span>
       </button>
       <Teleport v-if="dragPosition" to="body">
         <div class="pane-drag-preview" aria-hidden="true" data-theme-surface="card" :style="dragPosition">
@@ -129,6 +132,7 @@ function startMove(event: PointerEvent) {
 
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
+@use '@/styles/session-glow' as *;
 .person-chat-surface { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .person-chat-messages { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .pane-header {
@@ -136,12 +140,24 @@ function startMove(event: PointerEvent) {
   color: $text-secondary; border-bottom: var(--border-width, 1px) solid $border-color;
 }
 .pane-active .pane-header { background: rgba(var(--accent-primary-rgb), .045); color: $text-primary; }
+.pane-executing { isolation: isolate; }
+// Keep the focus border. The non-interactive edge sits above the transcript background.
+.pane-executing.pane-active { --glow-edge: 0px; }
+.pane-executing::before {
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border-radius: inherit;
+  @include session-glow using ($tone) {
+    box-shadow: inset 0 0 0 var(--glow-edge, 1px) $tone,
+      inset 0 0 12px rgba($tone, .35), inset 0 0 24px rgba($tone, .15);
+  }
+}
 .pane-header button {
   display: flex; align-items: center; border: 0; background: transparent; color: inherit;
   font: inherit; cursor: pointer; padding: 0; border-radius: 6px;
 }
 .pane-header button:focus-visible { outline: 1px solid $accent-primary; outline-offset: -2px; }
 .pane-header .pane-select {
+  container: pane-title / inline-size;
   position: relative; gap: 8px; min-width: 0; flex: 1; height: 42px;
   cursor: grab; touch-action: none; user-select: none; font-size: 13px; font-weight: 600;
 }
@@ -165,8 +181,21 @@ function startMove(event: PointerEvent) {
 .person-chat-surface:has(.compact-activity .activity-counter:nth-child(3)) .pane-select { padding-inline-end: 152px; }
 .pane-select img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 .pane-select span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.pane-running { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-weight: 400; font-size: 11px; color: $text-secondary; }
-.pane-running::before { content: ''; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--success); }
+.pane-running {
+  display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 55%;
+  box-sizing: border-box; padding: 3px 8px; border-radius: 999px;
+  background: rgba(var(--accent-primary-rgb), .075); color: $text-primary;
+  font-size: 11px; font-weight: 600; line-height: 16px;
+}
+.pane-running::before {
+  content: ''; width: 11px; height: 11px; flex: none; box-sizing: border-box;
+  border: 2px solid rgba(var(--accent-primary-rgb), .22); border-top-color: currentColor;
+  border-right-color: currentColor; border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pane-running::before { animation: pane-spin 1.2s linear infinite; }
+}
+@keyframes pane-spin { to { transform: rotate(1turn); } }
 .pane-close { width: 26px; height: 26px; justify-content: center; }
 .pane-close:hover { background: var(--bg-hover); color: $text-primary; }
 .person-chat-surface[data-drop]::after {
@@ -178,11 +207,16 @@ function startMove(event: PointerEvent) {
 .person-chat-surface[data-drop="right"]::after { left: 50%; }
 .person-chat-surface[data-drop="top"]::after { bottom: 50%; }
 .person-chat-surface[data-drop="bottom"]::after { top: 50%; }
-@container (max-width: 320px) {
+@container bot-pane (max-width: 320px) {
   .pane-header { padding-inline: 6px; gap: 2px; }
   .pane-select img, .pane-grip { display: none; }
 }
-@container (max-width: 380px) {
-  .pane-running { width: 6px; }
+// Measure the space left after task counters and the close button.
+@container pane-title (max-width: 172px) {
+  .pane-select img { display: none; }
+}
+@container pane-title (max-width: 128px) {
+  .pane-running { padding: 5px; }
+  .pane-running span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
 </style>

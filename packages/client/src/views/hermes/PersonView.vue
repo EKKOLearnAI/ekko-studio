@@ -602,6 +602,9 @@ const switchingConversation = computed(() => !isNewConversation.value && !!selec
   && data.value?.session?.id !== selectedSessionId.value)
 const sessionStates = useSessionReadState(() => !initializing.value && !isNewConversation.value && !chatStore.isLoadingMessages
   && chatStore.activeSessionId === selectedSessionId.value ? selectedSessionId.value : null)
+function isBotWorking(id: string) {
+  return sessionStates.isWorking(id, chatStore.isSessionWorking(id))
+}
 const error = ref('')
 const pending = ref(false)
 const tab = ref('general')
@@ -1059,7 +1062,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
                 :draggable="canSplit" :class="{ 'session-pane-open': openIds.has(session.id) }"
                 @dragstart="split.startDrag($event, session.id)" @dragend="split.endDrag"
                 :selectable="batchMode" :selected="selectedConversationIds.has(session.id)" @toggle-select="toggleConversationSelection(session.id)"
-                single-line :show-profile="false" :show-time="false" :streaming="sessionStates.isWorking(session.id, chatStore.isSessionWorking(session.id))"
+                single-line :show-profile="false" :show-time="false" :streaming="isBotWorking(session.id)"
                 :completed-unread="sessionStates.isUnread(session.id)" :to="router.resolve({ name: 'hermes.person', query: { session: session.id } }).href"
                 :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
           </template>
@@ -1165,7 +1168,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               :data-drop="preview?.id === pane.id ? preview.zone : undefined"
               @preview-move="tiles.hover($event, pane.id)" @end-move="tiles.endMove(pane.id, $event)"
               :session-id="pane.id" :snapshot="pane.snapshot" :active="pane.id === selectedSessionId" :split="isSplit"
-              :initializing="initializing" :background-count="sessionStates.backgroundCount(pane.id)"
+              :initializing="initializing" :working="isBotWorking(pane.id)" :background-count="sessionStates.backgroundCount(pane.id)"
               @activate="activatePane(pane.id, $event)" @close="split.removePanes(new Set([pane.id]))"
               @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask"
               @open-flow="openActivityFlow" @open-collaboration="conversationFlow = $event" />
@@ -1369,9 +1372,10 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .person-chat-split .person-panes { position: relative; margin: 3px 6px; overflow: hidden; }
 .person-chat-split .person-chat-surface {
-  position: absolute; box-sizing: border-box; container-type: inline-size;
+  position: absolute; box-sizing: border-box; container: bot-pane / inline-size;
   border: 1px solid $border-color;
   border-radius: var(--radius-component, 10px); overflow: hidden;
+  &.pane-executing { border-color: transparent; }
   &.pane-active { border-color: rgba(var(--accent-primary-rgb), .65); }
 }
 .pane-divider { position: absolute; touch-action: none; user-select: none; border-radius: 3px; }
