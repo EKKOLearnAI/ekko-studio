@@ -1618,6 +1618,10 @@ export async function rename(ctx: any) {
   }
   const existing = localGetSession(ctx.params.id)
   if (denySessionAccess(ctx, existing)) return
+  if (isPersonSession(ctx.params.id)) {
+    const { conversationRename } = await import('./person')
+    return conversationRename(ctx)
+  }
   const ok = localRenameSession(ctx.params.id, title.trim())
   if (!ok) {
     ctx.status = 500

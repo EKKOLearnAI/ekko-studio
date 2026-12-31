@@ -6,11 +6,16 @@ import { personBotNameKey } from '../../../../../shared/person-bots'
 
 const deleting = new Set<string>()
 
-export function assertPersonBotNameAvailable(userId: number, name: string) {
+export function projectPersonSessions(userId: number, projectId: string | null) {
+  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id IS ? ORDER BY id")
+    .all(String(userId), projectId) as Array<{ id: string; title: string | null }>
+}
+
+export function assertPersonBotNameAvailable(userId: number, projectId: string | null, name: string, exceptId?: string) {
   const key = personBotNameKey(name)
-  const names = personDb().prepare("SELECT title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%'").all(String(userId))
-  if (names.some(row => personBotNameKey(String(row.title || '')) === key)) {
-    throw Object.assign(personError('A BOT with this name already exists', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
+  const bots = projectPersonSessions(userId, projectId)
+  if (bots.some(row => row.id !== exceptId && personBotNameKey(row.title || '') === key)) {
+    throw Object.assign(personError('A BOT with this name already exists in this project', 409), { code: 'PERSON_BOT_NAME_EXISTS' })
   }
 }
 
@@ -56,6 +61,5 @@ export function personSessionIds(userId: number): string[] {
 
 /** Full prompt directory, independent of search pagination and message history. */
 export function personSessionDirectory(userId: number, projectId: string | null = null) {
-  return personDb().prepare("SELECT id,title FROM sessions WHERE CAST(studio_user_id AS TEXT)=? AND id LIKE 'person-main-%' AND project_id IS ? ORDER BY id")
-    .all(String(userId), projectId).filter(row => !deleting.has(String(row.id))) as Array<{ id: string; title: string | null }>
+  return projectPersonSessions(userId, projectId).filter(row => !deleting.has(row.id))
 }

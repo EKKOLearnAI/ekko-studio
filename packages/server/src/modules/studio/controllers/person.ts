@@ -14,7 +14,7 @@ import { replyPersonQuestion } from '../services/person/runner'
 import { listPersonTasks, taskPersonExecutions, personEvents } from '../services/person/service'
 import { personExecutionModelCatalog } from '../services/person/agents'
 import { clearPerson } from '../services/person/history'
-import { personConversations, createPersonConversation, deletePersonConversation, movePersonConversation } from '../services/person/conversations'
+import { personConversations, createPersonConversation, deletePersonConversation, movePersonConversation, renamePersonConversation } from '../services/person/conversations'
 import { requirePersonSession } from '../services/person/service'
 import { controlPersonFlow, createPersonFlow } from '../services/person/stage-flows'
 import { getPersonFlow, listPersonFlows } from '../services/person/service'
@@ -34,9 +34,14 @@ async function handle(ctx: Context, work: (id: number, body: Record<string, unkn
   }
 }
 export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => movePersonConversation(id, ctx.params.id, body))
+export const conversationRename = (ctx: Context) => handle(ctx, (id, body) => renamePersonConversation(id, ctx.params.id, body.title))
 export const projectCreate = (ctx: Context) => handle(ctx, (id, body) => addPersonProject(id, body.name))
 export const projectRename = (ctx: Context) => handle(ctx, (id, body) => updatePersonProject(id, ctx.params.id, body.name))
-export const projectDelete = (ctx: Context) => handle(ctx, id => deletePersonProject(id, ctx.params.id))
+export const projectDelete = (ctx: Context) => handle(ctx, (id, body) => {
+  // Older clients promised to keep the Bots in Unassigned.
+  if (body.delete_bots !== true) throw personError('Update Studio and confirm deletion of all project Bots, tasks and memories', 409)
+  return deletePersonProject(id, ctx.params.id)
+})
 export const snapshot = (ctx: Context) => handle(ctx, id => {
   if (ctx.query.include_flows !== undefined && !['true', 'false'].includes(String(ctx.query.include_flows))) throw personError('include_flows must be true or false')
   return personSnapshot(id, String(ctx.query.session_id || ''), { includeFlows: ctx.query.include_flows !== 'false' })

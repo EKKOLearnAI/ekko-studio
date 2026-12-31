@@ -28,7 +28,7 @@ export async function acceptanceFixture(options: { automatic?: boolean } = {}) {
     findUserById: (id: number) => ({ id, status: 'active', role: 'super_admin', username: `fixture-${id}` }),
     listUserProfiles: () => [{ profile_name: 'default' }], userCanAccessProfile: () => true,
   }))
-  vi.doMock('../../../packages/server/src/modules/studio/public/profile-config', () => ({ listProfileNamesFromDisk: () => ['default'], getActiveProfileName: () => 'default', readConfigYamlForProfile: async () => ({}) }))
+  vi.doMock('../../../packages/server/src/modules/studio/public/profile-config', () => ({ listProfileNamesFromDisk: () => ['default'], getActiveProfileName: () => 'default', getActiveProfileDir: () => workspace, readConfigYamlForProfile: async () => ({}) }))
   vi.doMock('../../../packages/server/src/modules/studio/public/agent-status-registry', () => ({ getAgentAvailabilitySnapshot: () => ({ agents: [{ id: 'ekko-agent', installed: true }] }) }))
   vi.doMock('../../../packages/server/src/modules/studio/public/session-agent-runtime', () => ({ getSessionAvailableModelGroups: async () => [{ provider: 'fixture', models: ['test-model'], api_mode: 'chat_completions' }], validateCodingAgentModelEffort: vi.fn(async () => {}) }))
   vi.doMock('../../../packages/server/src/modules/studio/services/usage/usage-recorder', () => ({ recordSessionUsage: vi.fn() }))

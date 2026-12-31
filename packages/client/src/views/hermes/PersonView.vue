@@ -11,7 +11,7 @@ import PageSidebarNav from '@/components/layout/PageSidebarNav.vue'
 import HeaderSidebarToggle from '@/components/layout/HeaderSidebarToggle.vue'
 import SessionListItem from '@/components/hermes/chat/SessionListItem.vue'
 import { usePageSidebarState } from '@/composables/usePageSidebar'
-import { batchDeleteSessions, renameSession, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
+import { batchDeleteSessions, requestSessionRename, setSessionPinned, type SessionSummary } from '@/api/studio/sessions'
 import { ref, nextTick, onMounted, onBeforeUnmount, computed, watch, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NInput, NRadio, NRadioGroup, NButton, NAlert, NTabs, NTabPane, NDrawer, NDrawerContent, NTooltip, NModal, NPopconfirm, NDropdown, useMessage } from 'naive-ui'
@@ -94,7 +94,10 @@ const draftGeneration = ref(0)
 const newConversationWorkspace = ref<string | null>(null)
 const duplicateBotName = ref(false)
 const createdConversation = ref<SessionSummary | null>(null)
-watch(newConversationName, () => { duplicateBotName.value = false })
+watch([newConversationName, draftProjectId], () => { duplicateBotName.value = false })
+function isBotNameConflict(error: unknown) {
+  return (error as { code?: string } | null)?.code === 'PERSON_BOT_NAME_EXISTS'
+}
 const draftLocked = computed(() => creating.value || !!createdConversation.value)
 watch(selectedBotName, (name, previous) => {
   if (!draftLocked.value && (!newConversationName.value.trim() || newConversationName.value === previous)) newConversationName.value = name
@@ -144,6 +147,7 @@ function toggleProject(id: string) {
   saveCollapsedProjects()
 }
 const listedProjects = ref<Array<{ id: string; name: string }>>([])
+const supportsProjectDeletion = ref(false)
 const allProjects = computed(() => {
   const merged = new Map<string, { id: string; name: string }>()
   for (const project of data.value?.projects || []) merged.set(project.id, project)
@@ -237,6 +241,7 @@ const moveSource = ref<SessionSummary | null>(null)
 const moveTarget = ref('')
 const movingProject = ref(false)
 const moveError = ref('')
+watch(moveTarget, () => { moveError.value = '' })
 const moveChoices = computed(() => [
   { id: '', name: t('person.projectUnassigned') },
   ...allProjects.value,
@@ -261,7 +266,8 @@ async function moveConversation() {
     void refresh()
   } catch (e) {
     const reason = String(e)
-    moveError.value = reason.includes('active Bot work') ? t('person.projectMoveBusy')
+    moveError.value = isBotNameConflict(e) ? t('person.botNameExists')
+      : reason.includes('active Bot work') ? t('person.projectMoveBusy')
       : reason.includes('Bot project changed') ? t('person.projectMoveStale') : reason
     if (reason.includes('Bot project changed')) void loadConversations().catch(() => {})
   } finally { movingProject.value = false }
@@ -374,36 +380,52 @@ async function submitProjectModal() {
 }
 async function confirmDeleteProject() {
   const target = deleteProjectTarget.value
-  if (!target || deletingProject.value) return false
+  if (!target || deletingProject.value || pending.value) return false
+  if (!supportsProjectDeletion.value) {
+    deleteProjectError.value = t('person.projectDeleteUpgrade')
+    return false
+  }
   deletingProject.value = true
+  deletingConversations = true
+  snapshotSequence++
   deleteProjectError.value = ''
   try {
-    await personRequest(`/projects/${encodeURIComponent(target.id)}`, undefined, 'DELETE', lifetime.signal)
+    const result = await personRequest<{ deleted_session_ids: string[] }>(`/projects/${encodeURIComponent(target.id)}`, { delete_bots: true }, 'DELETE', lifetime.signal)
     if (disposed) return false
-    listedProjects.value = listedProjects.value.filter(item => item.id !== target.id)
-    let movedAny = false
-    for (const session of conversations.value) {
-      if (session.project_id === target.id) {
-        session.project_id = null
-        session.project_name = null
-        movedAny = true
-      }
+    const deleted = new Set(result.deleted_session_ids)
+    for (const id of deleted) {
+      chatStore.forgetSession(id)
+      delete taskSelections.value[id]
+      selectedConversationIds.value.delete(id)
     }
-    if (movedAny && collapsedProjects['']) toggleProject('')
+    conversations.value = conversations.value.filter(session => !deleted.has(session.id))
+    listedProjects.value = listedProjects.value.filter(item => item.id !== target.id)
+    for (const snapshot of [data.value, newConversationDefaults.value]) {
+      if (snapshot?.projects) snapshot.projects = snapshot.projects.filter(item => item.id !== target.id)
+    }
+    if (createdConversation.value && deleted.has(createdConversation.value.id)) createdConversation.value = null
     if (draftProjectId.value === target.id) draftProjectId.value = null
+    editingProject.value = false
+    draftGeneration.value++
     if (collapsedProjects[target.id]) {
       delete collapsedProjects[target.id]
       saveCollapsedProjects()
     }
     showDeleteProject.value = false
-    void loadConversations().catch(() => {})
-    void refresh()
+    await loadConversations().catch(() => {})
+    if (deleted.has(selectedSessionId.value)) {
+      taskPanelOpen.value = false
+      conversationFlow.value = null
+      requestedFlow.value = null
+      data.value = null
+      await router.replace({ name: 'hermes.person', query: conversations.value[0] ? { session: conversations.value[0].id } : {} })
+    }
   } catch (e) {
     if (!disposed) {
       const reason = String(e)
       deleteProjectError.value = reason.includes('active Bot work') ? t('person.projectDeleteBusy') : reason
     }
-  } finally { deletingProject.value = false }
+  } finally { deletingProject.value = false; deletingConversations = false; if (!disposed) void refresh() }
   return false
 }
 
@@ -466,9 +488,10 @@ async function loadConversations(offset = 0) {
   let cursor: number | null = offset
   let nextProjects: Array<{ id: string; name: string }> | undefined
   do {
-    const page: { sessions: SessionSummary[]; next_offset: number | null; projects?: Array<{ id: string; name: string }> } = await personRequest(
+    const page: { sessions: SessionSummary[]; next_offset: number | null; projects?: Array<{ id: string; name: string }>; project_delete_mode?: string } = await personRequest(
       `/conversations?offset=${cursor}`, undefined, 'GET', lifetime.signal)
     if (disposed || request !== conversationRequestSequence) return
+    supportsProjectDeletion.value = page.project_delete_mode === 'cascade'
     if (Array.isArray(page.projects)) nextProjects = page.projects
     for (const session of page.sessions) rows.set(session.id, session)
     cursor = page.next_offset
@@ -492,14 +515,18 @@ async function saveConversationName() {
   try {
     const title = conversationName.value.trim()
     const renameId = renameConversationId.value
-    if (!renameId || !await renameSession(renameId, title)) throw new Error(t('chat.renameFailed'))
+    if (!renameId) return false
+    await requestSessionRename(renameId, title)
     await loadConversations()
     const session = conversations.value.find(item => item.id === renameId)
     if (session) chatStore.ensureSessionLoaded(session)
     await refresh()
     showCreate.value = false; conversationName.value = ''
     return true
-  } catch (e) { error.value = String(e); return false }
+  } catch (e) {
+    error.value = isBotNameConflict(e) ? t('person.botNameExists') : t('chat.renameFailed')
+    return false
+  }
   finally { creating.value = false }
 }
 async function createDraftConversation(text?: string, attachments?: Attachment[]) {
@@ -533,7 +560,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
   } catch (e) {
     deployment?.cancel()
     if (!disposed) {
-      if ((e as { code?: string }).code === 'PERSON_BOT_NAME_EXISTS') duplicateBotName.value = true
+      if (isBotNameConflict(e)) duplicateBotName.value = true
       else {
         error.value = String(e)
         if ((e as { status?: number }).status === 409 && !createdConversation.value) {
@@ -1185,7 +1212,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
     </NModal>
     <NModal v-model:show="showDeleteProject" preset="dialog" type="warning" :title="t('person.projectDelete')"
       :positive-text="t('common.delete')" :negative-text="t('common.cancel')"
-      :positive-button-props="{ loading: deletingProject }" :negative-button-props="{ disabled: deletingProject }"
+      :positive-button-props="{ loading: deletingProject, type: 'error' }" :negative-button-props="{ disabled: deletingProject }"
       :closable="!deletingProject" :mask-closable="!deletingProject" :close-on-esc="!deletingProject"
       @positive-click="confirmDeleteProject">
       {{ t('person.projectDeleteConfirm', { name: deleteProjectTarget?.name || '' }) }}

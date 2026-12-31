@@ -103,6 +103,29 @@ test('selects a project or creates one inline without losing the Bot draft', asy
   await expect(page.locator('.person-project-heading')).toContainText('客户门户')
 })
 
+test('clears the duplicate name warning when switching projects and retries with the same Bot draft', async ({ page }) => {
+  const { requests, errors } = await openFixture(page)
+  await page.route('**/person/conversations', route => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON().project_id) return route.fallback()
+    return route.fulfill({ status: 409, json: { code: 'PERSON_BOT_NAME_EXISTS', error: 'A BOT with this name already exists' } })
+  })
+  const name = page.getByRole('textbox', { name: 'BOT名称', exact: true })
+  const send = page.getByRole('button', { name: '发送', exact: true })
+  await name.fill('产品助手')
+  await page.locator('.new-chat-compose textarea').fill('接着写')
+  await send.click()
+  await expect(page.locator('#person-bot-name-error')).toContainText('不能重名')
+  await page.getByRole('button', { name: /所属项目/ }).click()
+  await page.getByText('已有项目', { exact: true }).click()
+  await expect(page.locator('#person-bot-name-error')).toHaveCount(0)
+  await expect(name).toHaveValue('产品助手')
+  await expect(page.locator('.new-chat-compose textarea')).toHaveValue('接着写')
+  await send.click()
+  await expect.poll(() => requests[0]).toMatchObject({ title: '产品助手', project_id: 'existing-project' })
+  await expect.poll(() => page.evaluate(() => (window as any).personWorkspaceFixture.sent)).toEqual(['接着写'])
+  expect(errors).toEqual([])
+})
+
 test('preserves manual directory selection in the create request', async ({ page }) => {
   const { requests, errors } = await openFixture(page)
   await selectWorkspace(page, '/fixture/manual')

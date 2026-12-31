@@ -558,12 +558,16 @@ export async function batchDeleteSessions(targets: Array<string | BatchDeleteSes
   }
 }
 
+export function requestSessionRename(id: string, title: string) {
+  return request<{ ok: boolean }>(`/api/studio/sessions/${id}/rename`, {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  })
+}
+
 export async function renameSession(id: string, title: string): Promise<boolean> {
   try {
-    await request(`/api/studio/sessions/${id}/rename`, {
-      method: 'POST',
-      body: JSON.stringify({ title }),
-    })
+    await requestSessionRename(id, title)
     return true
   } catch {
     return false

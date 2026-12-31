@@ -21221,7 +21221,7 @@
           "Person"
         ],
         "summary": "Get conversations",
-        "description": "GET /api/studio/person/conversations",
+        "description": "List owned Bots and projects. The response includes project_delete_mode=cascade when deleting a project also deletes its Bots, tasks and memories.",
         "operationId": "conversations",
         "security": [
           {
@@ -21264,7 +21264,7 @@
           "Person"
         ],
         "summary": "Create conversations",
-        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to zhezhe). Duplicate BOT names return HTTP 409 with code PERSON_BOT_NAME_EXISTS; concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory, Bot history and tasks are scoped to the selected project. Unclassified Bots retain the existing shared memory store. Agent presets belong to the account.",
+        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to zhezhe). Different projects can reuse names. A duplicate name in the same project or within Unassigned returns HTTP 409 with code PERSON_BOT_NAME_EXISTS. Concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory, Bot history and tasks are scoped to the selected project. Unclassified Bots retain the existing shared memory store. Agent presets belong to the account.",
         "operationId": "conversationCreate",
         "security": [
           {
@@ -21298,7 +21298,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "description": "BOT name, unique among this account’s Person conversations after trimming, Unicode NFKC normalization and lowercasing."
+                    "description": "Bot name, unique within the selected project for this account after trimming, Unicode NFKC normalization and lowercasing. Unassigned Bots form a separate group."
                   },
                   "bot_type": {
                     "type": "string",
@@ -21406,7 +21406,7 @@
           "Person"
         ],
         "summary": "Update project",
-        "description": "Move an owned Bot to an owned project or null for unassigned. Send its observed project as expected_project_id. Returns id, project_id and project_name. Returns 409 for a concurrent change or pending Bot work. Task and history visibility follow the Bot; project memories stay in their own stores.",
+        "description": "Move an owned Bot to an owned project or null for unassigned. Send its observed project as expected_project_id. Returns id, project_id and project_name. Returns 409 for a concurrent change, pending Bot work or a duplicate Bot name in the destination (PERSON_BOT_NAME_EXISTS). Task and history visibility follow the Bot; project memories stay in their own stores.",
         "operationId": "conversationMove",
         "security": [
           {
@@ -21967,7 +21967,7 @@
           "Person"
         ],
         "summary": "Delete :id",
-        "description": "Delete an owned project. Rejects with HTTP 409 when any Bot in the project has active chat, pending background work or active collaboration. Moves the project’s Bots to unassigned (project_id=null) and permanently deletes the project’s isolated memory store.",
+        "description": "Permanently delete the owned project and all its Bots, conversations, tasks, schedules, collaboration records and shared memories. Workspace files are preserved. Returns deleted_session_ids for the removed Bots and deleted_tasks for the task count.",
         "operationId": "projectDelete",
         "security": [
           {
@@ -21980,6 +21980,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Missing deletion confirmation or active Bot work. The project remains intact."
           }
         },
         "parameters": [
@@ -21991,7 +21994,29 @@
               "type": "string"
             }
           }
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "delete_bots"
+                ],
+                "properties": {
+                  "delete_bots": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Confirm permanent deletion of the project and its contents."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/studio/person/schedules/apply": {
@@ -26681,7 +26706,7 @@
           "Sessions"
         ],
         "summary": "Rename rename",
-        "description": "POST /api/studio/sessions/:id/rename",
+        "description": "Rename a session. For a Bot, a name used by another Bot in the same project or unassigned group returns HTTP 409 with code PERSON_BOT_NAME_EXISTS.",
         "operationId": "rename",
         "security": [
           {
