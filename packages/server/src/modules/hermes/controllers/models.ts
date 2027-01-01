@@ -599,7 +599,13 @@ async function buildAvailableForProfile(
     g.models = Array.from(new Set(g.models))
     g.available_models = Array.from(new Set(g.available_models || g.models))
   }
-  const groupsWithCustomModels = applyCustomModels(groups, normalizeCustomModels(appConfig.customModels))
+  // Cleared accounts stay in settings. Do not offer their models to a run or as a fallback.
+  const callableGroups = groups.filter(group => group.provider !== 'xindu' || group.credential_configured)
+  if (currentDefaultProvider === 'xindu' && !callableGroups.some(group => group.provider === 'xindu')) {
+    currentDefault = ''
+    currentDefaultProvider = ''
+  }
+  const groupsWithCustomModels = applyCustomModels(callableGroups, normalizeCustomModels(appConfig.customModels))
 
   return { profile, default: currentDefault, default_provider: currentDefaultProvider, groups: applyCatalogModelMetadata(groupsWithCustomModels) }
 }
@@ -1067,6 +1073,12 @@ export async function fetchProviderModelList(ctx: any) {
     const freeOnly = body?.freeOnly === true
     const label = String(body?.label || provider).trim()
 
+    if (provider === 'xindu' && !apiKey) {
+      ctx.status = 400
+      ctx.body = { error: 'Missing API key' }
+      return
+    }
+
     if (!baseUrl) {
       ctx.status = 400
       ctx.body = { error: 'Missing base_url' }
@@ -1102,7 +1114,12 @@ export async function fetchProviderModelList(ctx: any) {
       return
     }
 
-    const data = await res.json() as { data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    const data = await res.json() as { error?: unknown; data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    if (data?.error) {
+      ctx.status = 502
+      ctx.body = { error: 'Provider returned a model catalog error' }
+      return
+    }
     const rawModels = Array.isArray(data?.data) ? data.data : data?.models
     if (!Array.isArray(rawModels)) {
       ctx.status = 502

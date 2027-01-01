@@ -129,12 +129,13 @@ const canFetchProviderCatalog = computed(() =>
   )),
 )
 
-const FUN_LINK_MAP: Record<string, string> = {
+const PROVIDER_KEY_LINKS: Record<string, string> = {
+  xindu: 'https://xindu.xyz',
   'fun-codex': 'https://apikey.fan/register?aff=LIBAPI',
   'fun-claude': 'https://apikey.fan/register?aff=LIBAPI',
 }
 
-const funProviderLink = computed(() => selectedPreset.value ? FUN_LINK_MAP[selectedPreset.value] || '' : '')
+const providerKeyLink = computed(() => selectedPreset.value ? PROVIDER_KEY_LINKS[selectedPreset.value] || '' : '')
 
 async function switchToApiKeyFunPreset(providerKey: ApiKeyFunPresetProvider, preferredModel: string) {
   const apiKey = formData.value.api_key
@@ -149,7 +150,7 @@ async function switchToApiKeyFunPreset(providerKey: ApiKeyFunPresetProvider, pre
     if (!modelOptions.value.some(option => option.value === preferredModel)) {
       modelOptions.value = [{ label: preferredModel, value: preferredModel }, ...modelOptions.value]
     }
-    formData.value.model = preferredModel
+    selectModel(preferredModel)
   }
 }
 
@@ -174,10 +175,23 @@ function customProviderKey(name: string): string {
   return `custom:${name.trim().toLowerCase().replace(/ /g, '-')}`
 }
 
-let presetCatalogRequest = 0
+let modelPicked = false
+function selectModel(model: string) {
+  modelPicked = true
+  formData.value.model = model
+}
+
+function showCatalog(models: string[]) {
+  modelOptions.value = models.map(value => ({ label: value, value }))
+  if (!modelPicked && !models.includes(formData.value.model)) formData.value.model = models[0] || ''
+}
+
+let catalogRequest = 0
 watch(selectedPreset, (val) => {
-  const request = ++presetCatalogRequest
+  const request = ++catalogRequest
   fetchingModels.value = false
+  formData.value.api_key = ''
+  modelPicked = false
   formData.value.model = ''
   alibabaCodingRegion.value = 'intl'
   if (val) {
@@ -185,11 +199,8 @@ watch(selectedPreset, (val) => {
     if (group) {
       formData.value.name = group.label
       formData.value.base_url = group.base_url
-      formData.value.api_mode = group.api_mode || 'chat_completions'
-      modelOptions.value = group.models.map((m: string) => ({ label: m, value: m }))
-      if (group.models.length > 0) {
-        formData.value.model = group.models[0]
-      }
+      formData.value.api_mode = group.api_mode || 'auto'
+      showCatalog(group.models)
       void loadPresetCatalog(val, request)
     }
     if (val === COPILOT_KEY) {
@@ -209,13 +220,12 @@ async function loadPresetCatalog(provider: string, request: number) {
   fetchingModels.value = true
   try {
     const catalog = await modelsStore.fetchProviderCatalog(provider)
-    if (request !== presetCatalogRequest || selectedPreset.value !== provider || providerType.value !== 'preset') return
-    modelOptions.value = catalog.models.map(model => ({ label: model, value: model }))
-    if (!formData.value.model) formData.value.model = catalog.models[0] || ''
+    if (request !== catalogRequest || selectedPreset.value !== provider || providerType.value !== 'preset') return
+    showCatalog(catalog.models)
   } catch (error: any) {
-    if (request === presetCatalogRequest) message.error(error?.message || t('models.providerEditorLoadFailed'))
+    if (request === catalogRequest) message.error(error?.message || t('models.providerEditorLoadFailed'))
   } finally {
-    if (request === presetCatalogRequest) fetchingModels.value = false
+    if (request === catalogRequest) fetchingModels.value = false
   }
 }
 
@@ -236,6 +246,9 @@ watch(() => formData.value.model, (model) => {
 })
 
 watch(providerType, () => {
+  ++catalogRequest
+  modelPicked = false
+  fetchingModels.value = false
   modelOptions.value = []
   formData.value = { name: '', base_url: '', api_key: '', model: '', context_length: null, api_mode: 'chat_completions' }
   selectedPreset.value = null
@@ -248,12 +261,15 @@ onMounted(() => {
 })
 
 async function fetchModels() {
-  const { base_url } = formData.value
+  const { base_url, api_key } = formData.value
   if (!base_url.trim()) {
     message.warning(t('models.enterBaseUrl'))
     return
   }
 
+  const request = ++catalogRequest
+  const isCurrent = () => request === catalogRequest &&
+    base_url === formData.value.base_url && api_key === formData.value.api_key
   fetchingModels.value = true
   try {
     const provider = providerType.value === 'preset'
@@ -263,25 +279,15 @@ async function fetchModels() {
       : formData.value.name.trim()
         ? customProviderKey(formData.value.name)
         : undefined
-    const label = providerType.value === 'preset'
-      ? selectedPresetProvider.value?.label || provider
-      : formData.value.name.trim() || provider
-    const data = await fetchProviderModels({
-      base_url: base_url.trim(),
-      api_key: formData.value.api_key.trim(),
-      provider,
-      label,
-      update_cache: !!provider,
-    })
-    modelOptions.value = data.models.map(m => ({ label: m, value: m }))
-    if (modelOptions.value.length > 0 && !formData.value.model) {
-      formData.value.model = modelOptions.value[0].value
-    }
+    // A draft can be changed or discarded. Its key must not update a saved provider's catalog.
+    const data = await fetchProviderModels({ base_url: base_url.trim(), api_key: api_key.trim(), provider })
+    if (!isCurrent()) return
+    showCatalog(data.models)
     message.success(t('models.foundModels', { count: modelOptions.value.length }))
   } catch (e: any) {
-    message.error(t('models.fetchFailed') + ': ' + e.message)
+    if (isCurrent()) message.error(t('models.fetchFailed') + ': ' + e.message)
   } finally {
-    fetchingModels.value = false
+    if (request === catalogRequest) fetchingModels.value = false
   }
 }
 
@@ -519,8 +525,8 @@ function handleClose() {
           :placeholder="t('models.chooseProvider')"
           filterable
         />
-        <div v-if="selectedPreset && funProviderLink" class="fun-provider-hint">
-          <a :href="funProviderLink" target="_blank" rel="noopener noreferrer">
+        <div v-if="selectedPreset && providerKeyLink" class="provider-key-hint">
+          <a :href="providerKeyLink" target="_blank" rel="noopener noreferrer">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
             {{ t('models.getApiKey') }}
           </a>
@@ -547,7 +553,7 @@ function handleClose() {
           v-model:value="formData.base_url"
           :input-props="providerBaseUrlInputProps"
           :placeholder="t('models.baseUrlPlaceholder')"
-          :disabled="providerType === 'preset' && !canEditPresetBaseUrl"
+          :readonly="providerType === 'preset' && !canEditPresetBaseUrl"
         />
       </NFormItem>
 
@@ -564,7 +570,8 @@ function handleClose() {
       <NFormItem :label="t('models.defaultModel')" required>
         <div style="display: flex; gap: 8px; width: 100%">
           <NSelect
-            v-model:value="formData.model"
+            :value="formData.model"
+            @update:value="selectModel"
             :options="modelOptions"
             :input-props="providerModelInputProps"
             filterable
@@ -575,6 +582,7 @@ function handleClose() {
           <NButton
             v-if="canFetchProviderCatalog"
             :loading="fetchingModels"
+            :disabled="selectedPreset === 'xindu' && !formData.api_key.trim()"
             @click="fetchModels"
           >
             {{ t('common.fetch') }}
@@ -649,8 +657,9 @@ function handleClose() {
 </template>
 
 <style scoped lang="scss">
-.fun-provider-hint {
-  margin-top: 6px;
+.provider-key-hint {
+  display: flex;
+  align-items: center;
   font-size: calc(var(--font-size-base, 14px) * 12 / 14);
 
   a {
@@ -661,14 +670,14 @@ function handleClose() {
     white-space: nowrap;
     color: var(--accent-primary);
     text-decoration: none;
-    opacity: 0.7;
-    transition: opacity 0.2s;
+    min-block-size: 32px;
+    text-underline-offset: 3px;
 
     svg {
       flex-shrink: 0;
     }
 
-    &:hover { opacity: 1; }
+    &:hover, &:focus-visible { text-decoration: underline; }
   }
 }
 

@@ -586,6 +586,7 @@ async function collectRefreshCandidates(profiles = listProfileNamesFromDisk(), r
         logger.warn(error, '[model-catalog-cache] skipping unavailable credentials provider=%s', provider)
         continue
       }
+      if (provider === 'xindu' && !apiKey.trim()) continue
       mergeCandidate(candidates, {
         provider,
         label: name,

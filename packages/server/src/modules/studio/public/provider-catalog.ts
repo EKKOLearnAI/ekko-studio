@@ -14,7 +14,8 @@ export async function fetchProviderModels(baseUrl: string, apiKey: string, freeO
       logger.warn('available-models %s returned %d', modelsUrl, response.status)
       return []
     }
-    const data = await response.json() as { data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    const data = await response.json() as { error?: unknown; data?: Array<{ id?: unknown; slug?: unknown }>; models?: Array<{ id?: unknown; slug?: unknown }> }
+    if (data?.error) return []
     const rawModels = Array.isArray(data?.data) ? data.data : data?.models
     if (!Array.isArray(rawModels)) {
       logger.warn('available-models %s returned unexpected format', modelsUrl)
