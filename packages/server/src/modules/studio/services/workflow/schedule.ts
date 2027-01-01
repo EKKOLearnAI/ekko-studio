@@ -27,19 +27,29 @@ export function normalizeWorkflowSchedule(schedule: string): string {
   return CRON_PRESETS[normalized.toLowerCase()] || normalized
 }
 
-function values(field: string, min: number, max: number): Set<number> {
+// `*`, `5` or `1-5`, each with an optional step. `/15` stays valid for `0/15`.
+const CRON_PART = /^(?:(?:\*|\d+(?:-\d+)?)(?:\/\d+)?|\/\d+)$/
+
+function values(field: string, min: number, max: number, highest = max): Set<number> {
   const out = new Set<number>()
   for (const part of field.split(',')) {
+    if (!CRON_PART.test(part)) throw new Error('invalid cron field')
     const [range, stepRaw] = part.split('/')
     const step = stepRaw ? Number(stepRaw) : 1
     if (!Number.isInteger(step) || step < 1) throw new Error('invalid cron step')
     const [fromRaw, toRaw] = range === '*' ? [String(min), String(max)] : range.split('-')
     const from = Number(fromRaw)
-    const to = toRaw === undefined ? from : Number(toRaw)
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < min || to > max || from > to) throw new Error('invalid cron field')
+    // A single start with a step runs to the end of the field: 5/20 is 5-59/20.
+    const to = toRaw !== undefined ? Number(toRaw) : stepRaw ? max : from
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < min || to > highest || from > to) throw new Error('invalid cron field')
     for (let value = from; value <= to; value += step) out.add(value)
   }
   return out
+}
+
+// Cron accepts both 0 and 7 for Sunday.
+function weekdayValues(field: string): Set<number> {
+  return new Set([...values(field, 0, 6, 7)].map(day => day % 7))
 }
 
 export function assertWorkflowScheduleCron(schedule: string): void {
@@ -49,7 +59,7 @@ export function assertWorkflowScheduleCron(schedule: string): void {
   values(fields[1], 0, 23)
   values(fields[2], 1, 31)
   values(fields[3], 1, 12)
-  values(fields[4], 0, 6)
+  weekdayValues(fields[4])
 }
 
 // Compare Gregorian calendar fields before resolving a wall-clock time to UTC.
@@ -61,7 +71,7 @@ export function nextWorkflowScheduleAt(schedule: string, timezone: string, after
   const hours = [...values(fields[1], 0, 23)].sort((a, b) => a - b)
   const days = values(fields[2], 1, 31)
   const months = values(fields[3], 1, 12)
-  const weekdays = values(fields[4], 0, 6)
+  const weekdays = weekdayValues(fields[4])
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
