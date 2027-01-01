@@ -1,5 +1,6 @@
 import type { ReasoningCodec } from '../../../studio/public/model-reasoning-codec'
 // Shared Responses stream translation for Coding Agent provider proxies.
+import { isToolArgumentObjectString } from '../../../studio/public/chat-tool-arguments'
 import { readSseFrameTexts } from '../sse'
 import { type McpToolRoutes, normalizeResponseFunctionCall, responseToolNamespaceForName } from './responses'
 
@@ -105,7 +106,7 @@ function functionCallItem(input: {
   arguments: string
   annotateNamespace?: boolean
   mcpToolRoutes?: McpToolRoutes
-  status?: 'in_progress' | 'completed'
+  status?: 'in_progress' | 'completed' | 'incomplete'
 }) {
   if (input.name === 'tool_search') {
     return {
@@ -129,6 +130,11 @@ function functionCallItem(input: {
     status: input.status || 'completed',
     ...(namespace ? { namespace } : {}),
   }
+}
+
+/** A reply stopped at its output limit can end inside the arguments of a call. */
+function finalToolCallStatus(args: string, hitOutputLimit: boolean): 'completed' | 'incomplete' {
+  return hitOutputLimit && !isToolArgumentObjectString(args) ? 'incomplete' : 'completed'
 }
 
 function parseSseFrames(buffer: string): { events: string[]; rest: string } {
@@ -209,6 +215,7 @@ export async function* openAiChatSseToResponsesEvents(
   let reasoning = ''
   let usage: Record<string, unknown> | undefined
   let toolCallsAnnounced = false
+  let hitOutputLimit = false
   const toolCalls = new Map<number, { id: string; name: string; arguments: string; added: boolean; outputIndex: number }>()
 
   yield {
@@ -247,6 +254,7 @@ export async function* openAiChatSseToResponsesEvents(
         const choice = data?.choices?.[0]
         if (!choice) continue
         if (choice.finish_reason === 'tool_calls') toolCallsAnnounced = true
+        if (choice.finish_reason === 'length') hitOutputLimit = true
 
         const delta = choice.delta || {}
         const reasoningDelta = openAiChatReasoningDelta(delta, reasoning)
@@ -374,7 +382,7 @@ export async function* openAiChatSseToResponsesEvents(
   // Calls can arrive before the finish frame. Without any call, the client
   // needs an incomplete response to recover instead of accepting the text as final.
   const missingToolCalls = toolCallsAnnounced && toolCalls.size === 0
-  const status = missingToolCalls ? 'incomplete' : 'completed'
+  const status = missingToolCalls || hitOutputLimit ? 'incomplete' : 'completed'
   const terminalType = `response.${status}`
   const indexedOutput: Array<{ outputIndex: number; item: any }> = []
   if (reasoningStarted) {
@@ -434,7 +442,7 @@ export async function* openAiChatSseToResponsesEvents(
   }
 
   for (const call of toolCalls.values()) {
-    const callItem = functionCallItem({ id: call.id, name: call.name, arguments: call.arguments || '{}', mcpToolRoutes: target.mcpToolRoutes, annotateNamespace: target.annotateMcpToolNamespaces })
+    const callItem = functionCallItem({ id: call.id, name: call.name, arguments: call.arguments || '{}', mcpToolRoutes: target.mcpToolRoutes, annotateNamespace: target.annotateMcpToolNamespaces, status: finalToolCallStatus(call.arguments, hitOutputLimit) })
     indexedOutput.push({ outputIndex: call.outputIndex, item: callItem })
     yield {
       type: 'response.output_item.done',
@@ -456,7 +464,7 @@ export async function* openAiChatSseToResponsesEvents(
         id,
         object: 'response',
         status,
-        ...(missingToolCalls ? { incomplete_details: null } : {}),
+        ...(status === 'incomplete' ? { incomplete_details: hitOutputLimit ? { reason: 'max_output_tokens' } : null } : {}),
         model: target.model,
         output,
         ...(usage ? { usage: openAiChatUsageToResponsesUsage(usage) } : {}),
@@ -508,6 +516,7 @@ export async function* anthropicMessagesSseToResponsesEvents(
   let reasoning = ''
   const nativeReasoning = new Map<number, any>()
   let usage: Record<string, unknown> | undefined
+  let hitOutputLimit = false
   const toolBlocks = new Map<number, { id: string; name: string; arguments: string; added: boolean; outputIndex: number }>()
 
   yield {
@@ -610,6 +619,7 @@ export async function* anthropicMessagesSseToResponsesEvents(
         }
 
         if (eventName === 'message_delta' || data?.type === 'message_delta') {
+          if (data?.delta?.stop_reason === 'max_tokens') hitOutputLimit = true
           if (data?.usage && typeof data.usage === 'object') {
             usage = { ...(usage || {}), ...data.usage }
           }
@@ -682,6 +692,8 @@ export async function* anthropicMessagesSseToResponsesEvents(
     }
   }
 
+  const status = hitOutputLimit ? 'incomplete' : 'completed'
+  const terminalType = `response.${status}`
   const indexedOutput: Array<{ outputIndex: number; item: any }> = []
   if (reasoningStarted) {
     const reasoningItem = {
@@ -704,7 +716,7 @@ export async function* anthropicMessagesSseToResponsesEvents(
     const messageItem = {
       type: 'message',
       id: messageId,
-      status: 'completed',
+      status,
       role: 'assistant',
       content: [{ type: 'output_text', text, annotations: [] }],
     }
@@ -739,7 +751,7 @@ export async function* anthropicMessagesSseToResponsesEvents(
     }
   }
   for (const block of toolBlocks.values()) {
-    const item = functionCallItem({ id: block.id, name: block.name, arguments: block.arguments || '{}', mcpToolRoutes: target.mcpToolRoutes, annotateNamespace: target.annotateMcpToolNamespaces })
+    const item = functionCallItem({ id: block.id, name: block.name, arguments: block.arguments || '{}', mcpToolRoutes: target.mcpToolRoutes, annotateNamespace: target.annotateMcpToolNamespaces, status: finalToolCallStatus(block.arguments, hitOutputLimit) })
     indexedOutput.push({ outputIndex: block.outputIndex, item })
     yield {
       type: 'response.output_item.done',
@@ -754,13 +766,14 @@ export async function* anthropicMessagesSseToResponsesEvents(
     .sort((left, right) => left.outputIndex - right.outputIndex)
     .map(entry => entry.item)
   yield {
-    type: 'response.completed',
+    type: terminalType,
     data: {
-      type: 'response.completed',
+      type: terminalType,
       response: {
         id,
         object: 'response',
-        status: 'completed',
+        status,
+        ...(hitOutputLimit ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
         model: target.model,
         output,
         ...(usage ? { usage } : {}),

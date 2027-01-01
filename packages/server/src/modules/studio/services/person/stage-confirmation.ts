@@ -123,7 +123,7 @@ export function recoverStageConfirmations() {
     AND c.state IN ('running','pending','confirming','waiting')`).all()
   for (const row of rows) {
     const context = {flowId:String(row.flow_id),stageId:String(row.stage_id),generation:Number(row.generation)}
-    const message = db.prepare("SELECT id FROM messages WHERE session_id=(SELECT session_id FROM person_stages WHERE id=?) AND run_marker=? AND role='assistant' AND finish_reason IN ('stop','end_turn','completed') AND COALESCE(tool_calls,'') IN ('','[]','null') ORDER BY id DESC LIMIT 1").get(row.stage_id,row.run_id)
+    const message = db.prepare("SELECT id FROM messages WHERE session_id=(SELECT session_id FROM person_stages WHERE id=?) AND run_marker=? AND role='assistant' AND finish_reason IN ('stop','end_turn','completed','length') AND COALESCE(tool_calls,'') IN ('','[]','null') ORDER BY id DESC LIMIT 1").get(row.stage_id,row.run_id)
     if (row.decision_pending) failPersonStage(Number(row.owner_user_id),context,'Studio stopped while a user decision was pending; inspect the conversation and resume. No decision was inferred.')
     else if (row.state === 'running') finishPersonStageTurn(Number(row.owner_user_id),context,String(row.run_id),message?.id,!!message,'Studio stopped before a final stage reply was saved; inspect and resume.')
     db.prepare("UPDATE person_stage_deliveries SET state='delivered',updated_at=? WHERE stage_id=? AND generation=? AND state IN ('queued','pending')").run(Date.now(),row.stage_id,row.generation)

@@ -253,6 +253,11 @@ function responsesClientUsage(target: CodexProxyTarget, usage: unknown): Record<
 function responseForCodexClient(target: CodexProxyTarget, response: any): any {
   if (!response || typeof response !== 'object') return response
   if (target.apiMode === 'codex_responses' && target.agentId !== 'opencode') return response
+  // Codex fails the whole turn on an incomplete response. Let it keep a translated
+  // reply that was cut off at the output limit.
+  if (target.agentId === 'codex' && response.incomplete_details?.reason === 'max_output_tokens') {
+    response = { ...response, status: 'completed', incomplete_details: null }
+  }
   const { usage: rawUsage, ...responseWithoutUsage } = response
   const usage = target.apiMode === 'codex_responses' ? rawUsage : responsesClientUsage(target, rawUsage)
   if (usage) return { ...responseWithoutUsage, usage }
@@ -268,14 +273,10 @@ function responseForCodexClient(target: CodexProxyTarget, response: any): any {
 }
 
 function responseEventForCodexClient(target: CodexProxyTarget, event: CanonicalResponsesEvent): CanonicalResponsesEvent {
-  if (event.type !== 'response.completed') return event
-  return {
-    ...event,
-    data: {
-      ...event.data,
-      response: responseForCodexClient(target, (event.data as any).response),
-    },
-  }
+  if (event.type !== 'response.completed' && event.type !== 'response.incomplete') return event
+  const response = responseForCodexClient(target, (event.data as any).response)
+  const type = response?.status === 'completed' ? 'response.completed' : event.type
+  return { type, data: { ...event.data, type, response } }
 }
 
 function observableResponsesEvents(target: CodexProxyTarget, events: AsyncIterable<CanonicalResponsesEvent>, startedAt: number): AsyncIterable<CanonicalResponsesEvent> {
