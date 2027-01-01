@@ -21,6 +21,8 @@ import { getPersonFlow, listPersonFlows } from '../services/person/service'
 import { personFlowConversation } from '../services/person/flow-conversation'
 
 async function handle(ctx: Context, work: (id: number, body: Record<string, unknown>) => unknown) {
+  const timing = ctx.state.personReadTiming
+  if (timing) timing.handlerStart = performance.now()
   ctx.set('Cache-Control', 'no-store')
   try {
     if (!ctx.state.user) throw personError('Studio login is required', 401)
@@ -31,6 +33,8 @@ async function handle(ctx: Context, work: (id: number, body: Record<string, unkn
     const status = Number((error as { status?: number }).status) || 500
     ctx.status = status; ctx.body = { error: status < 500 && error instanceof Error ? error.message : 'Person operation failed',
       ...(['PERSON_BOT_NAME_EXISTS', 'PERSON_PROJECT_NAME_EXISTS', 'PERSON_NATIVE_MODEL_TIMEOUT', 'BOT_WORKSPACE_REQUIRED', 'WORKSPACE_UNAVAILABLE'].includes(String((error as { code?: string }).code)) ? { code: (error as { code: string }).code } : {}) }
+  } finally {
+    if (timing) timing.handlerEnd = performance.now()
   }
 }
 export const conversationMove = (ctx: Context) => handle(ctx, (id, body) => movePersonConversation(id, ctx.params.id, body))

@@ -1,5 +1,7 @@
 import { deploymentBasePath } from '@/utils/deployment-url'
 import router from '@/router'
+import { personReadOperation } from '../../../shared/person-read'
+import { timePersonRead, type PersonReadTiming } from './person-read-timing'
 import { invalidateAuth } from './auth-invalidation'
 
 const DEFAULT_BASE_URL = ''
@@ -214,7 +216,13 @@ function responseErrorCode(text: string): string | undefined {
   }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const operation = personReadOperation(options.method ?? 'GET', path)
+  if (!operation) return sendRequest<T>(path, options)
+  return timePersonRead(operation, options.signal, timing => sendRequest<T>(path, options, timing))
+}
+
+async function sendRequest<T>(path: string, options: RequestInit, timing?: PersonReadTiming): Promise<T> {
   const selectedProfile = modelSettingsRequestProfile(path)
   await ensureDesktopAuthReady()
   const base = getBaseUrl()
@@ -237,7 +245,16 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     headers['X-Hermes-Profile'] = profileName
   }
 
+  if (timing) {
+    options.signal?.throwIfAborted()
+    headers['X-Request-Id'] = timing.requestId
+    timing.fetchStart = performance.now()
+  }
   const res = await fetch(url, { ...options, headers })
+  if (timing) {
+    timing.headersAt = performance.now()
+    timing.status = res.status
+  }
 
   // Global 401 handler — only redirect to login for local BFF endpoints
   // Proxied gateway requests should not trigger logout
