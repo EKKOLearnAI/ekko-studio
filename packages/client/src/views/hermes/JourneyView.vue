@@ -18,7 +18,7 @@ import { fetchJourneyGraph, type JourneyGraphResponse, type JourneyMemory, type 
 import { fetchSkills, type SkillsData } from '@/api/hermes/skills'
 import { useProfilesStore } from '@/stores/hermes/profiles'
 import { normalizeSkillDescription, skillDescriptionPreview } from '@/utils/hermes/skill-display'
-import { journeyNeighborIds, layoutJourneyGraph } from '@/utils/hermes/journey-layout'
+import { journeyNeighborIds, layoutJourneyGraph, layoutJourneyLayers, orientEdgeDownward, type JourneyLayoutMode } from '@/utils/hermes/journey-layout'
 
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
@@ -35,6 +35,7 @@ interface JourneyFlowNodeData {
   categoryLabel: string
   timestampLabel: string
   kindLabel: string
+  layerLabel: string
   active: boolean
   related: boolean
   dimmed: boolean
@@ -55,10 +56,22 @@ const CATEGORY_PALETTE = [
   '#ff9f1a',
 ]
 
+const LAYOUT_MODE_STORAGE_KEY = 'hermes.journey.layout-mode'
+
+function storedLayoutMode(): JourneyLayoutMode {
+  try {
+    const value = localStorage.getItem(LAYOUT_MODE_STORAGE_KEY)
+    if (value === 'columns' || value === 'layers-vertical') return value
+  } catch {
+    /* localStorage may be unavailable */
+  }
+  return 'columns'
+}
+
 const { t } = useI18n()
 const message = useMessage()
 const profilesStore = useProfilesStore()
-const { fitView } = useVueFlow('hermes-journey')
+const { fitView, setViewport } = useVueFlow('hermes-journey')
 
 const data = ref<JourneyGraphResponse | null>(null)
 const loading = ref(true)
@@ -71,8 +84,14 @@ const skillDescriptions = ref(new Map<string, string>())
 const hoverTipId = ref('')
 const hoverPoint = ref({ x: 24, y: 80 })
 const graphSize = ref({ width: 1, height: 1 })
+const layoutOptions = computed(() => [
+  { value: 'columns' as JourneyLayoutMode, label: t('journey.layoutColumns') },
+  { value: 'layers-vertical' as JourneyLayoutMode, label: t('journey.layoutVertical') },
+])
+
 const playing = ref(false)
 const playbackIndex = ref(-1)
+const layoutMode = ref<JourneyLayoutMode>(storedLayoutMode())
 const detailDrawerOpen = ref(false)
 
 let playbackTimer: number | null = null
@@ -174,13 +193,89 @@ const hoverTipStyle = computed(() => {
   }
 })
 
+function bandLabel(key: string, depth: number | null, memoryLinked = true): string {
+  switch (key) {
+    case 'memory-isolated':
+      return t('journey.bandIsolatedMemories')
+    case 'memory-linked':
+      return t('journey.bandLinkedMemories')
+    case 'skill-layer':
+      return memoryLinked
+        ? t('journey.bandSkillLayer', { depth: depth ?? 1 })
+        : t('journey.bandSkillLayerNoMemory', { depth: depth ?? 1 })
+    case 'skill-isolated':
+      return t('journey.bandIsolatedSkills')
+    default:
+      return t('journey.bandIsolatedSkills')
+  }
+}
+
+const layeredLayout = computed(() => {
+  if (layoutMode.value === 'columns') return null
+  return layoutJourneyLayers(visibleNodes.value, visibleEdges.value, { direction: 'vertical' })
+})
+const isLayeredLayout = computed(() => layoutMode.value !== 'columns')
+
+/**
+ * 分层视图的连线锚点：只允许「下边出、上边进」。
+ * 端点层号已经保证了 source 层 < target 层，所以箭头永远朝下，不会出现反向线。
+ */
+const layeredEdges = computed(() => {
+  const layout = layeredLayout.value
+  if (!layout) return null
+  const result: Array<{ edge: JourneyEdge; source: string; target: string }> = []
+  for (const edge of visibleEdges.value) {
+    const oriented = orientEdgeDownward(edge, layout.layerOf)
+    if (!oriented) continue
+    result.push({ edge, source: oriented.source, target: oriented.target })
+  }
+  return result
+})
+
+function selectLayoutMode(mode: JourneyLayoutMode) {
+  if (layoutMode.value === mode) return
+  layoutMode.value = mode
+  try {
+    localStorage.setItem(LAYOUT_MODE_STORAGE_KEY, mode)
+  } catch {
+    /* ignore storage failures */
+  }
+  nextTick(() => void fitJourneyView())
+}
+
+const bandFlowNodes = computed(() =>
+  (layeredLayout.value?.bands || []).map(band => ({
+    id: `journey-band:${band.layer}`,
+    type: 'journeyBand',
+    position: { x: band.x, y: band.y },
+    draggable: false,
+    selectable: false,
+    connectable: false,
+    focusable: false,
+    style: {
+      width: `${band.width}px`,
+      height: `${band.height}px`,
+      pointerEvents: 'none' as const,
+      zIndex: 0,
+    },
+    data: {
+      label: bandLabel(band.key, band.depth, band.memoryLinked),
+      count: band.count,
+      layer: band.layer,
+    },
+  })),
+)
+
 const flowNodes = computed(() => {
   const maxRows = Math.max(3, Math.min(8, Math.floor((graphSize.value.height - 72) / 112)))
-  const layout = layoutJourneyGraph(visibleNodes.value, visibleEdges.value, { maxRows })
+  const layout = layeredLayout.value
+    ? layeredLayout.value.nodes
+    : layoutJourneyGraph(visibleNodes.value, visibleEdges.value, { maxRows })
+  const vertical = layoutMode.value === 'layers-vertical'
   const hasNodeFocus = Boolean(focusNodeId.value)
   const hasCategoryFocus = emphasizedCategorySet.value.size > 0
 
-  return layout.map((layoutNode) => {
+  const nodeItems = layout.map((layoutNode) => {
     const node = nodeById.value.get(layoutNode.id)!
     const category = node.category || 'general'
     const active = focusNodeId.value === node.id
@@ -198,12 +293,12 @@ const flowNodes = computed(() => {
       selectable: false,
       connectable: false,
       focusable: false,
-      sourcePosition: Position.Right,
-      targetPosition: Position.Left,
+      sourcePosition: vertical ? Position.Bottom : Position.Right,
+      targetPosition: vertical ? Position.Top : Position.Left,
       style: {
         width: '240px',
         pointerEvents: 'all' as const,
-        zIndex: active ? 4 : related ? 3 : 1,
+        zIndex: active ? 4 : related ? 3 : 2,
       },
       data: {
         node,
@@ -213,36 +308,60 @@ const flowNodes = computed(() => {
         categoryLabel: node.category || t('journey.noCategory'),
         timestampLabel: formatTime(node.timestamp),
         kindLabel: isMemoryNode(node) ? t('journey.memories') : t('journey.skills'),
+        layerLabel: layeredLayout.value ? `L${layeredLayout.value.layerOf.get(node.id) ?? 0}` : '',
         active,
         related,
         dimmed,
       } satisfies JourneyFlowNodeData,
     }
   })
+
+  return [...bandFlowNodes.value, ...nodeItems]
 })
+
+function columnEdgeOrder(edge: JourneyEdge): { source: string; target: string } {
+  const sourceNode = nodeById.value.get(edge.source)
+  const targetNode = nodeById.value.get(edge.target)
+  if (!sourceNode || !targetNode) return { source: edge.source, target: edge.target }
+  const sourceIsMemory = sourceNode.kind === 'memory'
+  const targetIsMemory = targetNode.kind === 'memory'
+  if (sourceIsMemory === targetIsMemory) return { source: edge.source, target: edge.target }
+  // 双列模式：记忆永远在左，边一律从记忆指向技能
+  return sourceIsMemory
+    ? { source: edge.source, target: edge.target }
+    : { source: edge.target, target: edge.source }
+}
 
 const flowEdges = computed(() => {
   const focusId = focusNodeId.value
   const categories = emphasizedCategorySet.value
-  return visibleEdges.value.map((edge, index) => {
-    const source = nodeById.value.get(edge.source)
-    const target = nodeById.value.get(edge.target)
+  const layered = Boolean(layeredLayout.value)
+  const pairs = layered
+    ? (layeredEdges.value || []).map(item => ({ edge: item.edge, source: item.source, target: item.target }))
+    : visibleEdges.value.map(edge => ({ edge, ...columnEdgeOrder(edge) }))
+
+  return pairs.map(({ edge, source, target }, index) => {
+    const sourceNode = nodeById.value.get(edge.source)
+    const targetNode = nodeById.value.get(edge.target)
     const active = Boolean(focusId && (edge.source === focusId || edge.target === focusId))
     const categoryActive = Boolean(
       categories.size
       && (
-        categories.has(source?.category || 'general')
-        || categories.has(target?.category || 'general')
+        categories.has(sourceNode?.category || 'general')
+        || categories.has(targetNode?.category || 'general')
       )
     )
     const stroke = active
-      ? categoryColor(target?.category || source?.category || 'general')
+      ? categoryColor(targetNode?.category || sourceNode?.category || 'general')
       : 'var(--text-muted)'
     return {
       id: `journey-edge:${edge.source}:${edge.target}:${index}`,
-      source: edge.source,
-      target: edge.target,
-      type: 'smoothstep',
+      source,
+      target,
+      // 分层模式只用「下出 / 上进」，所以箭头永远自上而下
+      sourceHandle: layered ? 'bottom' : 'right',
+      targetHandle: layered ? 'top' : 'left',
+      type: layered ? 'bezier' : 'smoothstep',
       selectable: false,
       focusable: false,
       animated: playing.value && active,
@@ -258,7 +377,7 @@ const flowEdges = computed(() => {
         strokeWidth: active ? 2.4 : categoryActive ? 1.7 : 1.15,
         opacity: active ? 0.95 : categoryActive ? 0.58 : focusId ? 0.08 : 0.24,
       },
-      zIndex: active ? 3 : 0,
+      zIndex: active ? 3 : 1,
     }
   })
 })
@@ -603,6 +722,36 @@ function updateViewportMetrics() {
 async function fitJourneyView() {
   await nextTick()
   if (disposed || !flowNodes.value.length) return
+  const layout = layeredLayout.value
+  if (layout) {
+    const rect = graphWrapRef.value?.getBoundingClientRect()
+    const width = rect?.width || graphSize.value.width || 1
+    const height = rect?.height || graphSize.value.height || 1
+    let maxX = 0
+    let minX = 0
+    let maxY = 0
+    for (const item of layout.nodes) {
+      maxX = Math.max(maxX, item.position.x + 240)
+      minX = Math.min(minX, item.position.x)
+      maxY = Math.max(maxY, item.position.y + 96)
+    }
+    maxY += 32
+    const spanX = Math.max(1, maxX - minX)
+    const pad = 56
+    const fitAllZoom = Math.min((width - pad * 2) / spanX, (height - pad * 2) / maxY)
+    const fitWidthZoom = (width - pad * 2) / spanX
+    // 整图铺满会小到看不清卡片文字时，改为「适应宽度、从上往下看」
+    const zoom = Math.max(0.2, Math.min(1, fitAllZoom >= 0.62 ? fitAllZoom : fitWidthZoom))
+    try {
+      await setViewport(
+        { x: pad + Math.max(0, (width - pad * 2 - spanX * zoom) / 2) - minX * zoom, y: pad, zoom },
+        { duration: 220 },
+      )
+    } catch {
+      // Vue Flow may be gone when a profile switches during unmount.
+    }
+    return
+  }
   try {
     await fitView({
       padding: 0.16,
@@ -701,6 +850,19 @@ watch(nodes, () => {
     <div class="journey-view__content">
       <div class="journey-panel">
         <div class="journey-toolbar">
+          <div class="layout-switch" role="group" :aria-label="t('journey.layout')">
+            <button
+              v-for="option in layoutOptions"
+              :key="option.value"
+              type="button"
+              class="layout-switch__button"
+              :class="{ active: layoutMode === option.value }"
+              :aria-pressed="layoutMode === option.value"
+              @click="selectLayoutMode(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
           <div class="node-kind-legend" :aria-label="t('journey.nodeKinds')">
             <span class="node-kind-legend__item">
               <i class="node-kind-marker node-kind-marker--memory" aria-hidden="true" />
@@ -790,6 +952,16 @@ watch(nodes, () => {
                 class="journey-flow"
                 @pane-click="clearGraphSelection"
               >
+                <template #node-journeyBand="{ data: bandData }">
+                  <div class="journey-band">
+                    <span class="journey-band__label">
+                      <b>L{{ bandData.layer }}</b>
+                      {{ bandData.label }}
+                      <em>{{ bandData.count }}</em>
+                    </span>
+                  </div>
+                </template>
+
                 <template #node-journey="{ data: nodeData }">
                   <button
                     type="button"
@@ -808,8 +980,14 @@ watch(nodes, () => {
                     @mousemove="handleNodeMouseMove($event, nodeData.node)"
                     @mouseleave="handleNodeMouseLeave(nodeData.node.id)"
                   >
-                    <Handle type="target" :position="Position.Left" class="journey-node__handle" />
-                    <Handle type="source" :position="Position.Right" class="journey-node__handle" />
+                    <template v-if="isLayeredLayout">
+                      <Handle id="top" type="target" :position="Position.Top" class="journey-node__handle" />
+                      <Handle id="bottom" type="source" :position="Position.Bottom" class="journey-node__handle" />
+                    </template>
+                    <template v-else>
+                      <Handle id="left" type="target" :position="Position.Left" class="journey-node__handle" />
+                      <Handle id="right" type="source" :position="Position.Right" class="journey-node__handle" />
+                    </template>
 
                     <span class="journey-node__topline">
                       <span class="journey-node__kind">
@@ -820,6 +998,7 @@ watch(nodes, () => {
                     </span>
                     <strong class="journey-node__title">{{ nodeData.node.label || nodeData.node.id }}</strong>
                     <span class="journey-node__meta">
+                      <span v-if="nodeData.layerLabel" class="journey-node__layer">{{ nodeData.layerLabel }}</span>
                       <span v-if="nodeData.timestampLabel !== '-'">{{ nodeData.timestampLabel }}</span>
                       <span v-if="nodeData.column === 'skill'">
                         {{ t('journey.useCount') }} {{ nodeData.node.useCount ?? 0 }}
@@ -947,6 +1126,82 @@ watch(nodes, () => {
   align-items: center;
   gap: calc(8px * var(--spacing-scale, 1));
   padding-bottom: calc(10px * var(--spacing-scale, 1));
+}
+
+.layout-switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid $border-color;
+  border-radius: $radius-sm;
+  margin-inline-end: calc(4px * var(--spacing-scale, 1));
+}
+
+.layout-switch__button {
+  border: 0;
+  border-inline-end: 1px solid $border-color;
+  background: transparent;
+  color: $text-secondary;
+  padding: calc(4px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1));
+  font: inherit;
+  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
+  cursor: pointer;
+
+  &:last-child {
+    border-inline-end: 0;
+  }
+
+  &:hover {
+    color: $text-primary;
+  }
+
+  &.active {
+    background: color-mix(in srgb, $accent-primary 16%, transparent);
+    color: $text-primary;
+    font-weight: 600;
+  }
+}
+
+.journey-band {
+  width: 100%;
+  height: 100%;
+  border: 1px dashed color-mix(in srgb, $border-color 82%, transparent);
+  border-radius: $radius-md;
+  background: color-mix(in srgb, $text-primary 2.5%, transparent);
+  pointer-events: none;
+}
+
+.journey-band__label {
+  position: absolute;
+  inset-block-start: calc(-22px * var(--spacing-scale, 1));
+  inset-inline-start: calc(4px * var(--spacing-scale, 1));
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--spacing-scale, 1));
+  color: $text-secondary;
+  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+
+  b {
+    color: $text-muted;
+    font-weight: 700;
+  }
+
+  em {
+    color: $text-secondary;
+    font-style: normal;
+    font-size: calc(var(--font-size-base, 14px) * 10.5 / 14);
+    font-weight: 600;
+    padding: 0 calc(5px * var(--spacing-scale, 1));
+    border-radius: 3px;
+    background: color-mix(in srgb, $text-primary 7%, transparent);
+  }
+}
+
+.journey-node__layer {
+  color: color-mix(in srgb, $accent-primary 70%, $text-secondary);
+  font-weight: 600;
 }
 
 .node-kind-legend {
