@@ -11,6 +11,7 @@ import {
   DEFAULT_CODE_EXEC_MAX_TOOL_CALLS,
   DEFAULT_TOOL_EXECUTION_TIMEOUT_MS,
 } from '../config'
+import { terminateProcessTree } from './process-tree'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './types'
 import { workspaceTempEnvironment, workspaceTempRoot } from './workspace-temp'
 
@@ -66,7 +67,6 @@ const CODE_EXEC_ALLOWED_TOOLS = new Set([
   'terminal_exec',
 ])
 const RPC_MAX_REQUEST_BYTES = 2 * 1024 * 1024
-const CHILD_KILL_GRACE_MS = 2_000
 
 export class CodeExecTool implements AgentTool<CodeExecInput> {
   readonly definition: AgentTool['definition']
@@ -122,11 +122,9 @@ export class CodeExecTool implements AgentTool<CodeExecInput> {
     let timedOut = false
     let aborted = false
     let child: ChildProcess | undefined
-    let forceKillTimer: NodeJS.Timeout | undefined
     const onExternalAbort = () => {
       aborted = true
       controller.abort()
-      terminateChild(child)
     }
     context.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
@@ -158,7 +156,6 @@ export class CodeExecTool implements AgentTool<CodeExecInput> {
       const timeout = setTimeout(() => {
         timedOut = true
         controller.abort()
-        terminateChild(child)
       }, context.timeoutMs ?? this.timeoutMs)
 
       try {
@@ -170,14 +167,11 @@ export class CodeExecTool implements AgentTool<CodeExecInput> {
           env: childEnv,
           shell: false,
           windowsHide: true,
+          detached: process.platform !== 'win32',
           stdio: ['ignore', 'pipe', 'pipe'],
         })
         const onInternalAbort = () => {
-          terminateChild(child)
-          if (child?.pid) {
-            forceKillTimer = setTimeout(() => child?.kill('SIGKILL'), CHILD_KILL_GRACE_MS)
-            forceKillTimer.unref?.()
-          }
+          if (child) terminateProcessTree(child)
         }
         controller.signal.addEventListener('abort', onInternalAbort, { once: true })
         if (controller.signal.aborted) onInternalAbort()
@@ -209,10 +203,8 @@ export class CodeExecTool implements AgentTool<CodeExecInput> {
         toolCallsMade: rpc?.toolCallCount() ?? 0,
       })
     } finally {
-      if (forceKillTimer) clearTimeout(forceKillTimer)
       context.signal?.removeEventListener('abort', onExternalAbort)
       controller.abort()
-      terminateChild(child)
       await rpc?.close()
       await rm(stagingDirectory, { recursive: true, force: true })
     }
@@ -529,15 +521,6 @@ async function collectChildProcess(
     }))
     child.once('close', exitCode => finish({ exitCode, stdout, stderr }))
   })
-}
-
-function terminateChild(child?: ChildProcess): void {
-  if (!child || child.killed) return
-  try {
-    child.kill('SIGTERM')
-  } catch {
-    // The process may already have exited.
-  }
 }
 
 function codeExecResult(input: {
