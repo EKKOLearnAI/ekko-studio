@@ -1560,7 +1560,7 @@ function createChatState(scopedSessionId?: string) {
   })
   const isRunActive = computed(() => isStreaming.value)
   let loadSessionsRequestSequence = 0
-  let switchSessionRequestSequence = 0
+  let messageLoadSequence = 0
   // All visible Bot transcripts share the same socket handlers and message cache.
   let splitSessions = new Set<string>()
   function setSplitSessions(ids: string[]) {
@@ -1895,19 +1895,20 @@ function createChatState(scopedSessionId?: string) {
         if (!s.apiMode && prev?.apiMode) s.apiMode = prev.apiMode
       }
       const freshIds = new Set(fresh.map(session => session.id))
-      const localOnlySessions = sessions.value.filter(session =>
-        session.isLocalOnly
-        && !freshIds.has(session.id)
-        && (!profile || session.profile === profile),
+      // A slow ordinary chat list can arrive after the Bot page has reopened.
+      // Its results exclude Person sessions, including other visible panes.
+      const retainedSessions = sessions.value.filter(session =>
+        !freshIds.has(session.id) && (splitSessions.has(session.id)
+          || (session.isLocalOnly && (!profile || session.profile === profile))),
       )
       if (
         explicitlySelectedSession
         && !freshIds.has(explicitlySelectedSession.id)
-        && !localOnlySessions.some(session => session.id === explicitlySelectedSession.id)
+        && !retainedSessions.some(session => session.id === explicitlySelectedSession.id)
       ) {
-        localOnlySessions.unshift(explicitlySelectedSession)
+        retainedSessions.unshift(explicitlySelectedSession)
       }
-      sessions.value = [...localOnlySessions, ...fresh]
+      sessions.value = [...retainedSessions, ...fresh]
       pruneCompletedUnreadSessions(new Set(sessions.value.map(s => s.id)))
 
       // A session load may have started before the user selected or created a
@@ -2194,14 +2195,7 @@ function createChatState(scopedSessionId?: string) {
   }
 
   async function switchSession(sessionId: string, focusId?: string | null, reuseVisible = false) {
-    const generation = runtimeGeneration
-    activeSelectionSequence++
-    const requestSequence = ++switchSessionRequestSequence
-    const isCurrentSelection = () => generation === runtimeGeneration
-      && activeSessionId.value === sessionId
-      && requestSequence === switchSessionRequestSequence
-    const isCurrentLoad = () => generation === runtimeGeneration && isViewedSession(sessionId)
-      && messageLoadRequests.value.get(sessionId) === requestSequence
+    const selection = ++activeSelectionSequence
     activeSessionId.value = sessionId
     focusMessageId.value = focusId ?? null
     if (!scopedSessionId) {
@@ -2220,6 +2214,26 @@ function createChatState(scopedSessionId?: string) {
     // response to a session that does not exist until its first run.
     if (activeSession.value.isLocalOnly && activeSession.value.messages.length === 0 && !isSessionWorking(sessionId)) return true
 
+    return loadSessionMessages(activeSession.value, focusId, selection)
+  }
+
+  // Restore inactive transcripts without changing the composer target, focus or unread state.
+  function resumeSplitSession(summary: SessionSummary) {
+    if (!splitSessions.has(summary.id)) return
+    const session = ensureSessionLoaded(summary)
+    if (session.messagesLoaded && isSessionLive(summary.id)) return
+    void loadSessionMessages(session)
+  }
+
+  async function loadSessionMessages(session: Session, focusId?: string | null, selection?: number) {
+    const sessionId = session.id
+    const generation = runtimeGeneration
+    const requestSequence = ++messageLoadSequence
+    const isCurrentSelection = () => generation === runtimeGeneration
+      && activeSessionId.value === sessionId
+      && selection === activeSelectionSequence
+    const isCurrentLoad = () => generation === runtimeGeneration && isViewedSession(sessionId)
+      && messageLoadRequests.value.get(sessionId) === requestSequence
     beginMessageLoad(sessionId, requestSequence)
     let backgroundPendingOnResume = 0
 
@@ -2372,7 +2386,7 @@ function createChatState(scopedSessionId?: string) {
             }
           }
           resolve()
-        }, activeSession.value?.profile, runtimeTransport())
+        }, session.profile, runtimeTransport())
       })
       // A search hit can be older than both the resume page and the live-chat
       // history cap. Only explicit message navigation may extend that window.
@@ -5990,6 +6004,7 @@ function createChatState(scopedSessionId?: string) {
     sessions,
     sessionView,
     setSplitSessions,
+    resumeSplitSession,
     runtimeMode,
     activeSessionId,
     activeSession,

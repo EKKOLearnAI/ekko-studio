@@ -46,6 +46,7 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
       sessions.push({ ...sessions[0], id: 'person-main-extra-' + index, title })
     }
   }
+  if (fullShell) await page.route('**/health', route => route.fulfill({ json: { status: 'ok' } }))
   await page.routeWebSocket('**/socket.io/**', ws => {
     ws.send('0' + JSON.stringify({ sid: 'fixture', upgrades: [], pingInterval: 60000, pingTimeout: 60000 }))
     ws.onMessage(raw => {
@@ -1052,6 +1053,80 @@ test('swaps, docks, resizes and resets Bot panes without remounting transcripts 
   expect(await original!.evaluate(element => element.isConnected)).toBe(true)
   expect(state.commands.filter(c => c.name === 'resume')).toHaveLength(3)
   expect(state.errors).toEqual([])
+})
+
+test('restores the Bot split and its active recipient after visiting ordinary chat', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { commands, errors, streams, hold } = await setup(page, true, undefined, true)
+  const grid = page.locator('.person-panes')
+  const input = page.locator('.person-compose textarea.input-textarea')
+  const panes = grid.locator('.person-chat-surface:visible')
+  for (const title of ['研发 Bot', '空 Bot']) {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: title }).dragTo(grid)
+    await expect(input).toHaveAccessibleName('发送给 ' + title)
+  }
+  const divider = grid.locator('.pane-divider[aria-orientation="vertical"]').first()
+  const initial = await divider.getAttribute('aria-valuenow')
+  await divider.press('ArrowRight')
+  await expect(divider).not.toHaveAttribute('aria-valuenow', initial!)
+  const adjusted = await divider.getAttribute('aria-valuenow')
+  await evidence(page, 'bot-split-before-navigation')
+  const release = hold('/api/studio/sessions')
+  const list = page.waitForRequest(r => new URL(r.url()).pathname === '/api/studio/sessions')
+  await page.locator('[data-navigation-id="chat"]').click()
+  await list
+  await expect(page.locator('.person-layout')).toHaveCount(0)
+  commands.length = 0
+  await page.locator('[data-navigation-id="person"]').click()
+  await expect(panes).toHaveCount(3)
+  await expect(input).toHaveAccessibleName('发送给 空 Bot')
+  await expect(divider).toHaveAttribute('aria-valuenow', adjusted!)
+  await expect.poll(() => commands.filter(c => c.name === 'resume').map(c => c.id).sort())
+    .toEqual(['person-main-a', 'person-main-b', 'person-main-empty'])
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/studio/sessions')
+  release()
+  await (await response).finished()
+  const reply = streams.get('person-main-b')!
+  reply('run.started', {})
+  reply('message.delta', { delta: '后台进度' })
+  await expect(panes.nth(1)).toContainText('后台进度')
+  await evidence(page, 'bot-split-after-navigation')
+  await input.fill('只发给空 Bot')
+  await input.press('Enter')
+  await expect.poll(() => commands.filter(c => c.name === 'run')).toEqual([
+    { name: 'run', id: 'person-main-empty', input: '只发给空 Bot' },
+  ])
+  expect(errors).toEqual([])
+})
+
+test('keeps a saved Bot group behind a solo link, prunes deleted panes and honors closing the split', async ({ page }) => {
+  const { sessions, errors } = await setup(page, true)
+  const grid = page.locator('.person-panes')
+  const panes = grid.locator('.person-chat-surface:visible')
+  for (const title of ['研发 Bot', '空 Bot']) {
+    await page.locator('.person-sidebar .session-item').filter({ hasText: title }).dragTo(grid)
+    await expect(page.locator('.person-title')).toHaveText(title)
+  }
+  await page.locator('[data-navigation-id="chat"]').click()
+  await expect(page.locator('.person-layout')).toHaveCount(0)
+  sessions.splice(2, 1)
+  await page.route('**/api/studio/person?*session_id=person-main-empty', route =>
+    route.fulfill({ status: 404, json: { error: 'Conversation not found' } }))
+  await page.goto('/__conversation_layout__#/person?session=person-main-orphan')
+  await expect(panes).toHaveCount(1)
+  await expect(panes).toHaveAttribute('data-session-id', 'person-main-orphan')
+  await bot(page, '日常助手')
+  await expect(grid.locator('.pane-select')).toHaveText(['日常助手', '研发 Bot'])
+  await page.reload()
+  await expect(panes).toHaveCount(2)
+  await expect(grid.locator('.pane-active')).toHaveAttribute('data-session-id', 'person-main-a')
+  await grid.locator('.pane-active .pane-close').click()
+  await expect(panes).toHaveCount(1)
+  await expect(panes).toHaveAttribute('data-session-id', 'person-main-b')
+  await page.reload()
+  await expect(panes).toHaveCount(1)
+  await expect(panes).toHaveAttribute('data-session-id', 'person-main-b')
+  expect(errors).toEqual([])
 })
 
 test('opens an ungrouped Bot alone and returns to the live layout without implicitly adding it', async ({ page }) => {

@@ -1,10 +1,9 @@
 import { computed, ref, shallowRef, useTemplateRef, watch, type Ref } from 'vue'
 import { fitTiles, measureTiles, moveTile, tileBots, type Divider, type DropZone, type Rect, type Tile } from './person-tiles'
 
-export function usePersonTiles(ids: Readonly<Ref<Set<string>>>) {
+export function usePersonTiles(ids: Readonly<Ref<Set<string>>>, custom: Ref<Tile | null>) {
   const grid = useTemplateRef<HTMLElement>('grid')
   const bounds = shallowRef<Rect>({ x: 0, y: 0, width: 0, height: 0 })
-  const custom = shallowRef<Tile | null>(null)
   const tree = computed(() => custom.value ?? tileBots([...ids.value], bounds.value.width, bounds.value.height))
   const layout = computed(() => measureTiles(tree.value, bounds.value))
   watch(grid, (element, _, cleanup) => {

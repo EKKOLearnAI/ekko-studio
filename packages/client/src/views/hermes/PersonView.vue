@@ -689,7 +689,7 @@ const selectedTitle = computed(() => {
   const name = conversations.value.find(session => session.id === id)?.title || data.value?.session?.title || t('person.title')
   return personBotTitle(name, splitProjectNames.value.get(id))
 })
-const tiles = usePersonTiles(openIds)
+const tiles = usePersonTiles(openIds, split.customLayout)
 const { layout, custom, preview } = tiles
 function activatePane(id: string, event: Event) {
   if (!canChangeContext()) {
@@ -1065,11 +1065,14 @@ onMounted(async () => {
     chatStore.setRuntimeMode('default')
     await Promise.all([settingsStore.fetchSettings(), loadConversations().then(async () => {
       if (disposed) return
+      const restored = !isMobile.value && await split.restore()
+      if (disposed) return
       if (!selectedSessionId.value && conversations.value.length) await router.replace({ name: 'hermes.person', query: { session: conversations.value[0].id } })
       await nextTick()
+      if (disposed) return
       bootstrapping = false
       resumeSelectedConversation()
-      await refresh()
+      if (!restored) await refresh()
     })])
   } catch (e) { if (!disposed) error.value = String(e) }
   finally { bootstrapping = false; if (!disposed) initializing.value = false }
