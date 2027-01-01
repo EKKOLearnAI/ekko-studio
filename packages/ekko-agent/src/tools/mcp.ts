@@ -1,6 +1,13 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import type { AgentTool, AgentToolContentPart, AgentToolContext, AgentToolProvider, AgentToolResult } from './types'
+import { AgentToolError, type AgentTool, type AgentToolContentPart, type AgentToolContext, type AgentToolProvider, type AgentToolResult } from './types'
+
+const MCP_SCOPE_ENDED = 'MCP_SCOPE_ENDED'
+
+function scopeEndedResult(): AgentToolResult {
+  const message = 'This turn\'s MCP lease has ended; its tools cannot be retried. Start a new turn to restore them.'
+  return { ok: false, content: message, error: message, data: { code: MCP_SCOPE_ENDED } }
+}
 
 interface StdioMcpServerConfig {
   type: 'stdio'
@@ -157,6 +164,7 @@ class McpClientSession {
         error: result.isError === true ? content : undefined,
       }
     } catch (error) {
+      if (error instanceof AgentToolError && error.code === MCP_SCOPE_ENDED) return scopeEndedResult()
       const message = error instanceof Error ? error.message : String(error)
       return { ok: false, content: message, error: message }
     }
@@ -182,7 +190,7 @@ class McpClientSession {
   }
 
   private async ensureConnected(timeoutMs: number): Promise<Client> {
-    if (this.disposed) throw new Error('MCP connection scope has ended')
+    if (this.disposed) throw new AgentToolError('MCP connection scope has ended', MCP_SCOPE_ENDED)
     if (!this.client) {
       const client = new Client({ name: 'ekko-agent', version: '0.1.0' })
       const transport = this.server.type === 'streamable_http'
@@ -210,7 +218,7 @@ class McpClientSession {
       })
     }
     await this.initialized
-    if (this.disposed) throw new Error('MCP connection scope has ended')
+    if (this.disposed) throw new AgentToolError('MCP connection scope has ended', MCP_SCOPE_ENDED)
     return this.client!
   }
 }
