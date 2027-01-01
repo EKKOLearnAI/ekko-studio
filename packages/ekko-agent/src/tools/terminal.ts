@@ -50,7 +50,7 @@ export class TerminalExecTool implements AgentTool<TerminalExecInput> {
     const baseDirectory = context.cwd || context.workspaceRoot || process.cwd()
     const cwd = input.cwd ? resolve(baseDirectory, input.cwd) : baseDirectory
     const timeoutMs = input.timeoutMs ?? context.timeoutMs ?? this.timeoutMs
-    if (context.signal?.aborted) {
+    const abortedResult = (): AgentToolResult => {
       return {
         ok: false,
         content: 'Command aborted.',
@@ -58,10 +58,12 @@ export class TerminalExecTool implements AgentTool<TerminalExecInput> {
         data: { command: normalized.command, args, cwd, originalCommand: input.command, aborted: true },
       }
     }
+    if (context.signal?.aborted) return abortedResult()
 
     const tempDirectory = await ensureWorkspaceTempRoot(context)
     const outputDirectory = join(tempDirectory, 'tool-assets')
     await ensureToolAssetDirectory(outputDirectory)
+    if (context.signal?.aborted) return abortedResult()
     const artifactPrefix = `${safeArtifactName(context.runId || 'run')}-${Date.now()}-${randomUUID()}`
     const stdoutArtifactPath = join(outputDirectory, `${artifactPrefix}.stdout.log`)
     const stderrArtifactPath = join(outputDirectory, `${artifactPrefix}.stderr.log`)
@@ -87,14 +89,20 @@ export class TerminalExecTool implements AgentTool<TerminalExecInput> {
       let spawnError: Error | undefined
       let timedOut = false
       let aborted = false
+      let terminationStarted = false
+      const stop = () => {
+        if (terminationStarted) return
+        terminationStarted = true
+        terminateProcessTree(child)
+      }
 
       const timer = setTimeout(() => {
         timedOut = true
-        terminateProcessTree(child)
+        stop()
       }, timeoutMs)
       const onAbort = () => {
         aborted = true
-        terminateProcessTree(child)
+        stop()
       }
       context.signal?.addEventListener('abort', onAbort, { once: true })
 
