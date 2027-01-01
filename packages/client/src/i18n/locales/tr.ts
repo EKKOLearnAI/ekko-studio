@@ -213,6 +213,11 @@ export default {
     computerUseTimeoutMs: 'Masaüstü işlemi zaman aşımı (ms)',
   },
   changelog: {
+    new_0_8_52_1: "Yeni çok oturumlu sohbet alanında konuşmaları seçebilir, giriş hedefini değiştirebilir, panelleri düzenleyip aynı sekmede geri yükleyebilirsiniz. (#4180)",
+    new_0_8_52_2: "Bot bölünmüş görünümü aynı sekmede gezinme veya yenilemeden sonra düzeni, konuşmaları ve etkin alıcıyı geri yükler. (#4177)",
+    new_0_8_52_3: "Bot görevlerini sağa sabitleyerek Agent simgesini ve çalışma durumunu görün; ayrıntıları açmak için tıklayın. (#4178)",
+    new_0_8_52_4: "Bot konuşma listesi yenilemeleri birleştirilerek görev ayrıntılarının engellenmesi azaltıldı ve okuma süresi tanısı eklendi. (#4183)",
+    new_0_8_52_5: "Ekko Agent zaman aşımı veya iptalde süreç ağacını temizler ve komut hazırlanırken iptali dikkate alır. (#4161, #4173)",
     new_0_8_51_1: "Canlı mesajları birlikte görmek için botları kenar çubuğundan bölünmüş görünüme sürükleyin. Giriş ve çalışma alanı odağı izler, taslaklar ve ekler bot başına saklanır. Sayfadan çıkınca veya yenilenince düzen sıfırlanır. (#4166)",
     new_0_8_51_2: "Bot sohbetinde elle görev oluşturun, yürütmeyi devralın ve görev kartlarından yeniden açın veya devam edin. Devralma otomatik geri çağrıları durdurur; bot yeni talimatla devam edebilir. (#4166)",
     new_0_8_51_3: "Farklı projelerdeki botlar aynı adı kullanabilir. Proje silindiğinde ilgili botlar, görevler, konuşmalar ve proje belleği silinir; etkin çalışma silmeyi engeller, çalışma alanı dosyaları ve diğer projelerin botları korunur. (#4163)",

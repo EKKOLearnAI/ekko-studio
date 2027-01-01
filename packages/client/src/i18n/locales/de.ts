@@ -3700,6 +3700,11 @@ jobTriggered: 'Job ausgelost',
   },
 
   changelog: {
+    new_0_8_52_1: "Eine neue Arbeitsfläche für mehrere Chats ermöglicht Auswahl, Wechsel des Eingabeziels, Anordnung und Wiederherstellung im selben Tab. (#4180)",
+    new_0_8_52_2: "Die Bot-Teilansicht stellt nach Navigation oder Neuladen im selben Tab Layout, Gespräche und aktiven Empfänger wieder her. (#4177)",
+    new_0_8_52_3: "Bot-Aufgaben rechts anheften, Agent-Symbol und Ausführungsstatus sehen und Details per Klick öffnen. (#4178)",
+    new_0_8_52_4: "Aktualisierungen der Bot-Gesprächsliste werden zusammengefasst, um Blockaden der Aufgabendetails zu verringern; Lesedauer wird diagnostiziert. (#4183)",
+    new_0_8_52_5: "Ekko Agent bereinigt Prozessbäume bei Zeitüberschreitung oder Abbruch und berücksichtigt Abbrüche während der Vorbereitung. (#4161, #4173)",
     new_0_8_51_1: "Bots aus der Seitenleiste in eine geteilte Ansicht ziehen und Live-Nachrichten ansehen. Eingabe und Arbeitsbereich folgen dem Fokus; Entwürfe und Anhänge bleiben je Bot erhalten. Beim Verlassen oder Neuladen wird das Layout zurückgesetzt. (#4166)",
     new_0_8_51_2: "Aufgaben im Bot-Chat manuell erstellen und übernehmen sowie über Aufgabenkarten erneut öffnen oder fortsetzen. Die Übernahme stoppt automatische Rückmeldungen; nach einer neuen Anweisung kann der Bot fortfahren. (#4166)",
     new_0_8_51_3: "Bots in verschiedenen Projekten dürfen gleich heißen. Beim Löschen eines Projekts werden zugehörige Bots, Aufgaben, Gespräche und Projektspeicher entfernt. Laufende Arbeit verhindert das Löschen; Arbeitsbereichsdateien und andere Bots bleiben erhalten. (#4163)",

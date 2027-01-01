@@ -3700,6 +3700,11 @@ jobTriggered: 'Job declenche',
   },
 
   changelog: {
+    new_0_8_52_1: "Le nouvel espace de discussion fractionné permet de choisir des conversations, changer la cible de saisie, ajuster les volets et restaurer la disposition dans le même onglet. (#4180)",
+    new_0_8_52_2: "La vue Bot fractionnée restaure disposition, conversations et destinataire actif après navigation ou actualisation dans le même onglet. (#4177)",
+    new_0_8_52_3: "Épinglez les tâches Bot à droite pour voir l’icône de l’agent et son état ; cliquez pour ouvrir les détails. (#4178)",
+    new_0_8_52_4: "Les actualisations de la liste Bot sont regroupées pour réduire le blocage des détails et un diagnostic des temps de lecture est ajouté. (#4183)",
+    new_0_8_52_5: "Ekko Agent nettoie les arbres de processus en cas de délai dépassé ou d’annulation et prend en compte l’annulation pendant la préparation. (#4161, #4173)",
     new_0_8_51_1: "Faites glisser des bots depuis la barre latérale en écran partagé pour voir leurs messages en direct. La saisie et le workspace suivent le focus ; chaque bot garde son brouillon et ses pièces jointes. La disposition est réinitialisée au départ ou au rechargement. (#4166)",
     new_0_8_51_2: "Créez et reprenez des tâches dans le chat du bot, puis rouvrez-les ou poursuivez-les depuis leurs cartes. La reprise arrête les rappels automatiques ; le bot peut reprendre sur nouvelle instruction. (#4166)",
     new_0_8_51_3: "Des bots de projets différents peuvent porter le même nom. Supprimer un projet supprime ses bots, tâches, conversations et sa mémoire ; une activité en cours bloque la suppression et les fichiers du workspace et les autres bots restent intacts. (#4163)",

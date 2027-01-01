@@ -4117,6 +4117,11 @@ export default {
 
   // Changelog
   changelog: {
+    new_0_8_52_1: "A new multi-session chat workbench lets you drag or select conversations, switch input targets, adjust panes and restore the layout within the same tab. (#4180)",
+    new_0_8_52_2: "Bot split views restore their layout, conversations and active recipient after navigation or refresh in the same tab. (#4177)",
+    new_0_8_52_3: "Pin Bot tasks to the right dock to see their Agent icons and running status; click to open details. (#4178)",
+    new_0_8_52_4: "Bot conversation list refreshes are coalesced to reduce slow requests blocking task details, with read timing diagnostics. (#4183)",
+    new_0_8_52_5: "Ekko Agent cleans up command process trees on timeout or cancellation and honors cancellation during command setup. (#4161, #4173)",
     new_0_8_51_1: "Drag bots from the sidebar into a split view with live messages. Input and workspace follow focus; drafts and attachments stay with each bot. Drag headers to adjust the layout, which resets on refresh or leaving the page. (#4166)",
     new_0_8_51_2: "Create tasks manually in bot chat, take over execution, and reopen or continue from task cards. Taking over stops automatic callbacks; the bot can resume after a new instruction. (#4166)",
     new_0_8_51_3: "Bots in different projects may share a name. Deleting a project removes its bots, tasks, conversations and project memory; active work blocks deletion, while workspace files and other projects’ bots remain. (#4163)",
