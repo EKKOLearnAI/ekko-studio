@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { SSHFileProvider } from '../../packages/server/src/modules/studio/services/files/file-provider'
+import { DockerFileProvider, SingularityFileProvider, SSHFileProvider } from '../../packages/server/src/modules/studio/services/files/file-provider'
 
 // These tests replace ssh with a script that runs the command on this machine.
 // The providers need GNU ls and stat on the remote side, as on Linux.
@@ -60,4 +60,30 @@ linuxOnly('keeps every space in a file name', async () => {
 
 linuxOnly('still reports a missing directory', async () => {
   await expect(provider.listDir(join(home, 'missing'))).rejects.toMatchObject({ code: 'not_found' })
+})
+
+linuxOnly('lists a directory with a dangling symlink when ls is translated', async () => {
+  // Stands in for GNU ls with a Chinese locale, which may not be installed here.
+  await writeFile(join(root, 'bin', 'ls'), `#!/bin/sh
+out=$(PATH='${originalPath}' ls "$@")
+code=$?
+[ "$LC_ALL" = C ] || out=$(printf '%s' "$out" | sed 's/^total /总计 /')
+printf '%s\\n' "$out"
+exit $code
+`)
+  // docker exec <container> <command...> and singularity exec <image> <command...>
+  const exec = '#!/bin/sh\nshift 2\nexec "$@"\n'
+  await writeFile(join(root, 'bin', 'docker'), exec)
+  await writeFile(join(root, 'bin', 'singularity'), exec)
+  for (const name of ['ls', 'docker', 'singularity']) await chmod(join(root, 'bin', name), 0o755)
+  await writeFile(join(home, '文件.txt'), 'hello')
+  await symlink('missing', join(home, 'dangling'))
+
+  for (const remote of [
+    provider,
+    new DockerFileProvider('container', home),
+    new SingularityFileProvider('image.sif', home),
+  ]) {
+    expect((await remote.listDir(home)).map(entry => entry.name)).toEqual(['文件.txt'])
+  }
 })

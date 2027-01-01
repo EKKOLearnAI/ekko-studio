@@ -261,7 +261,8 @@ export class LocalFileProvider implements FileProvider {
 
 /**
  * Run `ls` in a remote backend. GNU ls exits with 1 after a complete listing if
- * it could not read one of the entries, for example a dangling symlink.
+ * it could not read one of the entries, for example a dangling symlink. The
+ * commands set LC_ALL=C, because the "total" line is translated otherwise.
  */
 async function remoteLs(program: string, args: string[]): Promise<string> {
   try {
@@ -364,7 +365,7 @@ export class DockerFileProvider implements FileProvider {
     const p = validatePath(dirPath)
     try {
       const stdout = await remoteLs('docker', [
-        'exec', this.containerName, 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
+        'exec', this.containerName, 'env', 'LC_ALL=C', 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
       ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
@@ -515,7 +516,7 @@ export class SSHFileProvider implements FileProvider {
     const p = validatePath(dirPath)
     try {
       const stdout = await remoteLs('ssh', [
-        ...this.sshArgs(), `ls -laL --time-style=+%Y-%m-%dT%H:%M:%S ${this.shellEscape(p)}`,
+        ...this.sshArgs(), `env LC_ALL=C ls -laL --time-style=+%Y-%m-%dT%H:%M:%S ${this.shellEscape(p)}`,
       ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
@@ -643,7 +644,7 @@ export class SingularityFileProvider implements FileProvider {
     const p = validatePath(dirPath)
     try {
       const stdout = await remoteLs('singularity', [
-        'exec', this.imagePath, 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
+        'exec', this.imagePath, 'env', 'LC_ALL=C', 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
       ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
