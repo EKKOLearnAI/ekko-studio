@@ -127,9 +127,11 @@ export class CodeExecTool implements AgentTool<CodeExecInput> {
       controller.abort()
     }
     context.signal?.addEventListener('abort', onExternalAbort, { once: true })
+    if (context.signal?.aborted) onExternalAbort()
 
     let rpc: CodeExecRpcServer | undefined
     try {
+      if (controller.signal.aborted) throw new Error('Code execution aborted.')
       const runtime = this.resolveRuntime(language)
       if (!runtime) {
         return codeExecFailure(
