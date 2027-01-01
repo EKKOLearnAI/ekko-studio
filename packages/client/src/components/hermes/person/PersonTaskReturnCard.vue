@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { taskOwnerKey, usePersonTaskDrag } from './usePersonTaskDock'
 import type { PersonTaskCard, PersonTaskReturn } from '@/api/person'
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue'
 import { personTaskNavigation } from './task-navigation'
-import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
+import { personExecutionRunning } from '@/utils/person-flow'
+import { agentRuntimeAvatar, chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 
 type Card = PersonTaskReturn | PersonTaskCard
 const props = defineProps<{ result: Card }>()
 const emit = defineEmits<{ open: [task: PersonTaskCard] }>()
 const { t } = useI18n()
+const taskDrag = usePersonTaskDrag()
+const owner = inject(taskOwnerKey, null)
 const openTask = inject(personTaskNavigation, undefined)
 const results = computed(() => {
   const related = 'relatedTasks' in props.result ? props.result.relatedTasks || [] : []
@@ -26,8 +30,15 @@ function open(result: Card) {
 
 <template>
   <template v-if="openTask || !('executionId' in props.result)">
-  <section v-for="result in results" :key="result.key" class="person-task-return-card" data-theme-surface="card" :aria-label="result.title">
-    <img class="task-return-logo" :src="result.avatar.src" :alt="result.avatar.label" :title="result.avatar.label" />
+  <section v-for="result in results" :key="result.key" class="person-task-return-card"
+    v-bind="taskDrag(owner ? {
+      taskId: 'taskId' in result ? result.taskId : result.id,
+      executionId: 'executionId' in result ? result.executionId : undefined,
+      running: personExecutionRunning(result.state),
+      sessionId: owner.id, botName: owner.title, title: result.title, avatar: agentRuntimeAvatar(result.agent),
+    } : undefined)"
+    data-theme-surface="card" :aria-label="result.title">
+    <img draggable="false" class="task-return-logo" :src="result.avatar.src" :alt="result.avatar.label" :title="result.avatar.label" />
     <div class="task-return-content">
       <div class="task-return-header">
         <button type="button" class="task-return-title" :aria-label="t('sessionTasks.openTask', { title: result.title })" @click="open(result)">{{ result.title }}</button>
@@ -62,6 +73,7 @@ function open(result: Card) {
   text-align: start;
   &:not(:first-child) { margin-top: 12px; }
 }
+.person-task-return-card[draggable="true"] { cursor: grab; }
 .task-return-logo { width: 56px; height: 56px; object-fit: contain; border-radius: 22%; flex-shrink: 0; }
 .task-return-content { min-width: 0; flex: 1; }
 .task-return-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }

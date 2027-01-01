@@ -11,7 +11,7 @@ const identity = computed(() => personTaskIdentity(props.task, props.agents))
 
 <template>
   <span class="person-task-identity" :class="{ 'person-task-identity--compact': compact }">
-    <img v-if="identity.avatar" class="task-identity-logo" :src="identity.avatar.src" :alt="identity.avatar.label" :width="compact ? 28 : 40" :height="compact ? 28 : 40" />
+    <img v-if="identity.avatar" draggable="false" class="task-identity-logo" :src="identity.avatar.src" :alt="identity.avatar.label" :width="compact ? 28 : 40" :height="compact ? 28 : 40" />
     <PersonPanelIcon v-else class="task-identity-logo" name="agents" :size="compact ? 28 : 40" />
     <span class="task-identity-text">
       <span class="task-identity-name" :title="identity.name || t('person.agentRuntime')">{{ identity.name || t('person.agentRuntime') }}</span>

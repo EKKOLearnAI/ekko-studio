@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
 import { computed, reactive } from 'vue'
-import { chatSessionAgentAvatar, personAvatarAnimation, personAvatarStyle } from '../../packages/client/src/utils/chat-agent-avatar'
+import { agentRuntimeAvatar, chatSessionAgentAvatar, personAvatarAnimation, personAvatarStyle } from '../../packages/client/src/utils/chat-agent-avatar'
 import { personBotLabel } from '../../packages/client/src/utils/person-bot-label'
 import { uiLocale } from '../../packages/client/src/i18n/locale-state'
 import { PERSON_BOTS } from '../../packages/shared/person-bots'
@@ -66,4 +66,13 @@ it('retains missing-session and unknown-appearance fallbacks', () => {
 it('keeps appearance picker labels independent of custom conversation names', () => {
   expect(personBotLabel(PERSON_BOTS[2], 'zh')).toBe('大厨')
   expect(personBotLabel(PERSON_BOTS[2], 'en')).toBe('dachu')
+})
+
+it('shares the runtime artwork and aliases without assigning a default session identity to tasks', () => {
+  for (const [alias, id] of [['claude', 'claude-code'], ['ekko_agent', 'ekko-agent'], ['ekko', 'ekko-agent'], [' Codex ', 'codex']]) {
+    expect(agentRuntimeAvatar(alias)).toEqual(chatSessionAgentAvatar({ agent: id }))
+  }
+  for (const runtime of [undefined, '', 'unknown', 'constructor']) expect(agentRuntimeAvatar(runtime)).toBeNull()
+  expect(agentRuntimeAvatar('plugin:example/worker')?.src).toMatch(/^data:image\/svg\+xml/)
+  expect(chatSessionAgentAvatar({ agent: 'unknown' }).label).toBe('Hermes')
 })

@@ -1,3 +1,4 @@
+import { dragTaskToEdge, hoverShortcut } from './fixtures/person-task-dock'
 import { expect,test,type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import type { PersonFlow,PersonFlowMessage,PersonTask } from '../../packages/client/src/api/person'
@@ -34,7 +35,7 @@ async function setup(page:Page,initialState:PersonFlow['state']='completed') {
       const session=sessions.find(session=>session.id===url.searchParams.get('session_id'))
       json={session:session||null,settings:{model:{profile:'default',provider:'fixture',model:'test-model'},agents:[],workspace:session?.workspace||'',timezone:'Asia/Shanghai',maxSteps:12,maxConcurrentTasks:6,taskTimeoutMinutes:60,compressionThreshold:null},
         revision:0,busy:false,history_revision:0,can_clear:false,inherits_global_model:true,reasoning_efforts:[],compression:{enabled:false,threshold:.8,globalThreshold:.8},contextTokens:16000,
-        tasks:[],active_tasks:[],active_agent_task_count:0,schedules:[],memories:[],interactions:[],
+        tasks:state.tasks.filter(task => task.session_id === session?.id),active_tasks:[],active_agent_task_count:0,schedules:[],memories:[],interactions:[],
         ...(url.searchParams.get('include_flows')==='false'?{}:{flows:state.flows,active_flows:flow.state==='active'&&session?.id===flow.creator_session_id?[flow]:[],active_flow_count:flow.state==='active'&&session?.id===flow.creator_session_id?1:0})}
     } else if (url.pathname==='/api/studio/person/flows/query') json={flows:[flow]}
     else if (url.pathname==='/api/studio/person/flows/apply') {
@@ -744,5 +745,33 @@ test('keeps the final reply visible while multiple cards settle and preserves de
   })
   await page.waitForTimeout(400)
   expect(Math.abs(await viewport.evaluate(el=>el.scrollTop)-keyboardReadingTop)).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+})
+
+test('pins a collaboration task under its own Bot and opens the chosen execution only on click', async ({ page }) => {
+  const { state, errors, mutations } = await setup(page)
+  addTaskCards(state)
+  // The return receipt still points at Codex even though the latest execution is Claude.
+  state.tasks[0].execution_selection_json = JSON.stringify({ runtime: 'claude-code' })
+  for (const executionId of ['original-execution', null]) {
+    const reads = state.taskReads.length
+    await card(page).click()
+    if (!executionId) {
+      await openRelated(page)
+      await relatedPanel(page).locator('.flow-worker-details > summary').click()
+    }
+    await dragTaskToEdge(executionId ? transcript(page).locator('.task-return-logo') : relatedPanel(page).locator('.flow-worker'))
+    await page.mouse.up()
+    await expect(transcript(page)).toHaveCount(0)
+    await expect(page.locator('.task-shortcut')).toHaveCount(1)
+    const icon = await hoverShortcut(page, '接口 Bot', '接口阶段任务', executionId ? /codex-openai\.png$/ : /claude-code\.svg$/)
+    expect(state.taskReads).toHaveLength(reads)
+    await icon.click()
+    await expect(page.locator('.person-task-chat')).toContainText('任务执行内容')
+    expect(state.taskReads.at(-1)).toEqual({ taskId: 'linked-task', executionId })
+    await page.locator('.task-chat-close').click()
+    await expect(page.locator('.person-task-chat')).toHaveCount(0)
+  }
+  expect(mutations).toEqual([])
   expect(errors).toEqual([])
 })

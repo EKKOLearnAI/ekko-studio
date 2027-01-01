@@ -88,7 +88,7 @@ function dependencyLabel(stage: PersonFlowStage) {
               </p>
               <p v-if="stage.confirmation?.reason && !stage.delivery_error" class="flow-dependency">{{ stage.confirmation.reason }}</p>
               <p v-if="stage.confirmation?.state === 'blocked'" class="flow-dependency">{{ t('person.flowConfirmationResume') }}</p>
-              <PersonFlowStageTasks :tasks="stage.tasks" @open-task="emit('openTask',$event)" />
+              <PersonFlowStageTasks :stage="stage" @open-task="emit('openTask',$event)" />
               <div v-if="stage.result_message_id" class="flow-role-footer">
                 <NButton text size="small" type="primary" @click="emit('openResult',stage.session_id,stage.result_message_id)">{{ t('person.viewResult') }}<template #icon><SessionTaskIcon name="open" :size="14" /></template></NButton>
               </div>
