@@ -3700,6 +3700,11 @@ jobTriggered: 'Job acionado',
   },
 
   changelog: {
+    new_0_8_52_1: "O novo espaço de chat dividido permite escolher conversas, mudar o destino de entrada, ajustar painéis e restaurar o layout na mesma aba. (#4180)",
+    new_0_8_52_2: "A visualização dividida de Bot restaura layout, conversas e destinatário ativo após navegação ou atualização na mesma aba. (#4177)",
+    new_0_8_52_3: "Fixe tarefas de Bot à direita para ver o ícone do agente e o estado; clique para abrir detalhes. (#4178)",
+    new_0_8_52_4: "As atualizações da lista de Bot são agrupadas para reduzir bloqueios dos detalhes e incluem diagnóstico de tempo de leitura. (#4183)",
+    new_0_8_52_5: "O Ekko Agent limpa árvores de processos em caso de tempo limite ou cancelamento e responde ao cancelamento durante a preparação. (#4161, #4173)",
     new_0_8_51_1: "Arraste bots da barra lateral para uma vista dividida com mensagens em tempo real. A entrada e o espaço de trabalho seguem o foco; cada bot mantém rascunho e anexos. O layout é reiniciado ao sair ou atualizar. (#4166)",
     new_0_8_51_2: "Crie tarefas no chat do bot, assuma a execução e reabra ou continue pela ficha da tarefa. Ao assumir, os retornos automáticos param; o bot pode retomar com uma nova instrução. (#4166)",
     new_0_8_51_3: "Bots de projetos diferentes podem ter o mesmo nome. Excluir um projeto remove seus bots, tarefas, conversas e memória; atividades em andamento bloqueiam a exclusão, e arquivos do espaço de trabalho e bots de outros projetos são mantidos. (#4163)",
