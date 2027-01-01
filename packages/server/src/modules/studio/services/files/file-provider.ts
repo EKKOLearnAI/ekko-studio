@@ -260,31 +260,45 @@ export class LocalFileProvider implements FileProvider {
 }
 
 /**
- * Parse `ls -la --time-style=+%Y-%m-%dT%H:%M:%S` output into FileEntry[].
+ * Run `ls` in a remote backend. GNU ls exits with 1 after a complete listing if
+ * it could not read one of the entries, for example a dangling symlink. The
+ * commands set LC_ALL=C, because the "total" line is translated otherwise.
+ */
+async function remoteLs(program: string, args: string[]): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(program, args, {
+      maxBuffer: 10 * 1024 * 1024, timeout: BACKEND_TIMEOUT, ...execOpts,
+    })
+    return stdout
+  } catch (err: any) {
+    if (err.code === 1 && String(err.stdout).startsWith('total ')) return err.stdout
+    throw err
+  }
+}
+
+/**
+ * Parse `ls -laL --time-style=+%Y-%m-%dT%H:%M:%S` output into FileEntry[].
  * Example line: `drwxr-xr-x 2 user group 4096 2025-07-20T10:30:00 dirname`
- * Skips the "total N" line and entries "." and "..".
+ * Skips the "total N" line, entries "." and "..", and entries that ls could not
+ * read (`l????????? ? ? ? ? ? name`), as the local provider does.
  */
 function parseLsOutput(output: string, parentRelPath: string): FileEntry[] {
   const entries: FileEntry[] = []
   for (const line of output.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('total ')) continue
-    const parts = trimmed.split(/\s+/)
-    if (parts.length < 7) continue
-    const permissions = parts[0]
-    const size = parseInt(parts[4], 10) || 0
-    const modTime = parts[5]
-    const name = parts.slice(6).join(' ')
+    // One space separates the time from the name. Further spaces belong to the name.
+    const match = /^(\S+)\s.*?\s(\d+) (\d{4,}-\d\d-\d\dT\d\d:\d\d:\d\d) (.+)$/.exec(line)
+    if (!match) continue
+    const [, permissions, size, modTime, name] = match
     if (name === '.' || name === '..') continue
     const isDir = permissions.startsWith('d')
     const relPath = parentRelPath ? `${parentRelPath}/${name}` : name
-    entries.push({ name, path: relPath, isDir, size, modTime: modTime.includes('T') ? modTime : new Date(modTime).toISOString() })
+    entries.push({ name, path: relPath, isDir, size: parseInt(size, 10), modTime })
   }
   return entries
 }
 
 /**
- * Parse `stat -c '%n|%F|%s|%Y'` output.
+ * Parse `stat -L -c '%n|%F|%s|%Y'` output.
  * Output: `/path/to/file|regular file|1234|1721500000`
  */
 function parseStatOutput(output: string, relativePath: string): FileStat {
@@ -350,9 +364,9 @@ export class DockerFileProvider implements FileProvider {
   async listDir(dirPath: string): Promise<FileEntry[]> {
     const p = validatePath(dirPath)
     try {
-      const { stdout } = await execFileAsync('docker', [
-        'exec', this.containerName, 'ls', '-la', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
-      ], { maxBuffer: 10 * 1024 * 1024, timeout: BACKEND_TIMEOUT, ...execOpts })
+      const stdout = await remoteLs('docker', [
+        'exec', this.containerName, 'env', 'LC_ALL=C', 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
+      ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
     } catch (err: any) {
@@ -367,7 +381,7 @@ export class DockerFileProvider implements FileProvider {
     const p = validatePath(filePath)
     try {
       const { stdout } = await execFileAsync('docker', [
-        'exec', this.containerName, 'stat', '-c', '%n|%F|%s|%Y', p,
+        'exec', this.containerName, 'stat', '-L', '-c', '%n|%F|%s|%Y', p,
       ], { timeout: BACKEND_TIMEOUT, ...execOpts })
       const relPath = relativePathFromBase(p, this.homeDir) ?? basename(p)
       return parseStatOutput(stdout, relPath)
@@ -501,9 +515,9 @@ export class SSHFileProvider implements FileProvider {
   async listDir(dirPath: string): Promise<FileEntry[]> {
     const p = validatePath(dirPath)
     try {
-      const { stdout } = await execFileAsync('ssh', [
-        ...this.sshArgs(), `ls -la --time-style=+%Y-%m-%dT%H:%M:%S ${this.shellEscape(p)}`,
-      ], { maxBuffer: 10 * 1024 * 1024, timeout: BACKEND_TIMEOUT, ...execOpts })
+      const stdout = await remoteLs('ssh', [
+        ...this.sshArgs(), `env LC_ALL=C ls -laL --time-style=+%Y-%m-%dT%H:%M:%S ${this.shellEscape(p)}`,
+      ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
     } catch (err: any) {
@@ -518,7 +532,7 @@ export class SSHFileProvider implements FileProvider {
     const p = validatePath(filePath)
     try {
       const { stdout } = await execFileAsync('ssh', [
-        ...this.sshArgs(), `stat -c '%n|%F|%s|%Y' ${this.shellEscape(p)}`,
+        ...this.sshArgs(), `stat -L -c '%n|%F|%s|%Y' ${this.shellEscape(p)}`,
       ], { timeout: BACKEND_TIMEOUT, ...execOpts })
       const relPath = relativePathFromBase(p, this.homeDir) ?? basename(p)
       return parseStatOutput(stdout, relPath)
@@ -629,9 +643,9 @@ export class SingularityFileProvider implements FileProvider {
   async listDir(dirPath: string): Promise<FileEntry[]> {
     const p = validatePath(dirPath)
     try {
-      const { stdout } = await execFileAsync('singularity', [
-        'exec', this.imagePath, 'ls', '-la', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
-      ], { maxBuffer: 10 * 1024 * 1024, timeout: BACKEND_TIMEOUT, ...execOpts })
+      const stdout = await remoteLs('singularity', [
+        'exec', this.imagePath, 'env', 'LC_ALL=C', 'ls', '-laL', '--time-style=+%Y-%m-%dT%H:%M:%S', p,
+      ])
       const relParent = relativePathFromBase(p, this.homeDir) ?? ''
       return parseLsOutput(stdout, relParent)
     } catch (err: any) {
@@ -646,7 +660,7 @@ export class SingularityFileProvider implements FileProvider {
     const p = validatePath(filePath)
     try {
       const { stdout } = await execFileAsync('singularity', [
-        'exec', this.imagePath, 'stat', '-c', '%n|%F|%s|%Y', p,
+        'exec', this.imagePath, 'stat', '-L', '-c', '%n|%F|%s|%Y', p,
       ], { timeout: BACKEND_TIMEOUT, ...execOpts })
       const relPath = relativePathFromBase(p, this.homeDir) ?? basename(p)
       return parseStatOutput(stdout, relPath)
