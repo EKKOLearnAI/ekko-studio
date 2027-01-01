@@ -9,6 +9,8 @@ import MarkdownItConstructor from 'markdown-it'
 import katex from 'katex'
 import markdownItKatex from '@vscode/markdown-it-katex'
 import { handleCodeBlockCopyClick, renderHighlightedCodeBlock } from './highlight'
+import { backslashMath } from './backslashMath'
+import { createMarkdownStream } from './streamingMarkdown'
 import { vMarkdownHtml } from './markdownHtml'
 import { repairNestedMarkdownFences } from './markdownFenceRepair'
 import {
@@ -67,6 +69,7 @@ function renderLatexFence(content: string): string {
 
 const props = withDefaults(defineProps<{
     content: string
+    streaming?: boolean
     mentionNames?: string[]
     headingIdPrefix?: string
     resolveImageUrl?: (path: string) => string
@@ -109,6 +112,8 @@ md.use(markdownItKatex, {
   throwOnError: false,
   strict: 'ignore',
 })
+
+md.use(backslashMath)
 
 // A conversation carries whatever language the person writes in, and one
 // message can hold both. dir="auto" lets each block pick its own direction from
@@ -256,13 +261,12 @@ function hasExtension(path: string, extensions: Set<string>): boolean {
   return !!ext && extensions.has(ext)
 }
 
-const renderedHtml = computed(() => {
-  let html = md.render(repairNestedMarkdownFences(stripToolCallMarkup(props.content)))
+function renderMarkdown(source: string, headingCounter = 0) {
+  let html = md.render(source)
   if (props.deferImages) html = html.replace(/<img\b[^>]*>/gi, '')
 
   // Add IDs to headings for anchor links
   const prefix = props.headingIdPrefix ? `${props.headingIdPrefix}-` : ''
-  let headingCounter = 0
   // Match any h1-h6 tags, with or without attributes
   html = html.replace(/<(h[1-6])([^>]*)>/g, (match, tag, attrs) => {
     headingCounter++
@@ -368,6 +372,18 @@ const renderedHtml = computed(() => {
     html = html.replace(re, '<span class="mention-highlight">@$1</span>')
   }
   return html
+}
+
+let stream: ReturnType<typeof createMarkdownStream> | undefined
+const renderedHtml = computed(() => {
+  if (props.streaming) {
+    stream ??= createMarkdownStream(md, renderMarkdown)
+    return stream(props.content)
+  }
+  // Resolve cross-block references and repair nested draft fences once with
+  // the same full-document renderer that history and non-streaming callers use.
+  stream = undefined
+  return renderMarkdown(repairNestedMarkdownFences(stripToolCallMarkup(props.content)))
 })
 
 function renderMermaidFallback(element: HTMLElement, source: string): void {
@@ -412,6 +428,7 @@ function cleanupMermaidRenderArtifacts(id: string): void {
 }
 
 async function renderMermaidDiagrams(): Promise<void> {
+  if (props.streaming) return
   const generation = ++renderGeneration
   await nextTick()
 
@@ -682,6 +699,11 @@ async function handleMarkdownClick(event: MouseEvent): Promise<void> {
 @use '@/styles/variables' as *;
 
 .markdown-body {
+  .markdown-stream-tail {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   // Code keeps its own direction whatever language surrounds it: a snippet
   // inside an Arabic sentence must not be mirrored.
   pre,

@@ -1,11 +1,45 @@
 import type { FunctionDirective } from 'vue'
+import type { MarkdownPreview } from './streamingMarkdown'
 
 // Keep the fast innerHTML path for ordinary messages. While a reply streams,
 // replacing a video (even with identical markup) resets both playback and any
 // pointer gesture in progress on its native controls or caption.
-export const vMarkdownHtml: FunctionDirective<HTMLElement, string> = (root, { value, oldValue }) => {
+export const vMarkdownHtml: FunctionDirective<HTMLElement, string | MarkdownPreview> = (root, { value, oldValue }) => {
   if (value === oldValue) return
-  if (!oldValue?.includes('<video ') || !value.includes('<video ')) {
+  if (typeof value !== 'string') {
+    const previous = typeof oldValue === 'object' ? oldValue : null
+    const append = previous && value.blocks === previous.blocks
+    let tail = root.lastElementChild
+    if (!append || !tail) {
+      tail = document.createElement('div')
+      tail.className = 'markdown-stream-tail'
+      tail.setAttribute('dir', 'auto')
+      root.replaceChildren(tail)
+    }
+    for (let i = append ? previous.count : 0; i < value.count; i++) {
+      tail.insertAdjacentHTML('beforebegin', value.blocks[i])
+    }
+    if (value.tail !== previous?.tail || !append) {
+      if (tail.firstChild instanceof Text) tail.firstChild.data = value.tail
+      else tail.textContent = value.tail
+    }
+    return
+  }
+  if (oldValue && typeof oldValue !== 'string') {
+    // The final full parse may resolve references differently. Reuse the DOM
+    // only if the entire preview prefix is byte-for-byte identical.
+    let offset = 0
+    const matches = oldValue.blocks.every(block => {
+      if (!value.startsWith(block, offset)) return false
+      offset += block.length
+      return true
+    })
+    if (matches) {
+      root.lastElementChild?.remove()
+      if (offset < value.length) root.insertAdjacentHTML('beforeend', value.slice(offset))
+      return
+    }
+  } else if (!oldValue?.includes('<video ') || !value.includes('<video ')) {
     root.innerHTML = value
     return
   }
@@ -14,10 +48,10 @@ export const vMarkdownHtml: FunctionDirective<HTMLElement, string> = (root, { va
   // another download for each text delta.
   const template = document.createElement('template')
   template.innerHTML = value
-  patchVideoBlocks(root, template.content)
+  patchBlocks(root, template.content)
 }
 
-function patchVideoBlocks(parent: Element, incoming: ParentNode) {
+function patchBlocks(parent: Element, incoming: ParentNode) {
   const current = Array.from(parent.childNodes)
   const next = Array.from(incoming.childNodes)
   for (const [index, child] of next.entries()) {
@@ -33,7 +67,7 @@ function patchVideoBlocks(parent: Element, incoming: ParentNode) {
     } else if (old instanceof Element && child instanceof Element && old.querySelector('video.markdown-video')
       && old.cloneNode(false).isEqualNode(child.cloneNode(false))) {
       // A list, table or quote can grow around an existing video.
-      patchVideoBlocks(old, child)
+      patchBlocks(old, child)
     } else {
       old.replaceWith(child)
     }

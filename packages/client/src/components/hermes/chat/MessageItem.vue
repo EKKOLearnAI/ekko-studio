@@ -1136,12 +1136,13 @@ onBeforeUnmount(() => {
                 </span>
               </div>
               <div v-if="thinkingExpanded" class="thinking-body">
-                <MarkdownRenderer :content="thinkingFullText" />
+                <MarkdownRenderer :content="thinkingFullText" :streaming="message.isStreaming" />
               </div>
             </div>
             <MarkdownRenderer
               v-if="parsedThinking.body && message.role === 'assistant'"
               :content="parsedThinking.body"
+              :streaming="message.isStreaming"
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 
@@ -1215,6 +1216,7 @@ onBeforeUnmount(() => {
             <MarkdownRenderer
               v-if="message.role === 'assistant' && message.content && !parsedThinking.body && !(hideReasoning && hasThinking)"
               :content="message.content"
+              :streaming="message.isStreaming"
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 
