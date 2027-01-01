@@ -139,7 +139,8 @@ and inspect startup diagnostics from an isolated state directory.
 
 Published GitHub Releases should still trigger Web UI artifact packaging and
 Docker image publishing, but those workflows must keep the GitHub Release out
-of latest.
+of latest. Docker image publishing runs only for Studio `v0.*` release tags
+(and manual workflow_dispatch).
 
 Full desktop packaging is manually dispatched through
 `.github/workflows/desktop-release.yml`; published GitHub Releases must not

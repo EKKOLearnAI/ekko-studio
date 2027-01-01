@@ -202,6 +202,18 @@ for (const [file, text] of [
   }
 }
 
+if (!dockerPublishWorkflow.includes('timeout-minutes: 90')) {
+  fail('docker-publish.yml must give the multi-arch Docker build a 90-minute job ceiling')
+}
+
+if (!dockerPublishWorkflow.includes('cache-from: type=gha') || !dockerPublishWorkflow.includes('cache-to: type=gha,mode=max')) {
+  fail('docker-publish.yml build-and-push must reuse the GitHub Actions build cache (cache-from/cache-to type=gha)')
+}
+
+if (!dockerPublishWorkflow.includes("github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v0.')")) {
+  fail('docker-publish.yml build-and-push must run on workflow_dispatch and Studio v0.* release tags only')
+}
+
 if (!webuiReleaseWorkflow.includes('make_latest: false')) {
   fail('webui-release.yml must not mark release uploads as GitHub latest')
 }
