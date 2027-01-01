@@ -407,7 +407,7 @@ export async function getProviderEditorDetail(profile: string, providerId: strin
 }
 
 const PROVIDER_TEST_TIMEOUT_MS = 8_000
-const PROVIDER_TEST_MAX_BYTES = 2 * 1024 * 1024
+const PROVIDER_TEST_MAX_BYTES = 8 * 1024 * 1024
 const PROVIDER_TEST_MAX_MODELS = 10_000
 
 function providerModelsEndpoint(baseUrl: string, apiMode: ProviderApiMode | undefined): { url: URL; protocol: 'openai' | 'anthropic' | 'gemini' } {
@@ -433,7 +433,7 @@ async function readLimitedResponse(response: Response): Promise<string> {
       const { done, value } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > PROVIDER_TEST_MAX_BYTES) throw new ProviderEditorError('Provider response exceeded 2 MiB', 422, 'PROVIDER_RESPONSE_TOO_LARGE')
+      if (size > PROVIDER_TEST_MAX_BYTES) throw new ProviderEditorError('Provider response exceeded 8 MiB', 422, 'PROVIDER_RESPONSE_TOO_LARGE')
       text += decoder.decode(value, { stream: true })
     }
     return text + decoder.decode()
