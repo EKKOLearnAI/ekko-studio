@@ -1142,6 +1142,7 @@ onBeforeUnmount(() => {
             <MarkdownRenderer
               v-if="parsedThinking.body && message.role === 'assistant'"
               :content="parsedThinking.body"
+              resolve-relative-images
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 
@@ -1215,6 +1216,7 @@ onBeforeUnmount(() => {
             <MarkdownRenderer
               v-if="message.role === 'assistant' && message.content && !parsedThinking.body && !(hideReasoning && hasThinking)"
               :content="message.content"
+              resolve-relative-images
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 

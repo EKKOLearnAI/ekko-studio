@@ -21,7 +21,7 @@ import {
 } from './mermaidRenderer'
 import { downloadFile, getDownloadUrl, inferDownloadFileName } from '@/api/studio/download'
 import { getBaseUrlValue } from '@/api/client'
-import { isPreviewableFile } from '@/utils/hermes/file-preview'
+import { isImageFile, isPreviewableFile } from '@/utils/hermes/file-preview'
 import { openUrlInDesktopBrowser } from '@/utils/desktop-browser'
 import ImagePreviewOverlay from './ImagePreviewOverlay.vue'
 import { personWorkspacePreviewContext } from '@/components/hermes/person/task-navigation'
@@ -70,6 +70,7 @@ const props = withDefaults(defineProps<{
     mentionNames?: string[]
     headingIdPrefix?: string
     resolveImageUrl?: (path: string) => string
+    resolveRelativeImages?: boolean
     deferImages?: boolean
 }>(), {
     mentionNames: () => [],
@@ -159,6 +160,16 @@ let unmounted = false
 
 function isLocalFilePath(path: string): boolean {
   return (path.startsWith('/') && !path.startsWith('//')) || /^[a-zA-Z]:[\\/]/.test(path)
+}
+
+function isRelativeImagePath(path: string): boolean {
+  try {
+    const decoded = decodeURIComponent(path)
+    return isImageFile(decoded) && !decoded.startsWith('/') &&
+      !/[\\:?#\x00-\x1f]/.test(decoded) && !decoded.split('/').includes('..')
+  } catch {
+    return false
+  }
 }
 
 function normalizeLocalFilePath(path: string): string {
@@ -292,6 +303,14 @@ const renderedHtml = computed(() => {
     const downloadUrl = getDownloadUrl(normalizeLocalFilePath(path))
     return `src=${quote}${downloadUrl}${quote}`
   })
+  if (props.resolveRelativeImages && !props.resolveImageUrl) {
+    html = html.replace(/<img src="([^"]+)"/g, (match, src) => {
+      const path = md.utils.unescapeAll(src)
+      return isRelativeImagePath(path)
+        ? '<img src="' + md.utils.escapeHtml(getDownloadUrl(path)) + '"'
+        : match
+    })
+  }
 
   // Replace local file links with preview links, download cards, or media players.
   // Match optional title attributes and rich labels such as **file.ts** or `file.ts`.
