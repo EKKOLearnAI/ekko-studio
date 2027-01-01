@@ -64,6 +64,8 @@ import NewChatPage from "./NewChatPage.vue";
 import { prepareAgentDeployment, type AgentDeploymentController } from "./agentDeployment.mjs";
 import RealtimeVoiceStage from "./RealtimeVoiceStage.vue";
 import ConversationMonitorPane from "./ConversationMonitorPane.vue";
+import ChatWorkbench from "./ChatWorkbench.vue";
+import { useChatWorkbench } from "./useChatWorkbench";
 import MessageList from "./MessageList.vue";
 import SessionListItem from "./SessionListItem.vue";
 import ListActionsMenu from "@/components/layout/ListActionsMenu.vue";
@@ -94,6 +96,7 @@ import {
 } from "@/utils/browser-annotation-submit";
 
 const props = withDefaults(defineProps<{
+  workbenchReady?: boolean;
   standalone?: boolean;
   contentMode?: "chat" | "connections" | "agents" | "models";
   initialComposerText?: string;
@@ -148,13 +151,14 @@ const activeSessionSupportsPersistence = computed(() =>
 const showRealtimeVoice = ref(false);
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null);
 const messageSelectionActionsTarget = ref<HTMLElement | null>(null);
+const workbenchRef = ref<InstanceType<typeof ChatWorkbench> | null>(null);
+const newChatInputRef = ref<InstanceType<typeof ChatInput> | null>(null);
 const chatInputRef = ref<(InstanceType<typeof ChatInput> & {
   addFiles?: (files: File[]) => void;
   focusComposer?: () => void;
 }) | null>(null);
 const chatContentWrapperRef = ref<HTMLElement | null>(null);
 const chatMainContentRef = ref<HTMLElement | null>(null);
-useChatSurfaceReveal(chatMainContentRef, () => chatStore.activeSessionId || 'new-chat', () => !chatStore.isLoadingMessages || chatStore.messages.length > 0);
 let workspacePreviewRequestSeq = 0;
 let workspacePreviewRequestPending = false;
 const chatDropCounter = ref(0);
@@ -228,7 +232,8 @@ function openSessionInNewTab(sessionId: string, profile = sessionProfile(session
 }
 
 function handleOutlineNavigate(target: { messageId: string; anchorId: string }) {
-  messageListRef.value?.scrollToAnchor(target.messageId, target.anchorId);
+  const list = isSplit.value ? workbenchRef.value : messageListRef.value;
+  list?.scrollToAnchor(target.messageId, target.anchorId);
   if (isMobile.value) showOutline.value = false;
 }
 
@@ -375,11 +380,11 @@ function handleChatDrop(event: DragEvent) {
   if (target?.closest(".chat-input-area .input-wrapper")) return;
   if (folders.length) message.warning(t("chat.foldersNotAttachable", { names: folders.join(", ") }));
   if (!files.length) return;
-  chatInputRef.value?.addFiles?.(files);
+  currentInput.value?.addFiles?.(files);
 }
 
 function handleWorkspaceFileAttach(file: File) {
-  chatInputRef.value?.addFiles?.([file]);
+  currentInput.value?.addFiles?.([file]);
 }
 
 async function submitBrowserAnnotations(payload: BrowserAnnotationSubmission): Promise<boolean> {
@@ -392,18 +397,19 @@ async function handleSessionClick(
   sessionId: string,
   options: { preserveCategoryCollapse?: boolean } = {},
 ) {
+  if (isSplit.value && sessionId !== chatStore.activeSessionId && !canChangePane()) return;
   closeNewChatPage();
   if (!options.preserveCategoryCollapse) {
     setCategoryRevealSuppressedSessionId(null);
   }
   chatStore.clearSessionCompletedUnread(sessionId);
   if (isMobile.value) showSessions.value = false;
-  await router.push({
+  const failure = await router.push({
     name: chatStore.runtimeMode === "global_agent" ? "hermes.globalAgentSession" : "hermes.session",
     params: { sessionId },
   });
-  if (chatStore.activeSessionId !== sessionId) {
-    await chatStore.switchSession(sessionId);
+  if (!failure && chatStore.activeSessionId !== sessionId && route.params.sessionId === sessionId) {
+    await chatStore.switchSession(sessionId, null, paneIds.value.has(sessionId));
   }
 }
 
@@ -855,6 +861,45 @@ const headerTitle = computed(() =>
 );
 
 const showNewChatPage = ref(false);
+const newPaneOrigin = ref("");
+const currentInput = computed(() => showNewChatPage.value ? newChatInputRef.value : chatInputRef.value);
+function canChangePane() {
+  if (!filesStore.hasUnsavedChanges) return true;
+  message.warning(t("files.unsavedChanges"));
+  return false;
+}
+function focusPaneComposer(id = chatStore.activeSessionId) {
+  if (id === chatStore.activeSessionId) chatInputRef.value?.focusComposer?.();
+}
+const workbench = useChatWorkbench({
+  enabled: computed(() => !!props.workbenchReady && hasPageSidebar.value && !isMobile.value && chatStore.runtimeMode === "default"),
+  busy: computed(() => isBatchMode.value || showNewChatPage.value || showRealtimeVoice.value),
+  canChange: canChangePane,
+  focusComposer: focusPaneComposer,
+  restoreFailed: () => message.warning(t("chat.workbenchRestoreFailed")),
+});
+const { available: canSplit, split: isSplit, ids: paneIds, custom: customLayout, drag: paneDrag } = workbench;
+const { over: paneOver, dragging: draggingPane } = paneDrag;
+useChatSurfaceReveal(chatMainContentRef, () => isSplit.value ? "" : chatStore.activeSessionId || "new-chat",
+  () => !chatStore.isLoadingMessages || chatStore.messages.length > 0);
+const workbenchOptions = computed<DropdownOption[]>(() => {
+  const actions: DropdownOption[] = [{ key: "new", label: t("chat.newChat") }];
+  if (isSplit.value) actions.push({ key: "exit", label: t("chat.exitWorkbench") });
+  const choices = [...workbench.eligible.value.values()].filter(session => session.id !== chatStore.activeSessionId);
+  if (choices.length) actions.push({ type: "divider", key: "divider" });
+  for (const session of choices) {
+    actions.push({
+      key: "session:" + session.id,
+      label: (session.title || t("chat.newChat")) + " · " + (session.profile || "default"),
+    });
+  }
+  return actions;
+});
+function handleWorkbenchAction(key: string) {
+  if (key === "exit") workbench.exit();
+  else if (key === "new") void openNewChatPage({ split: true });
+  else if (key.startsWith("session:")) void workbench.open(key.slice(8));
+}
 const pageLoading = usePageLoadingState();
 const isEmptySingleChat = computed(() =>
   props.contentMode === "chat" && currentMode.value === "chat"
@@ -1436,11 +1481,12 @@ async function loadNewChatModels(sequence: number) {
   }
 }
 
-async function openNewChatPage(options: { preserveSidebar?: boolean } = {}) {
-  if (newChatLoading.value) return;
+async function openNewChatPage(options: { preserveSidebar?: boolean; split?: boolean } = {}) {
+  if (newChatLoading.value || ((options.split || isSplit.value) && !canChangePane())) return;
   if (props.contentMode !== "chat") await router.push({ name: "hermes.chat" });
   const previousToolPanel = showNewChatPage.value ? newChatPreviousToolPanel.value : showToolPanel.value;
   closeNewChatPage();
+  newPaneOrigin.value = (options.split || isSplit.value) ? chatStore.activeSessionId || "" : "";
   newChatPreviousToolPanel.value = previousToolPanel;
   currentMode.value = "chat";
   showToolPanel.value = false;
@@ -1547,6 +1593,7 @@ async function submitNewChat(text: string, attachments?: Attachment[]): Promise<
     const isGlobalCodingAgent = source === "coding_agent" && codingAgentMode === "global";
     const agent = newChatAgent.value === "claude-code" ? "claude" : newChatAgent.value;
     deployment = prepareAgentDeployment(chatMainContentRef.value?.querySelector('.agent-card.active'));
+    const origin = newPaneOrigin.value;
     const session = chatStore.newChat({
       profile: newChatProfile.value,
       provider: isGlobalCodingAgent ? undefined : newChatProvider.value,
@@ -1565,6 +1612,7 @@ async function submitNewChat(text: string, attachments?: Attachment[]): Promise<
       reasoningEffort: isGlobalCodingAgent ? newChatComposerReasoningEffort.value || undefined
         : newChatProvider.value !== "moa" ? newChatReasoningEffort.value : undefined,
     });
+    if (origin) workbench.includeCreated(origin, session);
     // Send the first message before changing the route so it belongs to this session.
     void chatStore.sendMessage(text, attachments);
     deployment?.start(session.id);
@@ -2759,6 +2807,7 @@ watch(newChatRequested, (requested) => {
             v-for="s in pinnedSessions"
             :key="`pinned-${s.id}`"
             :session="s"
+            v-bind="workbench.sidebarProps(s)"
             :active="s.id === chatStore.activeSessionId"
             :pinned="true"
             can-delete
@@ -2813,6 +2862,7 @@ watch(newChatRequested, (requested) => {
               v-for="s in recentSessions.sessions"
               :key="`recent-${s.id}`"
               :session="s"
+              v-bind="workbench.sidebarProps(s)"
               :active="s.id === chatStore.activeSessionId"
               :pinned="Boolean(s.isPinned)"
               can-delete
@@ -2894,6 +2944,7 @@ watch(newChatRequested, (requested) => {
               v-for="s in group.sessions"
               :key="s.id"
               :session="s"
+              v-bind="workbench.sidebarProps(s)"
               :active="s.id === chatStore.activeSessionId"
               :pinned="false"
               can-delete
@@ -3207,6 +3258,21 @@ watch(newChatRequested, (requested) => {
           </NButton>
           <!-- chat/live mode toggle hidden -->
           <template v-if="currentMode === 'chat' && !showNewChatPage">
+            <NButton v-if="isSplit" quaternary circle size="small" :disabled="!customLayout"
+              :aria-label="t('person.tilePanes')" :title="t('person.tilePanes')" @click="customLayout = null">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="2" width="16" height="16" rx="2" /><path d="M2 10h16M10 2v16" />
+              </svg>
+            </NButton>
+            <NDropdown v-if="canSplit" trigger="click" placement="bottom-end" :options="workbenchOptions"
+              :menu-props="() => ({ style: 'max-height: 60vh; max-width: 360px; overflow: auto' })"
+              @select="handleWorkbenchAction">
+              <NButton quaternary circle size="small" :aria-label="t('chat.workbench')" :title="t('chat.workbench')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M11 4v16m5-11v6m-3-3h6" />
+                </svg>
+              </NButton>
+            </NDropdown>
             <HeaderToolPanelToggle v-if="isSuperAdmin" :expanded="showToolPanel" controls="chat-tool-panel"
               :tooltip="desktopBrowserAvailable ? `${t('drawer.files')} / ${t('drawer.terminal')} / ${t('browser.title')}` : `${t('drawer.files')} / ${t('drawer.terminal')}`"
               @toggle="toggleToolPanel" />
@@ -3259,11 +3325,17 @@ watch(newChatRequested, (requested) => {
           ref="chatContentWrapperRef"
           class="chat-content-wrapper"
           :class="{ 'chat-content-wrapper--drop-active': isChatDropActive }"
+          @dragover.capture="paneDrag.dragOver"
+          @dragleave.capture="paneDrag.dragLeave"
+          @drop.capture="paneDrag.drop"
           @dragover="handleChatDragOver"
           @dragenter="handleChatDragEnter"
           @dragleave="handleChatDragLeave"
           @drop="handleChatDrop"
         >
+          <div v-if="paneOver" class="chat-pane-drop">
+            <span data-theme-surface="card">{{ t(paneIds.has(draggingPane) || draggingPane === chatStore.activeSessionId ? 'person.focusPane' : 'person.dropPane') }}</span>
+          </div>
           <div ref="chatMainContentRef" class="chat-main-content" data-agent-deployment-surface
             :data-agent-deployment-session="chatStore.activeSessionId || ''"
             :data-agent-deployment-active="currentMode === 'chat' && !showNewChatPage"
@@ -3334,7 +3406,7 @@ watch(newChatRequested, (requested) => {
                     </div>
                   </div>
                 </div>
-                <ChatInput :key="newChatComposerRevision" ref="chatInputRef" draft :send-disabled="!canConfirmNewChat"
+                <ChatInput :key="newChatComposerRevision" ref="newChatInputRef" draft :send-disabled="!canConfirmNewChat"
                   :draft-config="newChatDraftConfig" v-model:reasoning-effort="newChatComposerReasoningEffort"
                   :show-permission-action="chatStore.runtimeMode !== 'global_agent'"
                   :permission-mode="effectiveNewChatPermissionMode"
@@ -3354,36 +3426,42 @@ watch(newChatRequested, (requested) => {
                   {{ t('chat.newChatCredentialsHint') }}
                 </button>
             </NewChatPage>
-            <template v-else>
-            <MessageList
-              ref="messageListRef"
-              :selection-actions-target="messageSelectionActionsTarget"
-              :approval-portal-to-body="showRealtimeVoice"
-              scroll-scope="chat"
-            />
-            <ChatInput
-              ref="chatInputRef"
-              :show-permission-action="!!activePermissionSession"
-              :permission-mode="activePermissionSession?.permissionMode"
-              :ask-permission-disabled="!activeSupportsAskPermission"
-              :permission-disabled="savingActivePermission"
-              :send-disabled="savingActivePermission"
-              @update:permission-mode="changeActivePermissionMode"
-              :model-label="activeSessionModelLabel"
-              :model-disabled="!activeSessionCanSwitchModel"
-              :native-reasoning-efforts="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeReasoningEfforts : undefined"
-              :native-effort-choices="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeEffortChoices : undefined"
-              :model-expanded="showSessionModelPicker && !sessionModelIsDraft && sessionModelSessionId === chatStore.activeSessionId"
-              :initial-text="initialComposerText"
-              :persist-draft="composerPersistDraft"
-              @model-click="handleHeaderModelClick"
-              @voice-click="openRealtimeVoice"
-            >
-              <template #before-context-usage>
-                <div ref="messageSelectionActionsTarget" />
-              </template>
-            </ChatInput>
-            </template>
+            <div v-if="!showNewChatPage || newPaneOrigin" v-show="!showNewChatPage" class="chat-conversation">
+              <ChatWorkbench v-if="paneIds.size" v-show="isSplit" ref="workbenchRef" v-model:custom="customLayout"
+                :ids="paneIds" :sessions="workbench.eligible.value" :selection-target="messageSelectionActionsTarget"
+                :voice="showRealtimeVoice" @activate="workbench.activate" @close="workbench.close" @focus-composer="focusPaneComposer" />
+              <MessageList
+                v-if="!isSplit"
+                ref="messageListRef"
+                :selection-actions-target="messageSelectionActionsTarget"
+                :approval-portal-to-body="showRealtimeVoice"
+                scroll-scope="chat"
+              />
+              <ChatInput
+                ref="chatInputRef"
+                :session-drafts="workbenchReady"
+                :recipient-label="isSplit ? t('person.sendTo', { name: activeSessionTitle }) : undefined"
+                :show-permission-action="!!activePermissionSession"
+                :permission-mode="activePermissionSession?.permissionMode"
+                :ask-permission-disabled="!activeSupportsAskPermission"
+                :permission-disabled="savingActivePermission"
+                :send-disabled="savingActivePermission"
+                @update:permission-mode="changeActivePermissionMode"
+                :model-label="activeSessionModelLabel"
+                :model-disabled="!activeSessionCanSwitchModel"
+                :native-reasoning-efforts="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeReasoningEfforts : undefined"
+                :native-effort-choices="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeEffortChoices : undefined"
+                :model-expanded="showSessionModelPicker && !sessionModelIsDraft && sessionModelSessionId === chatStore.activeSessionId"
+                :initial-text="initialComposerText"
+                :persist-draft="composerPersistDraft"
+                @model-click="handleHeaderModelClick"
+                @voice-click="openRealtimeVoice"
+              >
+                <template #before-context-usage>
+                  <div ref="messageSelectionActionsTarget" />
+                </template>
+              </ChatInput>
+            </div>
           </div>
           <OutlinePanel
             v-if="showOutline"
@@ -3821,6 +3899,20 @@ watch(newChatRequested, (requested) => {
   max-width: 100%;
 }
 
+.chat-conversation {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+}
+.session-pane-open :deep(.session-item-title-main)::after {
+  content: ""; width: 12px; height: 10px; flex: none; box-sizing: border-box;
+  border: 1px solid currentColor; border-radius: 2px; border-inline-start: 5px double currentColor;
+}
+.session-item[draggable="true"] :deep(img) { pointer-events: none; }
+.chat-pane-drop {
+  position: absolute; inset: 8px; pointer-events: none; z-index: 90; display: grid; place-items: center;
+  border: 2px dashed $accent-primary; border-radius: var(--radius-component, 10px);
+  background: rgba(var(--accent-primary-rgb), .08);
+  span { padding: 12px 18px; font-weight: 600; background: var(--theme-card-bg, $bg-card); }
+}
 .chat-content-wrapper--drop-active::after {
   content: "";
   position: absolute;

@@ -374,3 +374,17 @@ test('multiple readers follow the same stream in a long chat and release their c
   await expect(live.locator('.live-reasoning-body')).toContainText('part-50')
   expect(host.errors).toEqual([])
 })
+
+test('binds chat page plugins only to the active workbench transcript', async ({ page }) => {
+  const host = await setup(page, ['custom-layout'])
+  await host.go('/hermes/session/alpha')
+  await expect(page.locator('[data-trusted-fixture="alpha"]')).toHaveCount(1)
+  await page.locator('.session-item[href*="/session/beta"]').first().dragTo(page.locator('.chat-main-content'))
+  const active = page.locator('.chat-pane.pane-active')
+  await expect(active.locator('[data-trusted-fixture="beta"]')).toHaveCount(1)
+  await expect(page.locator('[data-trusted-fixture]')).toHaveCount(1)
+  await page.locator('.chat-pane[data-session-id=alpha] .pane-select').click()
+  await expect(active.locator('[data-trusted-fixture="alpha"]')).toHaveCount(1)
+  await expect(page.locator('[data-trusted-fixture]')).toHaveCount(1)
+  expect(host.errors).toEqual([])
+})

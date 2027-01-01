@@ -1171,6 +1171,9 @@ export default {
 
 
   chat: {
+    workbench: 'Рабочая область чатов',
+    workbenchRestoreFailed: 'Не удалось восстановить рабочую область. Обновите страницу и повторите попытку.',
+    exitWorkbench: 'Выйти из рабочей области',
     permissionMode: "Режим разрешений",
     permissionModeNextTurn: "Действует со следующего сообщения",
     permissionModeFullAccess: "Полный доступ",

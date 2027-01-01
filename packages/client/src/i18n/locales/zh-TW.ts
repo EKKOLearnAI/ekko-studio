@@ -1257,6 +1257,9 @@ export default {
 
   // 對話
   chat: {
+    workbench: '單聊工作台',
+    workbenchRestoreFailed: '暫時無法還原工作台，請重新整理後再試。',
+    exitWorkbench: '退出工作台',
     permissionMode: "權限模式",
     permissionModeNextTurn: "從下一輪對話起生效",
     permissionModeFullAccess: "完全授權",

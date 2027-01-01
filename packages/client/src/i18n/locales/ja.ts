@@ -1243,6 +1243,9 @@ export default {
 
   // チャット
   chat: {
+    workbench: 'チャットワークベンチ',
+    workbenchRestoreFailed: 'ワークベンチを復元できませんでした。再読み込みしてください。',
+    exitWorkbench: 'ワークベンチを終了',
     permissionMode: "権限モード",
     permissionModeNextTurn: "次のターンから適用",
     permissionModeFullAccess: "完全許可",

@@ -1264,6 +1264,9 @@ export default {
 
   // 对话
   chat: {
+    workbench: '单聊工作台',
+    workbenchRestoreFailed: '暂时无法恢复工作台，请刷新重试。',
+    exitWorkbench: '退出工作台',
     permissionMode: "权限模式",
     permissionModeNextTurn: "从下一轮对话起生效",
     permissionModeFullAccess: "完全授权",

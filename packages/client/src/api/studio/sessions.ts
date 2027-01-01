@@ -445,16 +445,16 @@ export async function searchSessions(q: string, source?: string, limit?: number,
   return res.results
 }
 
+export async function fetchSessionDetail(id: string, profile?: string | null): Promise<SessionDetail> {
+  const params = new URLSearchParams()
+  if (profile) params.set('profile', profile)
+  const query = params.toString()
+  const res = await request<{ session: SessionDetail }>(`/api/studio/sessions/${encodeURIComponent(id)}${query ? `?${query}` : ''}`)
+  return res.session
+}
+
 export async function fetchSession(id: string, profile?: string | null): Promise<SessionDetail | null> {
-  try {
-    const params = new URLSearchParams()
-    if (profile) params.set('profile', profile)
-    const query = params.toString()
-    const res = await request<{ session: SessionDetail }>(`/api/studio/sessions/${id}${query ? `?${query}` : ''}`)
-    return res.session
-  } catch {
-    return null
-  }
+  return fetchSessionDetail(id, profile).catch(() => null)
 }
 
 export async function fetchSessionContext(id: string, profile?: string | null): Promise<SessionContext | null> {

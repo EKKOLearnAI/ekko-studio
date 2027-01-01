@@ -843,6 +843,9 @@ export default {
   },
 
   chat: {
+    workbench: 'Sohbet çalışma alanı',
+    workbenchRestoreFailed: 'Çalışma alanı geri yüklenemedi. Tekrar denemek için sayfayı yenileyin.',
+    exitWorkbench: 'Çalışma alanından çık',
     archiveSession: 'Arşivle',
     selectedSessions: '{count} seçili',
     confirmBatchArchive: "Seçilen {selected} oturumdan {count} tanesi arşivlensin mi? Mesajlar geçmişte kalır ve çalışan görevler devam eder.",

@@ -1257,6 +1257,9 @@ export default {
 
   // Chat
   chat: {
+    workbench: 'مساحة عمل المحادثات',
+    workbenchRestoreFailed: 'تعذرت استعادة مساحة العمل. أعد تحميل الصفحة للمحاولة مرة أخرى.',
+    exitWorkbench: 'الخروج من مساحة العمل',
     permissionMode: "وضع الأذونات",
     permissionModeNextTurn: "يسري بدءًا من الرسالة التالية",
     permissionModeFullAccess: "وصول كامل",

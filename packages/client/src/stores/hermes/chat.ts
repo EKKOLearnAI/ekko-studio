@@ -1566,6 +1566,9 @@ function createChatState(scopedSessionId?: string) {
   function setSplitSessions(ids: string[]) {
     splitSessions = new Set(ids)
   }
+  function isSplitSession(id: string) {
+    return splitSessions.has(id)
+  }
   function isViewedSession(id: string) {
     return activeSessionId.value === id || splitSessions.has(id)
   }
@@ -2218,10 +2221,11 @@ function createChatState(scopedSessionId?: string) {
   }
 
   // Restore inactive transcripts without changing the composer target, focus or unread state.
-  function resumeSplitSession(summary: SessionSummary) {
-    if (!splitSessions.has(summary.id)) return
-    const session = ensureSessionLoaded(summary)
-    if (session.messagesLoaded && isSessionLive(summary.id)) return
+  function resumeSplitSession(summary: SessionSummary | string) {
+    const id = typeof summary === 'string' ? summary : summary.id
+    if (!splitSessions.has(id)) return
+    const session = typeof summary === 'string' ? sessions.value.find(item => item.id === id) : ensureSessionLoaded(summary)
+    if (!session || session.isLocalOnly || (session.messagesLoaded && isSessionLive(id))) return
     void loadSessionMessages(session)
   }
 
@@ -6004,6 +6008,7 @@ function createChatState(scopedSessionId?: string) {
     sessions,
     sessionView,
     setSplitSessions,
+    isSplitSession,
     resumeSplitSession,
     runtimeMode,
     activeSessionId,

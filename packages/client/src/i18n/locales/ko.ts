@@ -1243,6 +1243,9 @@ export default {
 
   // 채팅
   chat: {
+    workbench: '채팅 작업 공간',
+    workbenchRestoreFailed: '작업 공간을 복원할 수 없습니다. 새로고침한 후 다시 시도하세요.',
+    exitWorkbench: '작업 공간 종료',
     permissionMode: "권한 모드",
     permissionModeNextTurn: "다음 대화 차례부터 적용",
     permissionModeFullAccess: "전체 허용",

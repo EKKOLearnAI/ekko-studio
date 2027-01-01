@@ -1264,6 +1264,9 @@ export default {
 
   // Chat
   chat: {
+    workbench: 'Chat workbench',
+    workbenchRestoreFailed: 'Could not restore the workbench. Reload to try again.',
+    exitWorkbench: 'Exit workbench',
     permissionMode: "Permission Mode",
     permissionModeNextTurn: "Applies from the next turn",
     permissionModeFullAccess: "Full Access",

@@ -152,7 +152,7 @@ watch([routeSessionId, routeProfile, routeMessageId], async ([sessionId, , focus
       return
     }
 
-    const opened = await chatStore.switchSession(sessionId, focusId)
+    const opened = await chatStore.switchSession(sessionId, focusId, chatStore.isSplitSession(sessionId))
     if (sequence === routeLoadSequence && focusId && !opened) message.warning(t('sessionTasks.jumpUnavailable'))
   } catch (error) {
     console.error('Failed to switch chat page:', error)
@@ -166,6 +166,7 @@ watch([routeSessionId, routeProfile, routeMessageId], async ([sessionId, , focus
   <PageLoading :show="pageLoading" :initial-only="contentMode === 'chat'" class="chat-view" :class="{ 'chat-view--standalone': isStandaloneChat }">
     <ChatPanel
       :standalone="isStandaloneChat"
+      :workbench-ready="!initializing && !isStandaloneChat && contentMode === 'chat'"
       :content-mode="contentMode"
     />
   </PageLoading>

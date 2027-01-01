@@ -7,7 +7,7 @@ interface SplitLayout {
 }
 
 // Each leaf must refer to exactly one member. Fall back to automatic tiling
-// independently of the Bot selection if a saved divider tree is unusable.
+// independently of the selection if a saved divider tree is unusable.
 function validTile(tile: Tile | null, remaining: Set<string>): boolean {
   if (typeof tile === 'string') return remaining.delete(tile)
   return !!tile && (tile.axis === 'x' || tile.axis === 'y')
@@ -15,12 +15,12 @@ function validTile(tile: Tile | null, remaining: Set<string>): boolean {
     && validTile(tile.first, remaining) && validTile(tile.second, remaining)
 }
 
-export function readSplitLayout(key: string): SplitLayout | null {
+export function readSplitLayout(key: string, accepts = (id: string) => id.startsWith('person-main-')): SplitLayout | null {
   try {
     const raw = sessionStorage.getItem(key)
     if (!raw) return null
     const { ids, recent, custom } = JSON.parse(raw) as SplitLayout
-    if (!Array.isArray(ids) || ids.length < 2 || !ids.every(id => typeof id === 'string' && id.startsWith('person-main-'))) return null
+    if (!Array.isArray(ids) || ids.length < 2 || !ids.every(id => typeof id === 'string' && accepts(id))) return null
     const members = new Set(ids)
     if (members.size !== ids.length) return null
     const order = Array.isArray(recent) ? recent.filter(id => members.has(id)) : []
