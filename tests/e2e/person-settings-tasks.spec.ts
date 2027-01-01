@@ -76,7 +76,7 @@ async function setup(page: Page, mode: 'empty' | 'smart' | 'assigned' = 'empty',
   })
   await openFixture(page, 'person-conversation-layout', resume)
   await expect(page.locator('.person-title')).toHaveText('大厨')
-  return { errors, queries, actions, state, updateTitle }
+  return { errors, queries, actions, state, updateTitle, socket, sessions }
 }
 
 async function openFixture(page: Page, fixture: string, resume = false) {
@@ -88,6 +88,51 @@ async function openTasks(page: Page) {
   await page.locator('.person-header-actions').getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('tab', { name: '任务', exact: true }).click()
 }
+
+test('opens task chat during a burst of slow sidebar reads and refreshes the list once afterwards', async ({ page }) => {
+  const { errors, socket, sessions } = await setup(page, 'empty', true)
+  await openTasks(page)
+  await expect(page.locator('.person-settings-tasks .task-title')).toHaveCount(2)
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route(url => url.pathname === '/api/studio/person/conversations', async route => {
+    const call = ++reads
+    const snapshot = sessions.map(session => ({ ...session }))
+    if (call === 1) await slow
+    await route.fulfill({ json: { sessions: snapshot, next_offset: null } })
+  })
+  try {
+    socket.publish(sessions[0].id)
+    await expect.poll(() => reads).toBe(1)
+    sessions[1].title = '最新名称'
+    for (let i = 0; i < 6; i++) socket.publish(sessions[0].id)
+    const detail = page.waitForRequest('**/api/studio/person/tasks/task-0/chat')
+    await page.locator('.person-settings-tasks .task-title').first().click()
+    expect((await detail).headers()['x-request-id']).toBeTruthy()
+    await expect(page.locator('.task-chat-heading .task-identity-title')).toHaveText('检查接口')
+    await expect(page.locator('.person-task-chat textarea').first()).toBeVisible()
+    expect(socket.requested).toContain('person-task-task-0')
+    expect(reads).toBe(1)
+  } finally { release() }
+  await expect(page.locator('.person-sidebar')).toContainText('最新名称')
+  expect(reads).toBe(2)
+  expect(errors).toEqual([])
+})
+
+test('retries a failed task detail read without starting a premature resume', async ({ page }) => {
+  const { errors, socket } = await setup(page, 'empty', true)
+  await openTasks(page)
+  await page.route('**/person/tasks/task-0/chat', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }), { times: 1 })
+  await page.locator('.person-settings-tasks .task-title').first().click()
+  const panel = page.locator('.person-task-chat')
+  await expect(panel.locator('.task-chat-alert')).toContainText('任务加载失败')
+  expect(socket.requested).not.toContain('person-task-task-0')
+  await panel.getByRole('button', { name: '重试' }).click()
+  await expect(panel.locator('textarea').first()).toBeVisible()
+  expect(socket.requested).toContain('person-task-task-0')
+  expect(errors).toEqual([])
+})
 
 test('moves Bot tasks into settings with search, filtering, status changes and task conversation access', async ({ page }, testInfo) => {
   const { errors, queries, actions } = await setup(page)

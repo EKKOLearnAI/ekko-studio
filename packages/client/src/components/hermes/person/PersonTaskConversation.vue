@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import { SLOW_PERSON_READ_MS } from '../../../../../shared/person-read'
 import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NSpin } from 'naive-ui'
 import type { SessionSummary } from '@/api/studio/sessions'
@@ -44,13 +45,22 @@ const queueItems = computed(() => props.pending.filter(item => item.id !== props
 const insertTitle = () => t(props.insertion?.phase === 'waiting_for_tool_batch' ? 'chat.queueInsertionWaitingTools' : activeInsertId.value ? 'chat.queueInsertionStopping' : 'chat.insertQueuedMessage')
 defineExpose({ addFiles: (files: File[]) => chatInputRef.value?.addFiles(files) })
 async function load() {
+  const start = performance.now()
   loading.value = true; failed.value = false
   try {
     store.ensureSessionLoaded(props.session)
     const loaded = await store.switchSession(props.session.id)
     if (!disposed) { ready.value = loaded; failed.value = !loaded }
   } catch { if (!disposed) failed.value = true }
-  finally { if (!disposed) loading.value = false }
+  finally {
+    if (!disposed) {
+      loading.value = false
+      const totalMs = Math.round(performance.now() - start)
+      if (failed.value || totalMs >= SLOW_PERSON_READ_MS) {
+        console.warn('[person-read]', { operation: 'taskResume', outcome: failed.value ? 'error' : 'slow', totalMs })
+      }
+    }
+  }
 }
 onMounted(load)
 onBeforeUnmount(() => { disposed = true })

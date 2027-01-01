@@ -17,6 +17,7 @@ import './chat-agent-runtime-adapter'
 import './group-chat-agent-runtime-adapter'
 import './session-agent-runtime-adapter'
 import './person-runtime-adapter'
+import { personReadTiming } from '../modules/studio/middleware/person-read-timing'
 import { personRoutes } from '../modules/studio/routes/person'
 import { apiDocsRoutes } from '../modules/studio'
 import { healthRoutes } from './health'
@@ -105,6 +106,7 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(chatWebhookPublicRoutes.routes())
 
   // --- Auth middleware: all routes below require authentication ---
+  app.use(personReadTiming)
   authMiddleware.forEach((middleware) => app.use(middleware))
   app.use(legacyProviderCredentials)
   app.use(providerAccountMiddleware)

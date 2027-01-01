@@ -23,6 +23,7 @@ import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
 import PaneDividers from '@/components/hermes/chat/PaneDividers.vue'
 import PersonChatPane from '@/components/hermes/person/PersonChatPane.vue'
+import { createConversationList } from '@/components/hermes/person/conversation-list'
 import { usePersonTiles } from '@/components/hermes/person/usePersonTiles'
 import PersonTaskDock from '@/components/hermes/person/PersonTaskDock.vue'
 import { agentRuntimeAvatar } from '@/utils/chat-agent-avatar'
@@ -270,6 +271,7 @@ async function moveConversation() {
     const group = moved.project_id || ''
     if (collapsedProjects[group]) toggleProject(group)
     showMoveProject.value = false
+    void loadConversations().catch(() => {})
     void refresh()
   } catch (e) {
     const reason = String(e)
@@ -422,6 +424,7 @@ async function confirmDeleteProject() {
     }
     showDeleteProject.value = false
     await loadConversations().catch(() => {})
+    if (disposed) return false
     if (deleted.has(selectedSessionId.value)) {
       taskPanelMode.value = 'closed'
       conversationFlow.value = null
@@ -480,6 +483,7 @@ async function deleteSelectedConversations() {
     for (const id of deletedIds) chatStore.forgetSession(id)
     selectedConversationIds.value = failedIds
     await loadConversations()
+    if (disposed) return
     if (deletedIds.has(selectedSessionId.value)) {
       await router.replace({ name: 'hermes.person', query: conversations.value[0] ? { session: conversations.value[0].id } : {} })
     } else await refresh()
@@ -490,26 +494,19 @@ async function deleteSelectedConversations() {
   } catch (e) { error.value = String(e); message.error(t('chat.batchDeleteFailed')) }
   finally { pending.value = false; deletingConversations = false; void refresh() }
 }
-let conversationRequestSequence = 0
-async function loadConversations(offset = 0) {
-  const request = ++conversationRequestSequence
-  // A project move broadcasts a refresh. Keep Bots on already loaded pages visible.
-  const visibleCount = offset ? 0 : conversations.value.length
-  const rows = new Map((offset ? conversations.value : []).map(session => [session.id, session]))
-  let cursor: number | null = offset
-  let nextProjects: Array<{ id: string; name: string }> | undefined
-  do {
-    const page: { sessions: SessionSummary[]; next_offset: number | null; projects?: Array<{ id: string; name: string }>; project_delete_mode?: string } = await personRequest(
-      `/conversations?offset=${cursor}`, undefined, 'GET', lifetime.signal)
-    if (disposed || request !== conversationRequestSequence) return
+const { load: loadConversations, dispose: disposeConversations } = createConversationList({
+  current: () => ({ sessions: conversations.value, next_offset: nextOffset.value }),
+  read: (offset, signal) => personRequest(`/conversations?offset=${offset}`, undefined, 'GET', signal),
+  apply: page => {
+    conversations.value = page.sessions
+    nextOffset.value = page.next_offset
+    if (page.projects) listedProjects.value = page.projects
     supportsProjectDeletion.value = page.project_delete_mode === 'cascade'
-    if (Array.isArray(page.projects)) nextProjects = page.projects
-    for (const session of page.sessions) rows.set(session.id, session)
-    cursor = page.next_offset
-  } while (cursor !== null && cursor < visibleCount)
-  conversations.value = [...rows.values()]
-  if (nextProjects) listedProjects.value = nextProjects
-  nextOffset.value = cursor
+  },
+})
+function loadOlderConversations() {
+  error.value = ''
+  void loadConversations('more').catch(e => { if (!disposed) error.value = String(e) })
 }
 function selectConversation(id: string) {
   if (batchMode.value) { toggleConversationSelection(id); return }
@@ -530,6 +527,7 @@ async function saveConversationName() {
     if (!renameId) return false
     await requestSessionRename(renameId, title)
     await loadConversations()
+    if (disposed) return false
     const session = conversations.value.find(item => item.id === renameId)
     if (session) chatStore.ensureSessionLoaded(session)
     await refresh()
@@ -561,6 +559,7 @@ async function createDraftConversation(text?: string, attachments?: Attachment[]
     createdConversation.value = created
     chatStore.ensureSessionLoaded(created)
     await loadConversations()
+    if (disposed) return false
     await selectConversation(created.id)
     await chatStore.switchSession(created.id)
     if (disposed) { deployment?.cancel(); return false }
@@ -595,6 +594,7 @@ async function deleteConversation(id: string) {
     taskDock.removeSessions(new Set([id]))
     chatStore.forgetSession(id)
     await loadConversations()
+    if (disposed) return false
     if (selectedSessionId.value === id) await router.replace({ name: 'hermes.person', query: conversations.value[0] ? { session: conversations.value[0].id } : {} })
     else await refresh()
     return true
@@ -1097,7 +1097,7 @@ watch(selectedSessionId, (id, previous) => {
   if (!id) resetConversationDraft()
 })
 const stopPersonUpdates = onPersonUpdated(() => {
-  void loadConversations().catch(() => {})
+  void loadConversations('update').catch(() => {})
   void refresh()
   otherBotActivity.refresh()
 })
@@ -1138,7 +1138,7 @@ onMounted(async () => {
   } catch (e) { if (!disposed) error.value = String(e) }
   finally { bootstrapping = false; if (!disposed) initializing.value = false }
 })
-onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.cancel(); snapshotRequest?.controller.abort(); lifetime.abort() })
+onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; disposeConversations(); personDeployment?.cancel(); snapshotRequest?.controller.abort(); lifetime.abort() })
 </script>
 
 <template>
@@ -1192,7 +1192,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
                 :delete-confirm-text="t('person.deleteConversationConfirm')" @select="selectConversation(session.id)" @delete="deleteConversation(session.id)" @contextmenu="openConversationMenu($event, session.id)" />
           </template>
         </template>
-        <NButton v-if="nextOffset !== null" quaternary block @click="loadConversations(nextOffset!)">{{ t('person.older') }}</NButton>
+        <NButton v-if="nextOffset !== null" quaternary block @click="loadOlderConversations">{{ t('person.older') }}</NButton>
       </template>
     </SessionListSidebar>
   <PageLoading :show="initializing || (!isNewConversation && chatStore.isLoadingMessages)" :inert="switchingConversation || undefined" initial-only class="person-view"
