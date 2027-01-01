@@ -34,6 +34,11 @@ export function personFlowGroups(flow: PersonFlow) {
   return [...groups].map(([position,stages]) => ({ position,stages,completed:stages.filter(stage => stage.state === 'completed').length }))
 }
 
+// Activity can include queued work, pending reports and approval waits.
+export function personExecutionRunning(state?: string) {
+  return ['starting', 'running', 'stopping'].includes(state || '')
+}
+
 export function personFlowStageStatus(flow: PersonFlow, stage: PersonFlowStage): PersonFlowStatus {
   if (stage.state === 'completed') return 'completed'
   if (stage.state === 'pending') return 'waiting_dependencies'
@@ -44,7 +49,7 @@ export function personFlowStageStatus(flow: PersonFlow, stage: PersonFlowStage):
   for (const state of ['waiting_user','waiting_approval','waiting_person'] as const) {
     if (tasks.some(task => task.execution_state === state)) return state
   }
-  if (tasks.some(task => ['starting','running','stopping'].includes(task.execution_state || ''))) return 'running'
+  if (tasks.some(task => personExecutionRunning(task.execution_state))) return 'running'
   if (tasks.some(task => task.status === 'open' && ['failed','interrupted'].includes(task.execution_state || ''))) return 'blocked'
   if (tasks.some(task => ['pending','queued'].includes(task.execution_state || '')) || stage.delivery_state === 'pending') return 'queued'
   if (['pending','confirming'].includes(stage.confirmation?.state || '')) return 'confirming'

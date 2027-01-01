@@ -23,3 +23,14 @@ it('keeps the runtime logo and handles malformed or absent historical selections
   expect(personTaskIdentity({ selection_json: 'null' }).name).toBe('')
   expect(personTaskIdentity(task({ runtime: 'external-worker' }))).toEqual({ avatar: null, name: 'external-worker' })
 })
+
+it('uses the actual execution runtime, then an exact preset or the original task selection', () => {
+  const original = { ...selection, runtime: 'claude-code' }
+  for (const execution_selection_json of [null, '{', '{}', 'null', '{"runtime":"  "}']) {
+    expect(personTaskIdentity({ ...task(original), execution_selection_json }).avatar?.label).toBe('Claude')
+  }
+  expect(personTaskIdentity(task(original, { agentId: 'backend' }), agents).avatar?.label).toBe('Codex')
+  expect(personTaskIdentity(task({ agentId: 'backend' }, {}), agents).avatar?.label).toBe('Codex')
+  expect(personTaskIdentity(task(original, { agentId: 'backend', runtime: 'pi' }), agents).avatar?.label).toBe('Pi')
+  expect(personTaskIdentity(task(original, { runtime: 'unrecognized' })).avatar).toBeNull()
+})

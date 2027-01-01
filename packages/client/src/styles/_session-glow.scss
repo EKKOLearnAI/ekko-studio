@@ -15,3 +15,26 @@
     83.33% { @content(#5f27cd); }
   }
 }
+
+// Single-chat session rows and pinned tasks share the same avatar and outer glow.
+@mixin session-avatar-frame($size) {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: $size;
+  height: $size;
+  border-radius: 50%;
+
+  &.streaming::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    @include session-glow using ($tone) {
+      box-shadow: 0 0 0 2px $tone, 0 0 10px rgba($tone, .4), 0 0 20px rgba($tone, .2);
+    }
+  }
+}

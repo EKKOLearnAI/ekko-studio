@@ -440,25 +440,7 @@ onUnmounted(() => {
 }
 
 .session-item-agent-logo-wrap {
-  position: relative;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-}
-
-.session-item-agent-logo-wrap.streaming::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  @include session-glow using ($tone) {
-    box-shadow: 0 0 0 2px $tone, 0 0 10px rgba($tone, .4), 0 0 20px rgba($tone, .2);
-  }
+  @include session-avatar-frame(18px);
 }
 
 .session-item-agent-logo {

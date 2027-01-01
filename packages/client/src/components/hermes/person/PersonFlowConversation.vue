@@ -126,7 +126,7 @@ onBeforeUnmount(() => {lifetime.abort();reads.dispose();stopUpdates();clearInter
             <section ref="tasksPanel" class="flow-related-tasks" role="dialog" :aria-label="t('person.flowRelatedTasks')" @keydown="tasksKeydown">
               <div v-for="stage in taskStages" :key="stage.id">
                 <strong>{{stage.session_title || t('person.chat')}}</strong>
-                <PersonFlowStageTasks :tasks="stage.tasks" @open-task="emit('openTask',$event)" />
+                <PersonFlowStageTasks :stage="stage" @open-task="emit('openTask',$event)" />
               </div>
             </section>
           </NPopover>

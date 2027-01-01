@@ -8,6 +8,7 @@ import { chatSessionAgentAvatar } from '@/utils/chat-agent-avatar'
 import { personBotTitle } from '@/utils/person-bot-label'
 import MessageList from '@/components/hermes/chat/MessageList.vue'
 import PersonTaskActivity from './PersonTaskActivity.vue'
+import { taskOwnerKey } from './usePersonTaskDock'
 import { personWorkspacePreviewContext } from './task-navigation'
 
 const props = defineProps<{
@@ -52,6 +53,7 @@ const collaborations = computed(() => {
   return (snapshot.cards || snapshot.flows).filter(flow => ['completed','stopped','failed'].includes(flow.state) && flow.creator_session_id === props.sessionId
     && (flow.created_at ?? 0) >= snapshot.history_cleared_at && flow.stages.some(stage => stage.session_id !== props.sessionId))
 })
+provide(taskOwnerKey, computed(() => ({ id: props.sessionId, title: botName.value })))
 provide(personWorkspacePreviewContext, computed(() => ({ sessionId: props.sessionId, workspace: props.snapshot.session?.workspace })))
 useChatSurfaceReveal(surface, () => props.sessionId, () => !props.initializing && !!chat.activeSession
   && (!chat.isLoadingMessages || chat.messages.length > 0))

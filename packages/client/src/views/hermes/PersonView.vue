@@ -23,6 +23,11 @@ import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
 import PersonChatPane from '@/components/hermes/person/PersonChatPane.vue'
 import { usePersonTiles } from '@/components/hermes/person/usePersonTiles'
+import PersonTaskDock from '@/components/hermes/person/PersonTaskDock.vue'
+import { agentRuntimeAvatar } from '@/utils/chat-agent-avatar'
+import { personTaskIdentity } from '@/utils/person-task-identity'
+import { personExecutionRunning } from '@/utils/person-flow'
+import { personTaskExecuting, useOtherBotActivity, usePersonTaskDock, type DockedTask } from '@/components/hermes/person/usePersonTaskDock'
 import { usePersonSplit } from '@/components/hermes/person/usePersonSplit'
 import SessionTasksPanel from '@/components/hermes/tasks/SessionTasksPanel.vue'
 import PersonTaskChat from '@/components/hermes/person/PersonTaskChat.vue'
@@ -196,7 +201,7 @@ async function openCreateConversation() {
   renameConversationId.value = null
   resetConversationDraft(); error.value = ''
   if (!canChangeContext()) return
-  showPanel.value = false; taskPanelOpen.value = false; showModelPicker.value = false
+  showPanel.value = false; taskPanelMode.value = 'closed'; showModelPicker.value = false
   if (isMobile.value) showSessions.value = false
   split.cancelDrops()
   showNewConversation.value = true
@@ -395,6 +400,7 @@ async function confirmDeleteProject() {
     if (disposed) return false
     const deleted = new Set(result.deleted_session_ids)
     await split.removePanes(deleted)
+    taskDock.removeSessions(deleted)
     for (const id of deleted) {
       chatStore.forgetSession(id)
       delete taskSelections.value[id]
@@ -416,7 +422,7 @@ async function confirmDeleteProject() {
     showDeleteProject.value = false
     await loadConversations().catch(() => {})
     if (deleted.has(selectedSessionId.value)) {
-      taskPanelOpen.value = false
+      taskPanelMode.value = 'closed'
       conversationFlow.value = null
       requestedFlow.value = null
       data.value = null
@@ -469,6 +475,7 @@ async function deleteSelectedConversations() {
     const failedIds = new Set(result.errors.map(item => item.id))
     const deletedIds = new Set(targets.filter(target => !failedIds.has(target.id)).map(target => target.id))
     await split.removePanes(deletedIds)
+    taskDock.removeSessions(deletedIds)
     for (const id of deletedIds) chatStore.forgetSession(id)
     selectedConversationIds.value = failedIds
     await loadConversations()
@@ -584,6 +591,7 @@ async function deleteConversation(id: string) {
     await personRequest(`/conversations/${encodeURIComponent(id)}`, { expected_history_revision: snapshot.history_revision }, 'DELETE', lifetime.signal)
     error.value = ''
     await split.removePanes(new Set([id]))
+    taskDock.removeSessions(new Set([id]))
     chatStore.forgetSession(id)
     await loadConversations()
     if (selectedSessionId.value === id) await router.replace({ name: 'hermes.person', query: conversations.value[0] ? { session: conversations.value[0].id } : {} })
@@ -631,8 +639,9 @@ const showClearConfirm = ref(false)
 const workspaceValue = ref<string | null>('')
 const workspaceDirectories = useDefaultWorkspace()
 const { defaultWorkspaces, recentWorkspaces } = workspaceDirectories
-const taskPanelOpen = ref(false)
-const taskSelections = ref<Record<string, { taskId: string | null; executionId?: string; flowId?: string; draftAgentId?: string; fromTimeline?: boolean }>>({})
+const taskPanelMode = ref<'closed' | 'open' | 'minimized'>('closed')
+const taskPanelOpen = computed(() => taskPanelMode.value === 'open')
+const taskSelections = ref<Record<string, { taskId: string | null; executionId?: string; flowId?: string; draftAgentId?: string; outsideSnapshot?: boolean }>>({})
 const draftAgentId = computed(() => taskSelections.value[selectedSessionId.value]?.draftAgentId)
 function taskWithExecution(tasks: PersonTask[] | undefined): PersonTask | undefined {
   return tasks?.find(task => !!task.execution_id)
@@ -703,6 +712,51 @@ function activatePane(id: string, event: Event) {
 const taskChatRef = ref<InstanceType<typeof PersonTaskChat> | null>(null)
 const toolsRef = ref<InstanceType<typeof PersonWorkspaceFiles> | null>(null)
 const toolsOpen = ref(false)
+const panelOffset = computed(() => (taskPanelOpen.value ? taskChatRef.value?.panelWidth || 0 : 0)
+  + (toolsOpen.value ? toolsRef.value?.panelWidth || 0 : 0))
+const canUseDock = computed(() => canSplit.value && !draftAgentId.value)
+const taskDock = usePersonTaskDock(selectedSessionId, canUseDock, task => {
+  // Dragging the open task's heading minimizes the existing instance, keeping its draft.
+  if (taskPanelOpen.value && chatTaskId.value === task.taskId) {
+    if (!canChangeContext()) return false
+    taskPanelMode.value = 'minimized'
+  }
+  showPanel.value = false
+  conversationFlow.value = null
+  return true
+})
+const { zone: taskDropZone, over: taskDragOver } = taskDock
+const otherBotActivity = useOtherBotActivity(taskDock.tasks, selectedSessionId, (id, signal) =>
+  personRequest<PersonSnapshot>(`?include_flows=false&session_id=${encodeURIComponent(id)}`, undefined, 'GET', signal))
+const dockedTasks = computed(() => taskDock.tasks.value.map(task => {
+  const bot = conversations.value.find(session => session.id === task.sessionId)
+  const snapshot = panes.value.find(pane => pane.id === task.sessionId)?.snapshot
+  const flows = chatStore.sessions.find(session => session.id === task.sessionId)?.personFlows
+  const card = (flows?.timeline?.items ?? flows?.card_updates)?.find(item => item.task?.id === task.taskId)?.task
+  const latest = snapshot?.active_tasks?.find(item => item.id === task.taskId)
+    ?? snapshot?.tasks.find(item => item.id === task.taskId)
+  // An old task can fall out of the recent list as soon as it finishes.
+  const inSnapshot = latest ? personTaskExecuting(latest) : snapshot?.active_tasks ? false : task.running
+  const other = otherBotActivity.byOwner.get(task.sessionId)
+  const remote = other?.get(task.taskId)
+  const running = other ? !!remote?.running : card ? personExecutionRunning(card.state) : inSnapshot
+  // A return card points at a specific run. A task pinned from a list follows
+  // the latest execution, which may change Agent after a handoff.
+  const currentAvatar = remote?.avatar ?? (latest && personTaskIdentity(latest, snapshot?.settings.agents).avatar)
+    ?? agentRuntimeAvatar(card?.agent)
+  const avatar = task.executionId ? task.avatar ?? currentAvatar : currentAvatar ?? task.avatar
+  return { ...task, avatar, running, title: remote?.title || card?.title || latest?.title || task.title,
+    botName: bot?.title || snapshot?.session?.title || task.botName || t('person.title') }
+}))
+function removeShortcut(taskId: string) {
+  if (taskPanelMode.value === 'minimized' && chatTaskId.value === taskId) taskPanelMode.value = 'closed'
+  taskDock.remove(taskId)
+}
+function openShortcut(task: DockedTask) {
+  if (!canUseDock.value || !showTaskChat(task.taskId, task.executionId)) return
+  // As with history cards, the current Bot's recent tasks may not include this one.
+  taskSelections.value[selectedSessionId.value].outsideSnapshot = true
+}
 const toolsSession = computed(() => switchingConversation.value ? null
   : taskPanelOpen.value ? taskChatRef.value?.session : data.value?.session)
 function submitTools(text: string, attachments?: Attachment[]) {
@@ -728,7 +782,7 @@ function showTaskChat(taskId:string,executionId?:string,flowId?:string) {
   if (!taskId || switchingConversation.value || !canChangeContext()) return false
   showPanel.value = false
   taskSelections.value[selectedSessionId.value] = { taskId, executionId, flowId }
-  taskPanelOpen.value = true
+  taskPanelMode.value = 'open'
   return true
 }
 function openCollaborationTask(taskId:string,executionId?:string) {
@@ -755,13 +809,13 @@ function openTaskDraft(agentId: string) {
   if (!availableAgents.value.some(agent => agent.id === agentId)) return
   showPanel.value = false
   taskSelections.value[id] = { taskId: null, draftAgentId: agentId }
-  taskPanelOpen.value = true
+  taskPanelMode.value = 'open'
 }
 async function openTaskCard(task: PersonTaskCard) {
   if (task.session_id !== selectedSessionId.value && (!isSplit.value || !await split.activate(task.session_id))) return
   if (task.session_id !== selectedSessionId.value || !showTaskChat(task.id)) return
   // A history card can outlive the snapshot's 100 most recent tasks.
-  taskSelections.value[task.session_id].fromTimeline = true
+  taskSelections.value[task.session_id].outsideSnapshot = true
 }
 function manualTaskCreated(task: PersonTask, card?: PersonTimelineItem) {
   const session = chatStore.sessions.find(item => item.id === task.session_id)
@@ -776,7 +830,7 @@ function openTask(task: PersonTask) { selectTask(task.id) }
 async function closeTaskChat(restoreFocus: boolean) {
   if (!canChangeContext()) return
   if (draftAgentId.value) delete taskSelections.value[selectedSessionId.value]
-  taskPanelOpen.value = false
+  taskPanelMode.value = 'closed'
   void refresh()
   if (!restoreFocus) return
   await nextTick()
@@ -867,13 +921,13 @@ async function refresh() {
   try {
     const next = await personRequest<PersonSnapshot>(`?include_flows=false${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ''}`, undefined, 'GET', request.controller.signal)
     if (!isCurrent()) return
-    if (taskPanelOpen.value && !draftAgentId.value && next.session?.id === sessionId && !taskSelections.value[sessionId]?.flowId && !taskSelections.value[sessionId]?.fromTimeline) {
+    if (taskPanelOpen.value && !draftAgentId.value && next.session?.id === sessionId && !taskSelections.value[sessionId]?.flowId && !taskSelections.value[sessionId]?.outsideSnapshot) {
       // A pending/failed/stale read is not evidence that this Bot has no tasks.
       // Only a successful snapshot for the selected Bot can close the UI panel.
       const tasks = [...(next.active_tasks || []), ...next.tasks].filter(task => task.session_id === sessionId)
       const availableTask = taskWithExecution(tasks)
       if (!availableTask) {
-        taskPanelOpen.value = false
+        taskPanelMode.value = 'closed'
         delete taskSelections.value[sessionId]
       } else if (!tasks.some(task => task.id === taskSelections.value[sessionId]?.taskId && task.execution_id)) {
         taskSelections.value[sessionId] = { taskId: availableTask.id }
@@ -945,6 +999,8 @@ async function clearHistory() {
     const next = await personRequest<PersonSnapshot>(selectedSessionId.value ? `?session_id=${encodeURIComponent(selectedSessionId.value)}` : '', undefined, 'GET', lifetime.signal)
     if (disposed) return true
     snapshotSequence++; data.value = next; syncSession(next)
+    taskDock.removeSessions(new Set([selectedSessionId.value]))
+    if (taskPanelMode.value === 'minimized') taskPanelMode.value = 'closed'
     showPanel.value = false; chatTaskId.value = null; showClearConfirm.value = false
     if (next.session) await chatStore.switchSession(next.session.id)
     message.success(t('person.cleared'))
@@ -1032,14 +1088,18 @@ function saveSchedule(input: Record<string, unknown>) { return act(() => personR
 watch(busy, (running, wasRunning) => { if (wasRunning && !running) void refresh() })
 watch(selectedSessionId, (id, previous) => {
   const wasDraft = taskSelections.value[previous]?.draftAgentId
-  if (isSplit.value || wasDraft) taskPanelOpen.value = false
+  if (isSplit.value || wasDraft || taskPanelMode.value === 'minimized') taskPanelMode.value = 'closed'
   if (wasDraft) delete taskSelections.value[previous]
   showClearConfirm.value = false
   requestedFlow.value=null
   optimisticEffort.value = null; optimisticAgentId.value = undefined; showModelPicker.value = false; showAgentSetup.value = false
   if (!id) resetConversationDraft()
 })
-const stopPersonUpdates = onPersonUpdated(() => { void loadConversations().catch(() => {}); void refresh() })
+const stopPersonUpdates = onPersonUpdated(() => {
+  void loadConversations().catch(() => {})
+  void refresh()
+  otherBotActivity.refresh()
+})
 function resumeSelectedConversation() {
   const sessionId = selectedSessionId.value
   const focus = typeof route.query.message === 'string' ? route.query.message : null
@@ -1219,11 +1279,11 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
           <NButton v-for="entry in recentWorkspaces" :key="entry.path" size="tiny" :title="entry.path" @click="workspaceValue = entry.path">{{ folderName(entry.path) }}</NButton>
         </div>
       </NModal>
-      <div v-if="!isNewConversation" class="person-chat-layout" :class="{ 'person-chat-split': isSplit }"
+      <div v-if="!isNewConversation" ref="chatLayout" class="person-chat-layout" :class="{ 'person-chat-split': isSplit }"
         @dragover.capture="split.dragOver" @dragleave="split.dragLeave" @drop.capture="split.drop">
         <div class="person-chat-main" :inert="isMobile && (taskPanelOpen || toolsOpen) || undefined">
           <div ref="grid" class="person-panes"
-            :style="{ '--person-task-overlay-width': !isMobile && !isSplit ? `${(taskPanelOpen ? taskChatRef?.panelWidth || 0 : 0) + (toolsOpen ? toolsRef?.panelWidth || 0 : 0)}px` : '0px' }">
+            :style="{ '--person-task-overlay-width': !isMobile && !isSplit ? `${panelOffset}px` : '0px' }">
             <PersonChatPane v-for="pane in panes" v-show="isSplit || pane.id === selectedSessionId"
               :key="pane.key" :style="tiles.tileStyle(pane.id)"
               :data-drop="preview?.id === pane.id ? preview.zone : undefined"
@@ -1240,6 +1300,8 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               :aria-valuenow="Math.round(divider.branch.ratio * 100)" :style="tiles.dividerStyle(divider)"
               @pointerdown.left.prevent="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
               @pointermove="tiles.dragDivider($event, divider)" @keydown="tiles.nudge($event, divider)" />
+            <PersonTaskDock v-if="!isMobile && dockedTasks.length" :tasks="dockedTasks" :offset="panelOffset"
+              :disabled="!canUseDock" @open="openShortcut" @remove="removeShortcut" />
           </div>
           <div v-if="data.session" class="person-compose">
             <button v-if="!currentModel" type="button" class="person-model-hint" @click="openModels">{{ t('person.defaultUnavailable') }}</button>
@@ -1261,7 +1323,13 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
         <div v-if="draggingOver || openingBot" class="person-drop" role="status">
           <span data-theme-surface="card">{{ openingBot ? t('common.loading') : t(openIds.has(dragging) || dragging === selectedSessionId ? 'person.focusPane' : 'person.dropPane') }}</span>
         </div>
-      <PersonTaskChat v-if="taskPanelOpen" ref="taskChatRef" :inert="isMobile && toolsOpen || undefined"
+        <Teleport to="body">
+          <div v-if="taskDropZone" class="person-drop person-task-drop" :class="{ 'task-drag-over': taskDragOver }"
+            :style="taskDropZone" role="status" @dragover="taskDock.dragOver" @dragleave="taskDragOver = false" @drop="taskDock.drop">
+            <span data-theme-surface="card">{{ t('person.dropTask') }}</span>
+          </div>
+        </Teleport>
+      <PersonTaskChat v-if="taskPanelMode !== 'closed'" ref="taskChatRef" :minimized="taskPanelMode === 'minimized'" :inert="isMobile && toolsOpen || undefined"
         :offset-end="toolsOpen ? toolsRef?.panelWidth || 0 : 0" :offset-animated="!toolsRef?.resizing"
         :draft-agent-id="draftAgentId" @created="manualTaskCreated"
         :loading="switchingConversation" :can-close="canChangeContext" :agents="data.settings.agents" :execution-id="chatExecutionId" :task-id="chatTaskId" :main-session-id="selectedSessionId" @close="closeTaskChat" />
@@ -1434,8 +1502,8 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-chat-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .person-compose { flex-shrink: 0; min-width: 0; }
 .person-model-hint { display: block; margin: 0 auto; border: 0; background: transparent; color: $accent-primary; cursor: pointer; font: inherit; font-size: 12px; padding: 8px; }
-.person-panes { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.person-chat-split .person-panes { position: relative; margin: 3px 6px; overflow: hidden; }
+.person-panes { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.person-chat-split .person-panes { margin: 3px 6px; overflow: hidden; }
 .person-chat-split .person-chat-surface {
   position: absolute; box-sizing: border-box; container: bot-pane / inline-size;
   border: 1px solid $border-color;
@@ -1459,6 +1527,12 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
   background: rgba(var(--accent-primary-rgb), .08);
 }
 .person-drop span { padding: 12px 18px; font-weight: 600; background: var(--theme-card-bg, $bg-card); border-radius: var(--radius-component, 10px); }
+.person-task-drop {
+  position: fixed; inset: auto; box-sizing: border-box; z-index: 4000; pointer-events: auto;
+  text-align: center; color: $text-primary;
+  span { pointer-events: none; }
+  &.task-drag-over { border-style: solid; background: rgba(var(--accent-primary-rgb), .16); }
+}
 .person-workspace { padding: 0 24px 28px; min-width: 0; }
 .person-settings-tasks { height: calc(100dvh - 240px); min-height: 280px; }
 .workspace-tab { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; }
@@ -1468,7 +1542,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 @media (max-width: 640px) { .person-workspace { padding: 0 16px 24px; } .workspace-tab { gap: 6px; } .workspace-tab-count { display: none; } }
 @media (max-width: 768px) {
   // Keep the inert conversation behind the drawer until the slide covers it.
-  .person-chat-layout:has(.person-task-chat:not(.person-task-panel-enter-active, .person-task-panel-leave-active), .person-tools-panel) .person-chat-main { visibility: hidden; }
+  .person-chat-layout:has(.person-task-chat:not(.person-task-chat--minimized, .person-task-panel-enter-active, .person-task-panel-leave-active), .person-tools-panel) .person-chat-main { visibility: hidden; }
   .person-chat-layout:has(.person-tools-panel) :deep(.person-task-chat) { visibility: hidden; }
   .person-sidebar :deep(.session-item) { -webkit-touch-callout: none; user-select: none; }
   .person-header { padding: calc(16px + env(safe-area-inset-top, 0px)) 12px 16px 52px; }

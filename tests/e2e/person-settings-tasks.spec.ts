@@ -1,3 +1,4 @@
+import { dragTaskToEdge, hoverShortcut } from './fixtures/person-task-dock'
 import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { mockPersonResume } from './fixtures/person-resume'
@@ -424,4 +425,46 @@ test('a running task in an empty Bot chat stays clear of the activity indicator 
   await testInfo.attach('running-card-mobile', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   await card.locator('.task-return-title').click()
   await expect(panel.locator('.task-identity-title')).toHaveText('新建登录页面')
+})
+
+test('pins task icons from settings and a manual card in a split Bot without opening either on drop', async ({ page }) => {
+  const { actions, errors, state, updateTitle } = await setup(page, 'assigned', true)
+  const panel = page.locator('.person-task-chat')
+  await openTasks(page)
+  await dragTaskToEdge(page.locator('.person-settings-tasks .task-title').first())
+  await page.mouse.up()
+  await expect(page.locator('.person-workspace-drawer')).toHaveCount(0)
+  await (await hoverShortcut(page, '大厨', '检查接口')).click()
+  await expect(panel.locator('.task-identity-title')).toHaveText('检查接口')
+  await panel.locator('.task-chat-close').click()
+  await expect(panel).toHaveCount(0)
+
+  await (await openAddMenu(page)).first().click()
+  await panel.locator('textarea').fill('登录问题')
+  await panel.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(panel.locator('.task-identity-title')).toHaveText('登录问题')
+  await panel.locator('.task-chat-close').click()
+  await expect(panel).toHaveCount(0)
+  state.omitFromRecent = true
+  await page.locator('.person-sidebar .session-item').filter({ hasText: '空 Bot' }).dragTo(page.locator('.person-panes'))
+  await expect(page.locator('.person-chat-surface')).toHaveCount(2)
+  const reads: string[] = []
+  page.on('request', r => { if (r.url().includes('/person/tasks/manual-1/chat')) reads.push(new URL(r.url()).search) })
+  await dragTaskToEdge(page.locator('.person-chat-surface .task-return-title'))
+  await page.mouse.up()
+  await expect(page.locator('.task-shortcut')).toHaveCount(2)
+  await hoverShortcut(page, '大厨', '登录问题')
+  updateTitle('修复验证码超时')
+  const icon = await hoverShortcut(page, '大厨', '修复验证码超时')
+  await expect(icon.locator('.task-logo.streaming')).toBeVisible()
+  updateTitle('修复验证码超时', 'finished')
+  await expect(icon.locator('.task-logo.streaming')).toHaveCount(0)
+  expect(reads).toEqual([])
+  await icon.click()
+  await expect(panel.locator('.task-identity-title')).toHaveText('修复验证码超时')
+  expect(reads[0]).toBe('')
+  await expect(page.locator('.pane-active')).toHaveAttribute('data-session-id', 'person-main-0')
+  await expect(page.locator('.person-chat-surface')).toHaveCount(2)
+  expect(actions).toHaveLength(1)
+  expect(errors).toEqual([])
 })

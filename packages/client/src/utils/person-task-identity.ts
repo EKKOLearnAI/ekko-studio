@@ -1,18 +1,31 @@
 import type { PersonAgentPreset, PersonTask } from '@/api/person'
-import { chatSessionAgentAvatar } from './chat-agent-avatar'
+import { agentRuntimeAvatar } from './chat-agent-avatar'
 
-const knownRuntimes = new Set(['hermes', 'ekko', 'ekko-agent', 'ekko_agent', 'claude', 'claude-code', 'codex', 'pi', 'grok', 'opencode', 'dsh', 'cursor', 'qwen', 'kimi', 'codebuddy', 'qoder', 'copilot', 'zcode', 'antigravity'])
+function readSelection(raw?: string | null): Record<string, unknown> | undefined {
+  if (!raw) return
+  try {
+    const value = JSON.parse(raw)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch { /* Older executions can have an incomplete selection. */ }
+}
 
 export function personTaskIdentity(task: Pick<PersonTask, 'selection_json' | 'execution_selection_json'>, agents: PersonAgentPreset[] = []) {
-  let selection: Record<string, unknown> = {}
-  try { selection = JSON.parse(task.execution_selection_json || task.selection_json || '{}') || {} } catch { /* Historical selections may be unavailable. */ }
+  const execution = readSelection(task.execution_selection_json)
+  const executionRuntime = typeof execution?.runtime === 'string' ? execution.runtime.trim() : ''
+  const original = !executionRuntime ? readSelection(task.selection_json) : undefined
+  const selection = execution && (executionRuntime || execution.agentId) ? execution : original ?? {}
   const runtime = typeof selection.runtime === 'string' ? selection.runtime.trim() : ''
-  const avatar = (knownRuntimes.has(runtime.toLowerCase()) || runtime.startsWith('plugin:')) ? chatSessionAgentAvatar({ agent: runtime }) : null
-  const snapshotName = typeof selection.agentName === 'string' ? selection.agentName.trim() : ''
+  const name = execution?.agentName ?? selection.agentName
+  const snapshotName = typeof name === 'string' ? name.trim() : ''
   // Old tasks have no preset identity. Only a unique complete match is safe.
   const keys = ['runtime', 'mode', 'profile', 'provider', 'model', 'apiMode', 'reasoningEffort'] as const
   const matches = agents.filter(agent => selection.agentId
     ? agent.id === selection.agentId
     : keys.every(key => (agent.selection[key] || '') === (selection[key] || '')))
-  return { avatar, name: snapshotName || (matches.length === 1 ? matches[0].name : '') || avatar?.label || runtime }
+  const preset = matches.length === 1 ? matches[0] : undefined
+  // The execution owns its identity. Only use the task's original configuration
+  // when the execution did not specify a runtime or an identifiable preset.
+  const fallback = typeof original?.runtime === 'string' ? original.runtime : undefined
+  const avatar = agentRuntimeAvatar(runtime || preset?.selection.runtime || fallback)
+  return { avatar, name: snapshotName || preset?.name || avatar?.label || runtime }
 }

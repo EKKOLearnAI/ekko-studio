@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { usePersonTaskDrag } from './usePersonTaskDock'
 import type { PersonFlow, PersonTask } from '@/api/person'
 import { usePageLoadingState } from '@/composables/usePageLoading'
 import { useReducedMotion } from '@/composables/useReducedMotion'
@@ -15,6 +16,7 @@ import type { PersonAgentPreset } from '@/api/person'
 const props = defineProps<{ compactHeader?: boolean; sessionId: string; count: number; agentCount?: number; tasks: PersonTask[]; flows: PersonFlow[]; flowCount?: number; avatar?: ChatAgentAvatar; name?: string; agents?: PersonAgentPreset[] }>()
 const emit = defineEmits<{ openTask: [task: PersonTask]; openFlow: [flow: PersonFlow]; refresh: [] }>()
 const { t, locale } = useI18n()
+const taskDrag = usePersonTaskDrag()
 const pageLoading = usePageLoadingState()
 const reducedMotion = useReducedMotion()
 const avatar = computed(() => props.avatar || PERSON_AVATAR)
@@ -116,7 +118,9 @@ onBeforeUnmount(() => {
             <p v-if="truncatedName" class="activity-full-name">{{ name }}</p>
             <ul class="activity-list">
               <li v-for="task in activeTasks" :key="`task-${task.id}`">
-                <button type="button" class="activity-row" :title="task.title" :aria-label="task.title" @click="openTask(task)">
+                <button type="button" class="activity-row"
+                  v-bind="taskDrag(task, close)"
+                  :title="task.title" :aria-label="task.title" @click="openTask(task)">
                   <PersonTaskIdentity :task="task" :agents="agents" />
                 </button>
               </li>
@@ -170,6 +174,7 @@ onBeforeUnmount(() => {
 .activity-full-name { margin: 0 2px 9px; padding: 3px 0 11px; font-size: 14px; line-height: 1.65; font-weight: 600; overflow-wrap: anywhere; }
 .activity-list { padding: 0; margin: 0; list-style: none; }
 .activity-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 5px 7px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.activity-row[draggable="true"] { cursor: grab; }
 .activity-row:hover { background: rgba(var(--text-primary-rgb), .035); }
 .row-gif { width: 38px; height: 38px; flex-shrink: 0; object-fit: contain; }
 .activity-row > .person-task-identity { flex: 1; }

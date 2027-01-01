@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { usePersonTaskDrag } from '../person/usePersonTaskDock'
 import { NButton, NDropdown, NEmpty, NInput, NPagination, NSpin, useMessage } from 'naive-ui'
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue'
 import { fetchSessionTasks, updateSessionTaskStatus, type SessionTaskListItem, type SessionTaskStatus } from '@/api/studio/session-tasks'
@@ -17,6 +18,7 @@ const emit = defineEmits<{ 'update:total': [total: number]; 'open-person-task': 
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
+const taskDrag = usePersonTaskDrag()
 const message = useMessage()
 const savingIds = ref(new Set<string>())
 type TaskRow = SessionTaskListItem & { personTask?: PersonTask }
@@ -211,9 +213,11 @@ onUnmounted(() => {
         <div v-else-if="error" class="empty-state"><SessionTaskIcon :size="32" /><p>{{ t('sessionTasks.loadFailed') }}</p><NButton size="small" secondary @click="load()">{{ t('sessionTasks.retry') }}</NButton></div>
         <NEmpty v-else :description="t(search || status ? 'sessionTasks.noResults' : 'sessionTasks.empty')"><template #icon><SessionTaskIcon :size="32" /></template></NEmpty>
       </td></tr></tbody>
-      <tbody v-else><tr v-for="task in tasks" :key="task.id" class="task-row" :class="{ 'task-row--completed': task.status === 'completed', 'task-row--closed': task.status === 'closed' }">
+      <tbody v-else><tr v-for="task in tasks" :key="task.id" class="task-row"
+        v-bind="taskDrag(task.personTask)"
+        :class="{ 'task-row--completed': task.status === 'completed', 'task-row--closed': task.status === 'closed' }">
         <td class="task-cell">
-          <a class="task-title" :role="task.personTask ? 'button' : undefined" :tabindex="task.personTask ? 0 : undefined" @click="openTask(task)" @keydown.enter="openTask(task)" @keydown.space.prevent="openTask(task)" :href="taskHref(task)" :aria-label="t('sessionTasks.openTask', { title: task.title })"><img class="task-agent-icon" :src="taskAvatar(task).src" :alt="taskAvatar(task).label" /><span>{{ task.title }}</span></a>
+          <a class="task-title" :role="task.personTask ? 'button' : undefined" :tabindex="task.personTask ? 0 : undefined" @click="openTask(task)" @keydown.enter="openTask(task)" @keydown.space.prevent="openTask(task)" :href="taskHref(task)" :aria-label="t('sessionTasks.openTask', { title: task.title })"><img :draggable="task.personTask ? false : undefined" class="task-agent-icon" :src="taskAvatar(task).src" :alt="taskAvatar(task).label" /><span>{{ task.title }}</span></a>
           <details class="task-description"><summary><span class="description-text">{{ task.summary }}</span><SessionTaskIcon name="chevron-down" :size="13" /></summary></details>
           <NButton v-if="personTaskCanStop(task.personTask)" class="task-stop" size="tiny" :loading="savingIds.has(task.id)" :disabled="savingIds.has(task.id) || task.personTask?.execution_state === 'stopping'" @click="stopTask(task)">
             {{ t(task.personTask?.execution_state === 'stopping' ? 'person.states.stopping' : 'person.stopTask') }}
@@ -276,6 +280,7 @@ th:last-child, td:last-child { padding-inline: 4px 20px; }
 .task-title > span { overflow: hidden; text-overflow: ellipsis; }
 .task-title { display: flex; align-items: center; gap: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: $text-primary; text-decoration: none; font-size: calc(var(--font-size-base, 14px) * 15 / 14); font-weight: 550; line-height: 1.6; }
 .task-title[role="button"], .task-open[role="button"] { cursor: pointer; }
+.task-row[draggable="true"] .task-title { cursor: grab; }
 .task-title:hover { text-decoration: underline; text-underline-offset: 4px; }
 .task-description { margin-top: 5px; color: $text-secondary; font-size: calc(var(--font-size-base, 14px) * 13 / 14); line-height: 1.65; }
 summary { display: flex; align-items: flex-start; gap: 8px; min-width: 0; list-style: none; cursor: pointer; }

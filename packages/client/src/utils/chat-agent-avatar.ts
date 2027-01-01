@@ -85,27 +85,18 @@ export function chatSessionAgentAvatar(session?: ChatAgentSessionIdentity | null
     const customName = session.id?.startsWith('person-main-') ? session.title?.trim() : ''
     return { label: customName || personBotLabel(bot), src: deploymentUrl(bot.avatar) }
   }
-  const runtime = String(session?.codingAgentId || session?.agent || '').trim().toLowerCase()
+  return agentRuntimeAvatar(session.codingAgentId || session.agent)
+    ?? (session.source === 'coding_agent' ? AGENT_AVATARS['claude-code'] : AGENT_AVATARS.hermes)
+}
+
+// Tasks can be missing an executor. Session defaults would mislabel those tasks.
+export function agentRuntimeAvatar(value?: string): ChatAgentAvatar | null {
+  const runtime = String(value || '').trim().toLowerCase()
   if (runtime.startsWith('plugin:')) {
     const metadata = agentMetadata(runtime)
     return { label: metadata?.name || runtime, src: metadata?.icon ? deploymentUrl(metadata.icon) : agentIdAvatar(runtime) }
   }
-  if (runtime === 'hermes') return AGENT_AVATARS.hermes
-  if (runtime === 'ekko-agent' || runtime === 'ekko_agent' || runtime === 'ekko') return AGENT_AVATARS['ekko-agent']
-  if (runtime === 'claude' || runtime === 'claude-code') return AGENT_AVATARS['claude-code']
-  if (runtime === 'codex') return AGENT_AVATARS.codex
-  if (runtime === 'pi') return AGENT_AVATARS.pi
-  if (runtime === 'grok') return AGENT_AVATARS.grok
-  if (runtime === 'dsh') return AGENT_AVATARS.dsh
-  if (runtime === 'opencode') return AGENT_AVATARS.opencode
-  if (runtime === 'antigravity') return AGENT_AVATARS.antigravity
-  if (runtime === 'qwen') return AGENT_AVATARS.qwen
-  if (runtime === 'kimi') return AGENT_AVATARS.kimi
-  if (runtime === 'codebuddy') return AGENT_AVATARS.codebuddy
-  if (runtime === 'qoder') return AGENT_AVATARS.qoder
-  if (runtime === 'copilot') return AGENT_AVATARS.copilot
-  if (runtime === 'zcode') return AGENT_AVATARS.zcode
-  if (runtime === 'cursor') return AGENT_AVATARS.cursor
-  if (session?.source === 'coding_agent') return AGENT_AVATARS['claude-code']
-  return AGENT_AVATARS.hermes
+  if (runtime === 'ekko_agent' || runtime === 'ekko') return AGENT_AVATARS['ekko-agent']
+  if (runtime === 'claude') return AGENT_AVATARS['claude-code']
+  return Object.hasOwn(AGENT_AVATARS, runtime) ? AGENT_AVATARS[runtime as keyof typeof AGENT_AVATARS] : null
 }

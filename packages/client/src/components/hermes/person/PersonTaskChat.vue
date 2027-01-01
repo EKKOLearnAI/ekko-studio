@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpin } from 'naive-ui'
+import { usePersonTaskDrag, taskShortcut } from './usePersonTaskDock'
 import { usePersonTaskPanel } from './usePersonTaskPanel'
 import PersonTaskChatContent from './PersonTaskChatContent.vue'
 import PersonTaskDraft from './PersonTaskDraft.vue'
@@ -9,10 +10,11 @@ import PersonTaskIdentity from './PersonTaskIdentity.vue'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import type { Attachment } from '@/stores/hermes/chat'
 import type { PersonAgentPreset, PersonTask, PersonTimelineItem } from '@/api/person'
-const props = defineProps<{ draftAgentId?: string; taskId?: string | null; mainSessionId: string; executionId?: string; agents?: PersonAgentPreset[]; loading?: boolean; canClose?: () => boolean; offsetEnd?: number; offsetAnimated?: boolean }>()
+const props = defineProps<{ minimized?: boolean; draftAgentId?: string; taskId?: string | null; mainSessionId: string; executionId?: string; agents?: PersonAgentPreset[]; loading?: boolean; canClose?: () => boolean; offsetEnd?: number; offsetAnimated?: boolean }>()
 const emit = defineEmits<{ created: [task: PersonTask, card?: PersonTimelineItem]; close: [restoreFocus: boolean] }>()
 const { t } = useI18n()
 const reducedMotion = useReducedMotion()
+const taskDrag = usePersonTaskDrag()
 const taskPanel = useTemplateRef<HTMLElement>('taskPanel')
 const { isMobile, width, maxWidth, startResize, resizeWithKeyboard } = usePersonTaskPanel(taskPanel)
 const content = ref<InstanceType<typeof PersonTaskChatContent> | null>(null)
@@ -37,7 +39,7 @@ function disablePanel(element: Element) {
 }
 function finishClose() { if (!disposed) emit('close', restoreFocus) }
 function handleEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented
+  if (props.minimized || event.key !== 'Escape' || event.defaultPrevented
     || [...document.querySelectorAll('.person-tools-panel, .n-drawer, .n-modal, .n-dialog, [role="listbox"]')]
       .some(element => element.getClientRects().length > 0
         && ![...element.classList].some(name => name.endsWith('-leave-active')))) return
@@ -53,13 +55,13 @@ defineExpose({ session, panelWidth: width,
 </script>
 <template>
   <Transition name="person-task-panel" appear :css="!reducedMotion" @before-leave="disablePanel" @after-leave="finishClose">
-  <aside v-if="!closing" ref="taskPanel" class="person-task-chat" :class="{ 'person-task-chat--offset-animated': offsetAnimated && !isMobile }" role="complementary"
+  <aside v-if="!closing" ref="taskPanel" class="person-task-chat" :class="{ 'person-task-chat--minimized': minimized, 'person-task-chat--offset-animated': offsetAnimated && !isMobile }" role="complementary"
     :aria-label="task?.title || heading" :style="{ '--person-task-panel-width': `${width}px`, '--person-task-panel-offset': `${isMobile ? 0 : (offsetEnd || 0)}px` }">
       <div v-if="!isMobile" class="task-chat-resize" role="separator" tabindex="0" aria-orientation="vertical"
         :aria-label="t('person.tasks')" :aria-valuemin="320" :aria-valuemax="maxWidth" :aria-valuenow="Math.round(width)"
         @pointerdown="startResize" @keydown="resizeWithKeyboard" />
       <header class="task-chat-heading">
-        <PersonTaskIdentity v-if="task" :task="task" :agents="agents" compact />
+        <PersonTaskIdentity v-if="task" v-bind="taskDrag(taskShortcut(task, executionId))" :task="task" :agents="agents" compact />
         <span v-else class="task-chat-fallback-title">{{ heading }}</span>
         <NButton quaternary circle size="tiny" class="task-chat-close" :disabled="draftRef?.saving" :aria-label="t('common.close')" @click="close">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -80,6 +82,8 @@ defineExpose({ session, panelWidth: width,
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 .person-task-chat { position: absolute; inset-block: 0; inset-inline-end: var(--person-task-panel-offset, 0px); z-index: 80; display: flex; flex-direction: column; width: var(--person-task-panel-width); max-width: 100%; min-width: 0; min-height: 0; background: var(--theme-overlay-bg, $bg-card); border-inline-start: var(--border-width, 1px) solid $border-color; box-shadow: var(--overlay-shadow); }
+.person-task-chat--minimized { display: none; }
+.task-chat-heading [draggable="true"] { cursor: grab; }
 .person-task-chat--offset-animated { transition: inset-inline-end 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
 .person-task-panel-enter-active, .person-task-panel-leave-active {
   pointer-events: none;
