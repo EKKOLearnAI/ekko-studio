@@ -422,11 +422,13 @@ export function toOpenAIChatPayload(config: ModelProviderConfig, request: ModelR
 }
 
 function supportsOpenAIChatToolChoice(model: string): boolean {
-  // DeepSeek Chat thinking mode rejects the tool_choice parameter. V4 models
-  // enable thinking by default; the legacy deepseek-reasoner alias does too.
+  // DeepSeek Chat thinking mode rejects the tool_choice parameter. V4 models and
+  // deepseek-flash enable thinking by default; the legacy deepseek-reasoner
+  // alias does too.
   const modelId = model.trim().toLowerCase()
   return !(
     modelId.includes('deepseek-v4') ||
+    modelId.endsWith('deepseek-flash') ||
     modelId.endsWith('deepseek-reasoner')
   )
 }
