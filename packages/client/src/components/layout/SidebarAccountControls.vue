@@ -8,7 +8,7 @@ import ProfileSelector from '@/components/layout/ProfileSelector.vue'
 import LanguageSwitch from '@/components/layout/LanguageSwitch.vue'
 import ThemeSwitch from '@/components/layout/ThemeSwitch.vue'
 import { changelog } from '@/data/changelog'
-import { getStoredUserId } from '@/api/client'
+import { getStoredUserId, isStoredSuperAdmin } from '@/api/client'
 import { useRemoteControlStore } from '@/stores/remote-control'
 import { cloudViewerPrefix, viewerStorageKey } from '@/api/studio/website-account'
 import { clearThemeBackgroundCache } from '@/api/studio/theme'
@@ -20,6 +20,7 @@ const appStore = useAppStore()
 const showChangelog = ref(false)
 const showDockerUpdateTip = ref(false)
 const isDockerRuntime = computed(() => appStore.isDocker)
+const canUpdate = isStoredSuperAdmin()
 const languageThemeOverrides: GlobalThemeOverrides['Select'] = {
   peers: {
     InternalSelection: {
@@ -196,7 +197,7 @@ function handleUpdateClick() {
         }}
       </NButton>
       <NButton
-        v-else-if="appStore.updateAvailable"
+        v-else-if="canUpdate && appStore.updateAvailable"
         type="primary"
         size="tiny"
         block
