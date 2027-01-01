@@ -34,13 +34,28 @@ export const useModelsStore = defineStore('models', () => {
     ),
   )
 
+  function currentProfile(): string {
+    return getModelsPageProfile() || useProfilesStore().activeProfileName || 'default'
+  }
+
+  /**
+   * A new browser has no active profile yet, and a stored one can belong to
+   * another account. The profile list holds only what this user may open, so
+   * load it before the first request instead of assuming `default`.
+   */
+  async function resolveProfile(): Promise<string> {
+    const profilesStore = useProfilesStore()
+    if (!getModelsPageProfile() && profilesStore.profiles.length === 0) await profilesStore.fetchProfiles()
+    return currentProfile()
+  }
+
   async function fetchProviders(options: { background?: boolean } = {}) {
     if (!hasApiKey()) return
     if (!options.background) loading.value = true
     try {
-      const profile = getModelsPageProfile() || useProfilesStore().activeProfileName || 'default'
+      const profile = await resolveProfile()
       const res = await systemApi.fetchAvailableModelsForProfile(profile)
-      if (profile !== (getModelsPageProfile() || useProfilesStore().activeProfileName || 'default')) return
+      if (profile !== currentProfile()) return
       // MoA is a virtual Hermes runtime provider used by chat model pickers,
       // not a credential-backed provider that belongs in model settings or
       // auxiliary-model configuration.
@@ -68,7 +83,7 @@ export const useModelsStore = defineStore('models', () => {
   }
 
   async function fetchProviderCatalog(provider: string) {
-    const profile = getModelsPageProfile() || useProfilesStore().activeProfileName || 'default'
+    const profile = await resolveProfile()
     return systemApi.fetchProviderModelCatalog(provider, profile)
   }
 
