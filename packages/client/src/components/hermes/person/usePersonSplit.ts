@@ -1,3 +1,4 @@
+import { usePaneDrag } from '../chat/usePaneDrag'
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { personRequest, type PersonSnapshot } from '@/api/person'
@@ -37,18 +38,13 @@ export function usePersonSplit(options: {
     if (!isSplit.value) return [...split.value, { id: selected.value, key: singleKey.value, snapshot }]
     return split.value.map(pane => pane.id === selected.value ? { ...pane, snapshot } : pane)
   })
-  const dragging = ref('')
-  const over = ref(false)
+  const drag = usePaneDrag(dragType, enabled, open)
   const loading = ref('')
   let recent: string[] = []
   let opening: Pane | undefined
   let controller = new AbortController()
   let queue = Promise.resolve()
 
-  function endDrag() {
-    dragging.value = ''
-    over.value = false
-  }
   function setPanes(items: Pane[]) {
     if (items.length < 2) {
       singleKey.value = items[0]?.key ?? singleKey.value
@@ -63,7 +59,7 @@ export function usePersonSplit(options: {
     controller = new AbortController()
     opening = undefined
     loading.value = ''
-    endDrag()
+    drag.endDrag()
   }
   onBeforeUnmount(() => { cancelDrops(); chat.setSplitSessions([]) })
 
@@ -156,22 +152,6 @@ export function usePersonSplit(options: {
     setPanes(remaining)
     if (remaining.length) options.focus(selected.value)
   }
-  function startDrag(event: DragEvent, id: string) {
-    if (!enabled.value || !event.dataTransfer) { event.preventDefault(); return }
-    event.dataTransfer.clearData()
-    event.dataTransfer.effectAllowed = 'copy'
-    event.dataTransfer.setData(dragType, id)
-    dragging.value = id
-  }
-  function dragOver(event: DragEvent) {
-    if (!enabled.value || !dragging.value || !event.dataTransfer?.types.includes(dragType)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    over.value = true
-  }
-  function dragLeave(event: DragEvent) {
-    if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) over.value = false
-  }
   function open(id: string) {
     if (panes.value.some(item => item.id === id)) return activate(id, true)
     const { signal } = controller
@@ -191,14 +171,6 @@ export function usePersonSplit(options: {
     }).catch(error => { if (!signal.aborted) options.failed(error) })
     return queue
   }
-  function drop(event: DragEvent) {
-    if (!dragging.value || event.dataTransfer?.getData(dragType) !== dragging.value) return
-    event.preventDefault()
-    event.stopPropagation()
-    const id = dragging.value
-    endDrag()
-    if (enabled.value) void open(id)
-  }
-  return { panes, isSplit, openIds, customLayout, restore, dragging, over, loading, startDrag, endDrag, dragOver, dragLeave, drop,
+  return { panes, isSplit, openIds, customLayout, restore, loading, ...drag,
     activate, removePanes, cancelDrops, reuseSession: (id: string) => isSplit.value && opening?.id !== id }
 }

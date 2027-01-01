@@ -51,6 +51,7 @@ const props = withDefaults(defineProps<{
   headerActivity?: boolean
   hideReasoning?: boolean
   activityLabel?: string
+  inactivePane?: boolean
   approvalPortalToBody?: boolean
   scrollScope?: string
   selectionActionsTarget?: HTMLElement | null
@@ -64,7 +65,8 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{openCollaboration:[flow:PersonFlow]; openTaskCard:[task:PersonTaskCard]}>()
 
-usePageScriptRoot('chat', useTemplateRef<HTMLElement>('pageRoot'))
+const pageRoot = useTemplateRef<HTMLElement>('pageRoot')
+usePageScriptRoot('chat', computed(() => props.inactivePane ? null : pageRoot.value))
 const chatStore = useChatStore();
 const profilesStore = useProfilesStore();
 const { t } = useI18n();

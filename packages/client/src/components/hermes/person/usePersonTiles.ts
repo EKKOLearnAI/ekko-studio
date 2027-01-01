@@ -23,7 +23,7 @@ export function usePersonTiles(ids: Readonly<Ref<Set<string>>>, custom: Ref<Tile
   const preview = ref<{ id: string; zone: DropZone }>()
   function hover(event: PointerEvent, source: string) {
     // Pointer capture keeps the drag on the title. Hit-test the visible pane beneath it.
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.person-chat-surface')
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.chat-pane')
     const id = target?.dataset.sessionId
     if (!target || !id || id === source || target.parentElement !== grid.value) {
       preview.value = undefined

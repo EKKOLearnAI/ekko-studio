@@ -21,6 +21,7 @@ import ChatInput from '@/components/hermes/chat/ChatInput.vue'
 import NewChatPage from '@/components/hermes/chat/NewChatPage.vue'
 import PersonProjectPicker from '@/components/hermes/person/PersonProjectPicker.vue'
 import PersonBotPicker from '@/components/hermes/person/PersonBotPicker.vue'
+import PaneDividers from '@/components/hermes/chat/PaneDividers.vue'
 import PersonChatPane from '@/components/hermes/person/PersonChatPane.vue'
 import { usePersonTiles } from '@/components/hermes/person/usePersonTiles'
 import PersonTaskDock from '@/components/hermes/person/PersonTaskDock.vue'
@@ -699,7 +700,7 @@ const selectedTitle = computed(() => {
   return personBotTitle(name, splitProjectNames.value.get(id))
 })
 const tiles = usePersonTiles(openIds, split.customLayout)
-const { layout, custom, preview } = tiles
+const { custom, preview } = tiles
 function activatePane(id: string, event: Event) {
   if (!canChangeContext()) {
     event.preventDefault()
@@ -1297,12 +1298,7 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
               @activate="activatePane(pane.id, $event)" @close="split.removePanes(new Set([pane.id]))"
               @focus-composer="focusComposer(pane.id)" @refresh="refresh" @open-task="openTask" @open-task-card="openTaskCard"
               @open-flow="openActivityFlow" @open-collaboration="conversationFlow = $event" />
-            <div v-for="(divider, index) in isSplit ? layout.dividers : []" :key="index" class="pane-divider"
-              role="separator" tabindex="0" :aria-label="t('person.resizePanes')"
-              :aria-orientation="divider.branch.axis === 'x' ? 'vertical' : 'horizontal'"
-              :aria-valuenow="Math.round(divider.branch.ratio * 100)" :style="tiles.dividerStyle(divider)"
-              @pointerdown.left.prevent="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
-              @pointermove="tiles.dragDivider($event, divider)" @keydown="tiles.nudge($event, divider)" />
+            <PaneDividers v-if="isSplit" :tiles="tiles" />
             <PersonTaskDock v-if="!isMobile && dockedTasks.length" :tasks="dockedTasks" :offset="panelOffset"
               :disabled="!canUseDock" @open="openShortcut" @remove="removeShortcut" />
           </div>
@@ -1507,17 +1503,6 @@ onBeforeUnmount(() => { stopPersonUpdates(); disposed = true; personDeployment?.
 .person-model-hint { display: block; margin: 0 auto; border: 0; background: transparent; color: $accent-primary; cursor: pointer; font: inherit; font-size: 12px; padding: 8px; }
 .person-panes { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .person-chat-split .person-panes { margin: 3px 6px; overflow: hidden; }
-.person-chat-split .person-chat-surface {
-  position: absolute; box-sizing: border-box; container: bot-pane / inline-size;
-  border: 1px solid $border-color;
-  border-radius: var(--radius-component, 10px); overflow: hidden;
-  &.pane-executing { border-color: transparent; }
-  &.pane-active { border-color: rgba(var(--accent-primary-rgb), .65); }
-}
-.pane-divider { position: absolute; touch-action: none; user-select: none; border-radius: 3px; }
-.pane-divider[aria-orientation="vertical"] { cursor: col-resize; }
-.pane-divider[aria-orientation="horizontal"] { cursor: row-resize; }
-.pane-divider:hover, .pane-divider:focus-visible, .pane-divider:active { background: rgba(var(--accent-primary-rgb), .35); }
 .session-pane-open :deep(.session-item-title-main)::after {
   content: ''; width: 12px; height: 10px; flex: none; box-sizing: border-box;
   border: 1px solid currentColor; border-radius: 2px;

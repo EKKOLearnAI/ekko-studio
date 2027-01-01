@@ -1243,6 +1243,9 @@ export default {
 
   // Chat
   chat: {
+    workbench: 'Chat-Arbeitsbereich',
+    workbenchRestoreFailed: 'Der Arbeitsbereich konnte nicht wiederhergestellt werden. Bitte laden Sie die Seite erneut.',
+    exitWorkbench: 'Arbeitsbereich verlassen',
     permissionMode: "Berechtigungsmodus",
     permissionModeNextTurn: "Gilt ab der nächsten Nachricht",
     permissionModeFullAccess: "Vollzugriff",

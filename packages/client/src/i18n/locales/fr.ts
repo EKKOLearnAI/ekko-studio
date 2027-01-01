@@ -1243,6 +1243,9 @@ export default {
 
   // Chat
   chat: {
+    workbench: 'Espace de discussion',
+    workbenchRestoreFailed: 'Impossible de restaurer l’espace de discussion. Rechargez la page pour réessayer.',
+    exitWorkbench: 'Quitter l’espace de discussion',
     permissionMode: "Mode de permission",
     permissionModeNextTurn: "À partir du prochain message",
     permissionModeFullAccess: "Accès complet",
