@@ -2,6 +2,7 @@ import { execFile } from 'child_process'
 import { readFile, readdir, realpath, stat } from 'fs/promises'
 import { dirname, relative, resolve, sep } from 'path'
 import { promisify } from 'util'
+import { countPatchLines } from './patch-stats'
 
 const execFileAsync = promisify(execFile)
 const MAX_GIT_STATUS_BUFFER = 4 * 1024 * 1024
@@ -228,16 +229,6 @@ async function readWorkspaceGitStatuses(workspace: string): Promise<ParsedGitSta
   }
 }
 
-function patchStats(patch: string): { additions: number; deletions: number } {
-  let additions = 0
-  let deletions = 0
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+') && !line.startsWith('+++')) additions += 1
-    else if (line.startsWith('-') && !line.startsWith('---')) deletions += 1
-  }
-  return { additions, deletions }
-}
-
 function untrackedFilePatch(path: string, content: string): string {
   const normalizedPath = normalizeGitPath(path)
   const lines = content.split('\n')
@@ -327,7 +318,7 @@ export async function getWorkspaceFileGitDiff(
     }
 
     const binary = /(?:GIT binary patch|Binary files .* differ)/.test(patch)
-    const counts = binary ? { additions: 0, deletions: 0 } : patchStats(patch)
+    const counts = binary ? { additions: 0, deletions: 0 } : countPatchLines(patch)
     return {
       path: normalizedPath,
       gitStatus: fileStatus,
