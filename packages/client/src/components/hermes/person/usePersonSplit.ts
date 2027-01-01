@@ -1,7 +1,10 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { personRequest, type PersonSnapshot } from '@/api/person'
+import { getBaseUrl, getStoredUserId } from '@/api/client'
 import { useChatStore } from '@/stores/hermes/chat'
+import { readSplitLayout, saveSplitLayout } from './person-split-layout'
+import type { Tile } from './person-tiles'
 
 const dragType = 'application/x-ekko-person-session'
 interface Pane {
@@ -24,6 +27,8 @@ export function usePersonSplit(options: {
   const split = shallowRef<Pane[]>([])
   const openIds = computed(() => new Set(split.value.map(item => item.id)))
   const isSplit = computed(() => openIds.value.has(selected.value))
+  const customLayout = shallowRef<Tile | null>(null)
+  const layoutKey = `hermes.person.split:${getBaseUrl()}:${getStoredUserId() ?? ''}`
   let nextKey = 0
   const singleKey = ref(0)
   const panes = computed<Pane[]>(() => {
@@ -61,6 +66,53 @@ export function usePersonSplit(options: {
     endDrag()
   }
   onBeforeUnmount(() => { cancelDrops(); chat.setSplitSessions([]) })
+
+  // Persist only committed membership, selection order and dividers. Wait for
+  // usePersonTiles to fit the tree after a pane is added or removed.
+  watch([openIds, selected, customLayout], ([ids, , custom], [previous]) => {
+    if (ids.size || previous.size) saveSplitLayout(layoutKey, { ids: [...ids], recent, custom })
+  }, { flush: 'post' })
+
+  function fetchSnapshot(id: string, signal: AbortSignal) {
+    return personRequest<PersonSnapshot>(`?include_flows=false&session_id=${encodeURIComponent(id)}`, undefined, 'GET', signal)
+  }
+
+  async function restore() {
+    const saved = readSplitLayout(layoutKey)
+    if (!saved) return false
+    const { signal } = controller
+    // The sidebar is paginated. Check each saved id against the server, even
+    // when the Bot isn't in the first page. A transient failure keeps the save.
+    const snapshots = await Promise.all(saved.ids.map(async id => {
+      try {
+        const snapshot = await fetchSnapshot(id, signal)
+        return snapshot.session?.id === id ? snapshot : null
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return null
+        throw error
+      }
+    })).catch(error => { if (!signal.aborted) options.failed(error) })
+    if (!snapshots || signal.aborted) return false
+    const items = snapshots.flatMap(snapshot => snapshot?.session
+      ? [{ id: snapshot.session.id, key: ++nextKey, snapshot }] : [])
+    const target = selected.value
+    const needsSelection = !target || (saved.ids.includes(target) && !items.some(item => item.id === target))
+    if (items.length < 2) {
+      saveSplitLayout(layoutKey, null)
+      if (needsSelection && items[0]) await activate(items[0].id)
+      return false
+    }
+    recent = [target, ...saved.recent.filter(id => id !== target)]
+    setPanes(items)
+    customLayout.value = saved.custom
+    if (needsSelection) await activate(recent[0]!)
+    if (signal.aborted) return false
+    for (const { id, snapshot } of items) {
+      if (id === selected.value) data.value = snapshot
+      else chat.resumeSplitSession(snapshot.session!)
+    }
+    return isSplit.value
+  }
 
   // Keep the same component keys when entering/leaving split mode. Only commit a
   // new pane after navigation succeeds, including the unsaved-file guard.
@@ -129,7 +181,7 @@ export function usePersonSplit(options: {
       if (openIds.value.has(id)) { await activate(id, true); return }
       loading.value = id
       try {
-        const snapshot = await personRequest<PersonSnapshot>(`?include_flows=false&session_id=${encodeURIComponent(id)}`, undefined, 'GET', signal)
+        const snapshot = await fetchSnapshot(id, signal)
         if (signal.aborted || !enabled.value || snapshot.session?.id !== id) return
         opening = { id, snapshot, key: ++nextKey }
         await activate(id, true)
@@ -147,6 +199,6 @@ export function usePersonSplit(options: {
     endDrag()
     if (enabled.value) void open(id)
   }
-  return { panes, isSplit, openIds, dragging, over, loading, startDrag, endDrag, dragOver, dragLeave, drop,
+  return { panes, isSplit, openIds, customLayout, restore, dragging, over, loading, startDrag, endDrag, dragOver, dragLeave, drop,
     activate, removePanes, cancelDrops, reuseSession: (id: string) => isSplit.value && opening?.id !== id }
 }
