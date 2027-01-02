@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, delimiter, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
-import { app } from 'electron'
+import { app, session } from 'electron'
 import {
   bundledAgentBrowserHome,
   bundledGit,
@@ -37,6 +37,7 @@ import {
 import { canBindTcpPort, releaseOccupiedWebUiPort } from './webui-port'
 import { WebUiStartupDiagnostics } from './webui-startup-diagnostics'
 import { resolveWebUiNodeExecutable } from './webui-node-executable'
+import { answerSystemProxyQuery } from './system-proxy'
 
 const DEFAULT_PORT = 8748
 const DEFAULT_READY_TIMEOUT_MS = 120_000
@@ -809,6 +810,9 @@ async function launchWebUiServer(webUiDirectory: string, entry: string, env: Nod
     const selected = desktopListeningPort(message)
     if (serverProc === launchedProc && port === 0 && selected) { resolveListening(selected); return }
     if (serverProc !== launchedProc) return
+    if (answerSystemProxyQuery(message, url => session.defaultSession.resolveProxy(url), reply => {
+      if (launchedProc.connected) launchedProc.send(reply, () => {})
+    })) return
     const request = message as { type?: string; id?: string; query?: DeviceQuery }
     if (request?.type === 'studio-device-cancel' && request.id) {
       deviceRequests.get(request.id)?.abort()

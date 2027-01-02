@@ -5,6 +5,7 @@ import { getActiveProfileName } from '../services/profiles/profile'
 import { getProfileDir } from '../../studio/public/provider-config'
 import { logger } from '../../studio/public/logging'
 import { resolveAuthorizedProviderRuntimeCredentials } from '../services/providers/authorized-provider-credentials'
+import { codexLoginFetch } from '../services/providers/codex-login-fetch'
 
 // --- OAuth Constants ---
 const CODEX_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
@@ -79,14 +80,14 @@ async function codexLoginWorker(session: CodexSession): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, interval))
     if (session.status !== 'pending') return
     try {
-      const pollRes = await fetch(CODEX_DEVICE_TOKEN_URL, {
+      const pollRes = await codexLoginFetch(CODEX_DEVICE_TOKEN_URL, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ device_auth_id: session.deviceAuthId, user_code: session.userCode }),
         signal: AbortSignal.timeout(10000),
       })
       if (pollRes.status === 200) {
         const pollData = await pollRes.json() as { authorization_code: string; code_verifier: string }
-        const tokenRes = await fetch(CODEX_OAUTH_TOKEN_URL, {
+        const tokenRes = await codexLoginFetch(CODEX_OAUTH_TOKEN_URL, {
           method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ grant_type: 'authorization_code', code: pollData.authorization_code, redirect_uri: CODEX_REDIRECT_URI, client_id: CODEX_CLIENT_ID, code_verifier: pollData.code_verifier }).toString(),
           signal: AbortSignal.timeout(15000),
@@ -114,7 +115,7 @@ async function codexLoginWorker(session: CodexSession): Promise<void> {
 export async function start(ctx: any) {
   try {
     cleanupExpiredSessions()
-    const res = await fetch(CODEX_DEVICE_AUTH_URL, {
+    const res = await codexLoginFetch(CODEX_DEVICE_AUTH_URL, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'node-fetch' },
       body: JSON.stringify({ client_id: CODEX_CLIENT_ID }), signal: AbortSignal.timeout(10000),
     })
