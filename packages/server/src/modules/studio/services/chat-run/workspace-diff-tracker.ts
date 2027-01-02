@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { homedir, tmpdir } from 'os'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'path'
 import { logger } from '../../public/logging'
+import { countPatchLines } from '../files/patch-stats'
 import { saveWorkspaceRunChange, type SaveWorkspaceRunChangeInput, type WorkspaceRunChangeSummary } from '../../repositories/workspace-run-changes-store'
 
 const MAX_TRACKED_STATUS_PATHS = 20_000
@@ -472,17 +473,6 @@ function normalizePatchHeader(patch: string, relPath: string): string {
     .replace(/^diff --git .*\n/m, `diff --git a/${escapedName} b/${escapedName}\n`)
     .replace(/^--- .*/m, `--- a/${escapedName}`)
     .replace(/^\+\+\+ .*/m, `+++ b/${escapedName}`)
-}
-
-function countPatchLines(patch: string): { additions: number; deletions: number } {
-  let additions = 0
-  let deletions = 0
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---')) continue
-    if (line.startsWith('+')) additions += 1
-    else if (line.startsWith('-')) deletions += 1
-  }
-  return { additions, deletions }
 }
 
 function makeNoIndexPatch(before: Buffer, after: Buffer, relPath: string): string {

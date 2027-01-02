@@ -61,20 +61,42 @@ function isUnifiedDiffLanguage(lang?: string): boolean {
   return UNIFIED_DIFF_LANGUAGES.has(lang?.trim().toLowerCase() || '')
 }
 
-function isDiffFileHeader(line: string): boolean {
-  return /^(diff --git |index |---(?:\s|$)|\+\+\+(?:\s|$))/.test(line)
+type DiffLineKind = 'file-header' | 'hunk-header' | 'added' | 'removed' | 'context'
+
+function classifyDiffLine(line: string): DiffLineKind {
+  if (/^(diff --git |index |---(?:\s|$)|\+\+\+(?:\s|$))/.test(line)) return 'file-header'
+  if (/^@@(?:\s|$)/.test(line)) return 'hunk-header'
+  if (line.startsWith('+')) return 'added'
+  if (line.startsWith('-')) return 'removed'
+  return 'context'
 }
 
-function isDiffHunkHeader(line: string): boolean {
-  return /^@@(?:\s|$)/.test(line)
-}
-
-function isDiffAddedLine(line: string): boolean {
-  return /^\+(?!\+\+(?:\s|$))/.test(line)
-}
-
-function isDiffRemovedLine(line: string): boolean {
-  return /^-(?!---(?:\s|$))/.test(line)
+// Inside a hunk only the first character counts: a removed SQL comment reads
+// "--- text" and looks like a file header. The hunk header says how many lines
+// follow, so a header of the next file is still recognized.
+function classifyDiffLines(lines: string[]): DiffLineKind[] {
+  let oldLeft = 0
+  let newLeft = 0
+  return lines.map((line) => {
+    if (line.startsWith('-') && oldLeft > 0) {
+      oldLeft -= 1
+      return 'removed'
+    }
+    if (line.startsWith('+') && newLeft > 0) {
+      newLeft -= 1
+      return 'added'
+    }
+    const kind = classifyDiffLine(line)
+    if (kind === 'hunk-header') {
+      const header = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line)
+      oldLeft = header ? Number(header[1] ?? 1) : 0
+      newLeft = header ? Number(header[2] ?? 1) : 0
+    } else if (kind === 'context' && !line.startsWith('\\')) {
+      oldLeft -= 1
+      newLeft -= 1
+    }
+    return kind
+  })
 }
 
 type DiffLineNumbers = {
@@ -96,23 +118,20 @@ function parseDiffHunkHeader(line: string): DiffLineNumbers | null {
   }
 }
 
-function formatDiffLineNumber(line: string, numbers: DiffLineNumbers): { value: string; className: string } {
-  if (isDiffFileHeader(line) || isDiffHunkHeader(line)) {
-    return { value: '', className: 'diff-line-number-empty' }
-  }
-  if (isDiffRemovedLine(line)) {
+function formatDiffLineNumber(kind: DiffLineKind, numbers: DiffLineNumbers): { value: string; className: string } {
+  if (kind === 'removed') {
     return {
       value: numbers.oldNumber != null ? String(numbers.oldNumber) : '',
       className: 'diff-line-number-old',
     }
   }
-  if (isDiffAddedLine(line)) {
+  if (kind === 'added') {
     return {
       value: numbers.newNumber != null ? String(numbers.newNumber) : '',
       className: 'diff-line-number-new',
     }
   }
-  if (!isDiffFileHeader(line) && !isDiffHunkHeader(line) && numbers.newNumber != null) {
+  if (kind === 'context' && numbers.newNumber != null) {
     return {
       value: String(numbers.newNumber),
       className: 'diff-line-number-context',
@@ -121,18 +140,10 @@ function formatDiffLineNumber(line: string, numbers: DiffLineNumbers): { value: 
   return { value: '', className: 'diff-line-number-empty' }
 }
 
-function advanceDiffLineNumber(line: string, numbers: DiffLineNumbers): void {
-  if (isDiffFileHeader(line) || isDiffHunkHeader(line)) return
-  if (isDiffRemovedLine(line)) {
-    if (numbers.oldNumber != null) numbers.oldNumber += 1
-    return
-  }
-  if (isDiffAddedLine(line)) {
-    if (numbers.newNumber != null) numbers.newNumber += 1
-    return
-  }
-  if (numbers.oldNumber != null) numbers.oldNumber += 1
-  if (numbers.newNumber != null) numbers.newNumber += 1
+function advanceDiffLineNumber(kind: DiffLineKind, numbers: DiffLineNumbers): void {
+  if (kind === 'file-header' || kind === 'hunk-header') return
+  if (kind !== 'added' && numbers.oldNumber != null) numbers.oldNumber += 1
+  if (kind !== 'removed' && numbers.newNumber != null) numbers.newNumber += 1
 }
 
 function renderDiffContextFoldLine(foldLabel: string): string {
@@ -186,12 +197,15 @@ function renderUnifiedDiffCode(
   const lines = content.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
 
+  const kinds = classifyDiffLines(lines)
+
   const renderedRows = lines
-    .map((line) => {
+    .map((line, index) => {
+      const kind = kinds[index]
       const classes = ['diff-line']
       let foldableContext = false
-      if (isDiffFileHeader(line)) classes.push('diff-line-file-header')
-      else if (isDiffHunkHeader(line)) {
+      if (kind === 'file-header') classes.push('diff-line-file-header')
+      else if (kind === 'hunk-header') {
         classes.push('diff-line-hunk-header')
         const hunkNumbers = parseDiffHunkHeader(line)
         if (hunkNumbers) {
@@ -199,13 +213,13 @@ function renderUnifiedDiffCode(
           numbers.newNumber = hunkNumbers.newNumber
         }
       }
-      else if (isDiffAddedLine(line)) classes.push('diff-line-added')
-      else if (isDiffRemovedLine(line)) classes.push('diff-line-removed')
+      else if (kind === 'added') classes.push('diff-line-added')
+      else if (kind === 'removed') classes.push('diff-line-removed')
       else foldableContext = true
 
-      const lineNumber = formatDiffLineNumber(line, numbers)
+      const lineNumber = formatDiffLineNumber(kind, numbers)
       const html = `<span class="${classes.join(' ')}"><span class="diff-line-number ${lineNumber.className}" aria-hidden="true">${escapeHtml(lineNumber.value)}</span><span class="diff-line-content">${escapeHtml(line || ' ')}</span></span>`
-      advanceDiffLineNumber(line, numbers)
+      advanceDiffLineNumber(kind, numbers)
       return { html, foldableContext }
     })
 
@@ -252,24 +266,16 @@ export function isUnifiedDiffContent(content: string, lang?: string): boolean {
   let removedLines = 0
   let diffHeaders = 0
 
-  for (const line of lines) {
-    if (/^(diff --git |index )/.test(line)) {
-      diffHeaders += 1
-      continue
-    }
-    if (/^---(?:\s|$)|^\+\+\+(?:\s|$)/.test(line)) {
-      fileHeaders += 1
-      continue
-    }
-    if (isDiffHunkHeader(line)) {
+  const kinds = classifyDiffLines(lines)
+  for (const [index, kind] of kinds.entries()) {
+    if (kind === 'file-header') {
+      if (/^(diff --git |index )/.test(lines[index])) diffHeaders += 1
+      else fileHeaders += 1
+    } else if (kind === 'hunk-header') {
       hunkHeaders += 1
-      continue
-    }
-    if (isDiffAddedLine(line)) {
+    } else if (kind === 'added') {
       addedLines += 1
-      continue
-    }
-    if (isDiffRemovedLine(line)) {
+    } else if (kind === 'removed') {
       removedLines += 1
     }
   }
