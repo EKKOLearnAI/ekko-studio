@@ -1,5 +1,5 @@
 import { readStudioPackageInfo } from './package-info'
-import type { StudioHealthDependencies } from '../contracts/health'
+import type { GatewayHealthStatus, StudioHealthDependencies } from '../contracts/health'
 
 declare const __APP_VERSION__: string
 
@@ -67,17 +67,29 @@ export class StudioHealthService {
     setInterval(() => this.checkLatestVersion(), 30 * 60 * 1000)
   }
 
+  private async resolveGatewayStatus(): Promise<GatewayHealthStatus> {
+    const provided = this.dependencies.getGatewayStatus
+    if (!provided) return 'unknown'
+    try {
+      const status = await provided()
+      return status === 'running' || status === 'stopped' || status === 'unknown' ? status : 'unknown'
+    } catch {
+      return 'unknown'
+    }
+  }
+
   async snapshot() {
     const rawVersion = await this.dependencies.getPrimaryAgentVersion()
     const primaryAgentVersion = rawVersion.split('\n')[0].replace('Hermes Agent ', '') || ''
     const agentBridge = await this.dependencies.getPrimaryAgentBridgeHealth()
+    const gateway = await this.resolveGatewayStatus()
     const updateCheckDisabled = isUpdateCheckDisabled()
 
     return {
       status: 'ok',
       platform: this.dependencies.platform,
       version: primaryAgentVersion,
-      gateway: 'running',
+      gateway,
       webui_version: this.localVersion,
       webui_latest: updateCheckDisabled ? '' : this.cachedLatestVersion,
       webui_update_available: updateCheckDisabled
