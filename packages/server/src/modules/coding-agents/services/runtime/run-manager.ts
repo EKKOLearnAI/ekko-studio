@@ -43,7 +43,12 @@ import { grokSessionExists, startGrokTurnProcess } from '../grok/turn-process'
 import { applyGrokStreamEvent } from '../grok/event-adapter'
 import { applyAntigravityStreamEvent } from '../antigravity/event-adapter'
 import { startAntigravitySteering } from '../antigravity/steering'
-import { startAntigravityTurnProcess } from '../antigravity/turn-process'
+import { startAntigravityPrintCommandProcess, startAntigravityTurnProcess } from '../antigravity/turn-process'
+import {
+  ANTIGRAVITY_COMPACT_FALLBACK_TEXT,
+  formatAntigravityPrintOutput,
+  resolveAntigravitySlashCommand,
+} from '../antigravity/slash-commands'
 import { CURSOR_COMPACT_UNSUPPORTED, startCursorTurnProcess } from '../cursor/turn-process'
 import { applyCursorStreamEvent } from '../cursor/event-adapter'
 import { isolatedCodingAgentChildEnv } from './child-env'
@@ -1045,6 +1050,12 @@ export class CodingAgentRunManager {
       if (!nativeSessionId) throw new Error('Grok session has no native session to compact')
       run.nativeCompactCommandActive = true
       this.startGrokPrintTurn(run, `/compact${args ? ` ${args}` : ''}`, '', [])
+      return { started: true }
+    }
+    if (run.launch.agentId === 'antigravity') {
+      if (!nativeSessionId) throw new Error('Antigravity session has no native session to compact')
+      run.nativeCompactCommandActive = true
+      this.startAntigravityPrintTurn(run, `/compact${args ? ` ${args}` : ''}`, '', [])
       return { started: true }
     }
     if (run.launch.agentId === 'cursor') {
@@ -3164,9 +3175,39 @@ export class CodingAgentRunManager {
 
     const workspaceDir = codingAgentWorkingDirectory(run.launch)
     const nativeSessionId = String(run.launch.agentNativeSessionId || '')
-    const turnInput = systemPrompt.trim()
-      ? `${systemPrompt.trim()}\n\n${input}`
-      : input
+    const baseEnv = run.launch.mode === 'global'
+      ? { ...process.env, ...run.launch.env }
+      : isolatedCodingAgentChildEnv({ ...run.launch.env })
+    const slashResolution = resolveAntigravitySlashCommand(
+      input,
+      systemPrompt,
+      workspaceDir,
+      baseEnv,
+      images.length > 0,
+    )
+    if (slashResolution.mode === 'print') {
+      const printChild = startAntigravityPrintCommandProcess({
+        command: run.launch.command,
+        printCommand: slashResolution.printCommand,
+        workspaceDir,
+        env: baseEnv,
+        onActivity: () => this.touch(run),
+        onComplete: (stdout) => {
+          run.currentChild = undefined
+          if (run.stoppedByUser || run.exited || run.printCompleted) return
+          this.appendCodexText(run, formatAntigravityPrintOutput(stdout, slashResolution.printCommand), true)
+          this.completeClaudePrintTurn(run, run.codexPendingUsage)
+        },
+        onError: (message) => {
+          run.currentChild = undefined
+          if (run.stoppedByUser || run.exited || run.printCompleted) return
+          this.failAntigravityTurn(run, message, run.codexPendingUsage)
+        },
+      })
+      run.currentChild = printChild
+      return
+    }
+    const turnInput = slashResolution.turnInput
     const steering = run.antigravitySteering = startAntigravitySteering(run, send => this.offerSteering(run, send))
     const env = { ...run.launch.env, ...steering?.env }
     const child = startAntigravityTurnProcess({
@@ -3206,7 +3247,12 @@ export class CodingAgentRunManager {
             this.recordNativeCliSessionId(run, sessionId)
           },
           complete: usage => {
-            if (!run.printCompleted) this.completeClaudePrintTurn(run, usage || run.codexPendingUsage)
+            if (!run.printCompleted) {
+              if (run.nativeCompactCommandActive && !(run.printText || '').trim()) {
+                this.appendCodexText(run, ANTIGRAVITY_COMPACT_FALLBACK_TEXT, true)
+              }
+              this.completeClaudePrintTurn(run, usage || run.codexPendingUsage)
+            }
           },
           error: (message, usage) => {
             run.codexPendingUsage = usage || run.codexPendingUsage

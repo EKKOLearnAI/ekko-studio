@@ -71,7 +71,22 @@ export function createAntigravityStdoutReader(): { push(chunk: Buffer): string[]
   }
 }
 
-function spawnAntigravity(command: string, args: string[], input: AntigravityTurnProcessInput): ChildProcess {
+export interface AntigravityPrintCommandProcessInput {
+  command: string
+  printCommand: string
+  workspaceDir: string
+  env: NodeJS.ProcessEnv
+  timeoutMs?: number
+  onActivity?: () => void
+  onComplete: (stdout: string) => void
+  onError: (message: string) => void
+}
+
+function spawnAntigravity(
+  command: string,
+  args: string[],
+  input: Pick<AntigravityTurnProcessInput, 'workspaceDir' | 'env'>,
+): ChildProcess {
   const normalizedCommand = process.platform === 'win32' ? normalizeWindowsCommandPath(command) : command
   if (process.platform === 'win32' && windowsCommandNeedsShell(command)) {
     const execution = windowsCmdShimExecution(normalizedCommand, args)
@@ -91,6 +106,46 @@ function spawnAntigravity(command: string, args: string[], input: AntigravityTur
     detached: process.platform !== 'win32',
     windowsHide: true,
   })
+}
+
+export function startAntigravityPrintCommandProcess(input: AntigravityPrintCommandProcessInput): ChildProcess {
+  const child = spawnAntigravity(input.command, ['--print', input.printCommand], input)
+  let stdout = ''
+  let stderr = ''
+  let settled = false
+  const timeoutMs = input.timeoutMs ?? 20_000
+  const timer = setTimeout(() => {
+    try { child.kill('SIGKILL') } catch { /* ignore */ }
+  }, timeoutMs)
+
+  const settle = () => {
+    clearTimeout(timer)
+    if (settled) return false
+    settled = true
+    return true
+  }
+
+  child.stdout?.on('data', (chunk: Buffer) => {
+    input.onActivity?.()
+    stdout += chunk.toString('utf8')
+  })
+  child.stderr?.on('data', (chunk: Buffer) => {
+    input.onActivity?.()
+    stderr += chunk.toString('utf8')
+  })
+  child.on('error', (err) => {
+    if (!settle()) return
+    input.onError(err instanceof Error ? err.message : String(err))
+  })
+  child.on('close', (code) => {
+    if (!settle()) return
+    if (code === 0) {
+      input.onComplete(stdout)
+      return
+    }
+    input.onError((stderr || stdout).trim() || `Antigravity ${input.printCommand} exited with code ${code}`)
+  })
+  return child
 }
 
 export function startAntigravityTurnProcess(input: AntigravityTurnProcessInput): ChildProcess {

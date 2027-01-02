@@ -22,7 +22,7 @@ import { extractClipboardFiles } from '@/utils/clipboard-files'
 import { readDroppedFiles } from '@/utils/dropped-files'
 import VoiceDialogueControls from './VoiceDialogueControls.vue'
 import BundleCreateModal from './BundleCreateModal.vue'
-import { BRIDGE_SESSION_COMMAND_DEFINITIONS } from '@/utils/hermes/bridge-session-commands'
+import { ANTIGRAVITY_SESSION_COMMAND_DEFINITIONS, BRIDGE_SESSION_COMMAND_DEFINITIONS } from '@/utils/hermes/bridge-session-commands'
 import { clampChatInputHeight, isMobileChatInputViewport } from '@/utils/chat-input-height'
 import { normalizeComposerVoiceTranscript, useComposerVoiceInput } from '@/composables/useComposerVoiceInput'
 import { extractRepresentativeVideoFrames, isVideoFile } from '@/utils/video-frame-extraction'
@@ -317,7 +317,18 @@ const isBridgeSession = computed(() => {
 })
 const isEkkoSession = computed(() => isBuiltinEkkoSession(composerSession.value))
 const isCodingAgentSession = computed(() => isExternalCodingAgentSession(composerSession.value))
-const isCursorSession = computed(() => (composerSession.value?.codingAgentId === 'cursor' || composerSession.value?.codingAgentId === 'antigravity') || (composerSession.value?.agent === 'cursor' || composerSession.value?.agent === 'antigravity'))
+const isAntigravitySession = computed(() => composerSession.value?.codingAgentId === 'antigravity' || composerSession.value?.agent === 'antigravity')
+const isCursorOnlySession = computed(() => composerSession.value?.codingAgentId === 'cursor' || composerSession.value?.agent === 'cursor')
+const isCursorSession = computed(() => isCursorOnlySession.value || isAntigravitySession.value)
+const antigravityCommands = computed<SlashCommandOption[]>(() =>
+  ANTIGRAVITY_SESSION_COMMAND_DEFINITIONS.map(command => ({
+    key: command.key,
+    name: command.name,
+    args: command.argsKey ? t(command.argsKey) : command.args || '',
+    description: t(command.descriptionKey),
+    insertText: command.insertText,
+  })),
+)
 const showSessionUsage = computed(() => isCodingAgentSession.value)
 const isForkCommandSession = computed(() => !!composerSession.value && !isEkkoSession.value && !isCodingAgentSession.value)
 const skillPickerItems = computed(() => {
@@ -345,13 +356,16 @@ const filteredBridgeCommands = computed(() => {
     : isBridgeSession.value
     ? bridgeCommands.value
     : isCodingAgentSession.value
-      ? bridgeCommands.value.filter(command => CODING_AGENT_SLASH_COMMANDS.includes(command.name)
-        && !(command.name === 'context' && isCursorSession.value)
-        && !(command.name === 'compact' && (
-          composerSession.value?.codingAgentId === 'opencode'
-          || composerSession.value?.agent === 'opencode'
-          || isCursorSession.value
-        )))
+      ? [
+          ...bridgeCommands.value.filter(command => CODING_AGENT_SLASH_COMMANDS.includes(command.name)
+            && !(command.name === 'context' && isCursorSession.value)
+            && !(command.name === 'compact' && (
+              composerSession.value?.codingAgentId === 'opencode'
+              || composerSession.value?.agent === 'opencode'
+              || isCursorOnlySession.value
+            ))),
+          ...(isAntigravitySession.value ? antigravityCommands.value : []),
+        ]
       : isForkCommandSession.value
         ? bridgeCommands.value.filter(command => command.name === 'fork')
         : []
