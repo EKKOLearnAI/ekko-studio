@@ -99,3 +99,34 @@ it('forwards the workflow routing text into the ekko agent run input', async () 
   expect(fixtures.estimateInputs[0].skillRoutingText).toBe('Update the kanban card status')
   expect(emitted.filter(([event]) => event === 'run.failed')).toEqual([])
 })
+
+it('disables background delegation for person-task sessions while keeping ordinary chat enabled', async () => {
+  fixtures.runInputs.length = 0
+  fixtures.estimateInputs.length = 0
+  const socket = {
+    data: { user: { id: 1 } },
+    join: () => {},
+    to: () => ({ emit: () => {} }),
+    emit: () => {},
+  } as any
+  const nsp = { to: () => ({ emit: () => {} }), emit: () => {}, adapter: { rooms: new Map() } } as any
+
+  await handleEkkoAgentRun(nsp, socket, {
+    session_id: 'person-task-ekko-1',
+    agent_id: 'ekko-agent',
+    input: 'Run checks',
+    source: 'builtin_agent',
+  }, 'default', new Map(), () => true, false)
+
+  await handleEkkoAgentRun(nsp, socket, {
+    session_id: 'single-chat-ekko-1',
+    agent_id: 'ekko-agent',
+    input: 'Run checks',
+    source: 'builtin_agent',
+  }, 'default', new Map(), () => true, false)
+
+  expect(fixtures.estimateInputs[0].backgroundDelegationEnabled).toBe(false)
+  expect(fixtures.runInputs[0].backgroundDelegationEnabled).toBe(false)
+  expect(fixtures.estimateInputs[1].backgroundDelegationEnabled).toBe(true)
+  expect(fixtures.runInputs[1].backgroundDelegationEnabled).toBe(true)
+})

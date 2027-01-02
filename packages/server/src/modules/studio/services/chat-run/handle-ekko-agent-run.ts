@@ -3,7 +3,7 @@ import { createPersonDisplayStream } from './person-display'
 import { emitEkkoAbortCompletion } from './ekko-abort-completion'
 import { studioModelReasoningEffort } from '../../public/model-reasoning-effort'
 import { personBackgroundPendingCount } from '../../repositories/person-store'
-import { isPersonSession, isPrivatePersonSession, parsePersonResultQueueId } from '../../contracts/person-session'
+import { isPersonSession, isPersonTaskSession, isPrivatePersonSession, parsePersonResultQueueId } from '../../contracts/person-session'
 import { finishPersonStageTurn, waitPersonStageTurn } from '../person/stage-flows'
 import { startPersonStageRun, stageDecisionEvent } from '../../repositories/person-stage-confirmations'
 import type { PersonStageContext } from '../../contracts/person-stage'
@@ -1494,7 +1494,7 @@ async function handleEkkoAgentRunImpl(
             toolContext,
             metadata,
             skillRoutingText,
-            backgroundDelegationEnabled: data.background_delegation_enabled !== false,
+            backgroundDelegationEnabled: data.background_delegation_enabled !== false && !isPersonTaskSession(sessionId),
           }).then((estimate: any) => {
             state.ekkoContext = { fixedContextTokens: estimate.contextTokens }
             return estimate.contextTokens
@@ -1590,7 +1590,7 @@ async function handleEkkoAgentRunImpl(
             skillReviewEnabled: false,
           }
         : {}),
-      backgroundDelegationEnabled: data.background_delegation_enabled !== false,
+      backgroundDelegationEnabled: data.background_delegation_enabled !== false && !isPersonTaskSession(sessionId),
     })
     assistantText = result.output.content || assistantText
     const persistedRunMarker = runId || result.runId

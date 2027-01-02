@@ -151,10 +151,11 @@ capability, so other detached-completion tools in that AgentSession also see it
 disabled.
 
 Hermes Web UI creates ordinary single-chat agents with this value set to
-`true`, enabling background task delivery by default. Group-chat agents and
-Hermes workflow-node agents set it to `false` at their own call sites and remain
-intentionally disabled. Coding Agent and Ekko Agent calls do not receive this
-Hermes Bridge field.
+`true`, enabling background task delivery by default. Group-chat agents,
+Hermes workflow-node agents, and Person task worker sessions (`person-task-*`)
+set it to `false` and remain intentionally disabled so orchestrated worker turns
+do not finish while detached subagents are still running. Coding Agent calls do
+not receive this Hermes Bridge field.
 
 The bridge instantiates `AIAgent` with `platform="cli"` by default so behavior
 matches CLI chat. Override it only if a caller intentionally needs a distinct

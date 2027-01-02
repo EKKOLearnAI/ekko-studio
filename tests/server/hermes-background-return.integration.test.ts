@@ -85,3 +85,54 @@ it('retries an offline setup failure and commits the returned answer once throug
   expect(state.backgroundDelegations.child.status).toBe('completed')
   expect(getSessionDetail('parent')?.messages.map(m => m.content)).toEqual(['delivered result'])
 })
+
+it('backs off repeated bridge start failures such as already-running instead of tight-looping release', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    fixture.db?.close()
+    fixture.db = new DatabaseSync(':memory:')
+    initAllHermesTables()
+    const user = createUser({ username: 'busy-owner', password: 'fixture', role: 'admin', profiles: ['default'] })
+    configureProviderSources({ profiles: () => ({ names: [] }), profileDir: () => fixture.home, environmentKeys: [] })
+    createSession({ id: 'busy-parent', studio_user_id: user.id, user_id: 'other', profile: 'default', source: 'cli', agent: 'hermes', model: 'stub' })
+    const state: any = {
+      messages: [], events: [], isWorking: false, queue: [],
+      backgroundContinuationContexts: { child: {
+        runtime: 'hermes', sessionId: 'busy-parent', delegationId: 'child', profile: 'default',
+        messages: [{ role: 'user', content: 'original task' }], model: 'stub', provider: 'fake',
+      } },
+    }
+    const release = vi.fn().mockResolvedValue({ released: true })
+    const bridge = {
+      completeBackgroundNotification: vi.fn().mockResolvedValue({ completed: true }),
+      releaseBackgroundNotification: release,
+      async chat() { throw new Error('session busy-parent is already running') },
+      async goalEvaluate() { return { should_continue: false } },
+      async contextEstimate() { return { fixed_context_tokens: 0 } },
+      async *streamOutput() {},
+    }
+    const server = Object.assign(Object.create(ChatRunSocket.prototype), {
+      bridge, backgroundBridge: bridge, nsp: { adapter: { rooms: new Map() }, sockets: new Map(), to: () => ({ emit() {} }) },
+      mobileRunTargets: new Map(), ekkoExecutions: new Map(), sessionMap: new Map([['busy-parent', state]]),
+      backgroundActivityGraceUntil: 0, delayedBackgroundReleases: new Map(),
+      emitExternalEvent() {}, beginTaskPlanRun() {}, finishTaskPlanRun() {}, emitPendingInteraction() {},
+    })
+    const notice = { message: 'worker receipt', delegation_id: 'child', session_id: 'busy-parent', profile: 'default', claim_id: 'first' }
+
+    await server.scheduleBackgroundNotification(notice)
+    await vi.waitFor(() => expect(state.isWorking).toBe(false))
+    expect(release).toHaveBeenCalledExactlyOnceWith('busy-parent', 'default', 'child', 'first')
+
+    await server.scheduleBackgroundNotification({ ...notice, claim_id: 'second' })
+    await vi.waitFor(() => expect(state.isWorking).toBe(false))
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(server.delayedBackgroundReleases.size).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(release).toHaveBeenCalledTimes(2)
+    expect(release).toHaveBeenLastCalledWith('busy-parent', 'default', 'child', 'second')
+    expect(server.delayedBackgroundReleases.size).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
