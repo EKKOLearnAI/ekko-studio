@@ -2200,31 +2200,24 @@ export class GlobalAgentServer {
     return `frontend:${socket.id}:chat-run`
   }
 
-  private async ensureFrontendChatBridge(socket: Socket): Promise<string | null> {
-    const id = this.frontendBridgeId(socket)
-    if (this.bridgeOwners.get(id) === socket.id) return id
-
-    const response = await this.openSocket(this.withFrontendSocketAuth(socket, {
-      id,
-      namespace: '/chat-run',
-      stream: true,
-    }))
-    if (response.error) {
-      socket.emit('connect_error', new Error(response.error.message))
-      return null
-    }
-    this.bridgeOwners.set(id, socket.id)
-    return id
-  }
-
   private async emitFrontendChatEvent(socket: Socket, event: string, payload: unknown): Promise<void> {
-    const id = await this.ensureFrontendChatBridge(socket)
-    if (!id) return
-    const response = await this.emitSocketEvent(this.withFrontendSocketPayload(socket, {
-      id,
-      event,
-      payload,
-    }))
+    const id = this.frontendBridgeId(socket)
+    let response: RelaySocketResponse | undefined
+    if (this.bridgeOwners.get(id) !== socket.id) {
+      response = await this.openSocket(this.withFrontendSocketAuth(socket, {
+        id,
+        namespace: '/chat-run',
+        stream: true,
+      }))
+      if (!response.error) this.bridgeOwners.set(id, socket.id)
+    }
+    if (!response?.error) {
+      response = await this.emitSocketEvent(this.withFrontendSocketPayload(socket, {
+        id,
+        event,
+        payload,
+      }))
+    }
     if (response.error) {
       const sessionId = payload && typeof payload === 'object' && !Array.isArray(payload)
         ? String((payload as Record<string, unknown>).session_id || '')
