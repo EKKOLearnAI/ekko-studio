@@ -268,13 +268,13 @@ export async function handleCodingAgentSessionCommand(
       })
       return
     }
-    if (isNativeCodingAgent(compactAgentId) || (compactAgentId === 'cursor' || compactAgentId === 'antigravity')) {
+    if (isNativeCodingAgent(compactAgentId) || compactAgentId === 'cursor') {
       emitCommand({
         ok: false,
         action: 'compact',
         terminal: !compactInfo?.running && !state.isWorking,
         messageKey: 'nativeCompactUnavailable',
-        message: `${compactAgentId === 'antigravity' ? 'Antigravity' : 'Cursor'} /compact is not available through the Studio print-mode integration.`,
+        message: 'Cursor /compact is not available through the Studio print-mode integration.',
         compacted: false,
       })
       return
@@ -285,7 +285,9 @@ export async function handleCodingAgentSessionCommand(
         ? 'Pi'
         : compactAgentId === 'grok'
           ? 'Grok'
-          : 'Claude Code'
+          : compactAgentId === 'antigravity'
+            ? 'Antigravity'
+            : 'Claude Code'
     emitCommand({
       action: 'compact',
       terminal: false,
@@ -358,7 +360,7 @@ async function restartCodingAgentRunForCompact(
   afterTokens?: number | null
 }> {
   const row = getSession(sessionId)
-  if (!row || (row.agent !== 'codex' && row.agent !== 'claude' && row.agent !== 'grok')) {
+  if (!row || (row.agent !== 'codex' && row.agent !== 'claude' && row.agent !== 'grok' && row.agent !== 'antigravity')) {
     throw new Error('Coding agent session not found or does not support native compaction')
   }
   if (row.agent === 'codex') {
@@ -367,7 +369,11 @@ async function restartCodingAgentRunForCompact(
     }
     return compactStoredCodingAgentSession(sessionId, profile)
   }
-  const agentId = row.agent === 'grok' ? 'grok' : 'claude-code'
+  const agentId = row.agent === 'grok'
+    ? 'grok'
+    : row.agent === 'antigravity'
+      ? 'antigravity'
+      : 'claude-code'
   await startCodingAgentRun(agentId, {
     sessionId,
     profile,

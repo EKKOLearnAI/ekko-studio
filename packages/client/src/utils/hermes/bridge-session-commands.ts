@@ -109,3 +109,31 @@ export function isKnownEkkoSessionCommand(input: string): boolean {
   const name = readBridgeSessionCommandName(input)
   return name === 'compress' || EKKO_SESSION_COMMAND_DEFINITIONS.some(command => command.name === name)
 }
+
+export interface AntigravitySessionCommandDefinition {
+  key: string
+  name: string
+  descriptionKey: string
+  argsKey?: string
+  args?: string
+  insertText?: string
+}
+
+export const ANTIGRAVITY_SESSION_COMMAND_DEFINITIONS: AntigravitySessionCommandDefinition[] = [
+  { key: 'agy:quota', name: 'quota', args: '', descriptionKey: 'chat.slashCommands.agyQuota' },
+  { key: 'agy:plan', name: 'plan', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyPlan' },
+  { key: 'agy:goal', name: 'goal', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyGoal' },
+  { key: 'agy:boost', name: 'boost', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyBoost' },
+  { key: 'agy:teamwork', name: 'teamwork', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyTeamwork' },
+  { key: 'agy:swarm', name: 'swarm', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agySwarm' },
+  { key: 'agy:grill-me', name: 'grill-me', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyGrillMe' },
+  { key: 'agy:learn', name: 'learn', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyLearn' },
+  { key: 'agy:agy-customizations', name: 'agy-customizations', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyCustomizations' },
+  { key: 'agy:antigravity-guide', name: 'antigravity-guide', argsKey: 'chat.slashCommandArgs.text', descriptionKey: 'chat.slashCommands.agyGuide' },
+  { key: 'agy:credits', name: 'credits', args: '', descriptionKey: 'chat.slashCommands.agyCredits' },
+  { key: 'agy:skills', name: 'skills', args: '[reload]', descriptionKey: 'chat.slashCommands.agySkills' },
+  { key: 'agy:plugin', name: 'plugin', args: '[list|enable|disable]', descriptionKey: 'chat.slashCommands.agyPlugin' },
+  { key: 'agy:hooks', name: 'hooks', args: '', descriptionKey: 'chat.slashCommands.agyHooks' },
+  { key: 'agy:permissions', name: 'permissions', args: '', descriptionKey: 'chat.slashCommands.agyPermissions' },
+  { key: 'agy:changelog', name: 'changelog', args: '', descriptionKey: 'chat.slashCommands.agyChangelog' },
+]
