@@ -164,7 +164,7 @@ const contentFiles = computed<DisplayContentFile[] | null>(() => {
   if (!isContentBlockArray.value) return null;
 
   return contentBlocks.value!.flatMap<DisplayContentFile>((block, index) => {
-    if ((block as any).video_frame === true) return []
+    if (!block || (block as any).video_frame === true) return []
     if (block.type === 'image') {
       return [{
         type: 'image' as const,
