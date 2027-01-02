@@ -27,8 +27,42 @@ export function parseMessageReference(content: string): ParsedMessageReference |
 }
 
 /**
+ * Tells a stored content block from any other value, such as an object of the
+ * user's own JSON with a `type` field: the block must have what its type needs.
+ */
+function isContentBlock(value: any): boolean {
+  if (!value || typeof value !== 'object') return false
+  switch (value.type) {
+    case 'text':
+    case 'input_text':
+      return typeof value.text === 'string'
+    case 'image':
+    case 'file':
+      return typeof value.path === 'string' && value.path.trim() !== ''
+    case 'image_url':
+    case 'input_image':
+      return typeof (value.image_url?.url ?? value.image_url) === 'string'
+    case 'input_file':
+      return ['file_id', 'file_url', 'file_data'].some(key => typeof value[key] === 'string')
+    case 'input_audio':
+      return typeof value.input_audio?.data === 'string'
+    case 'thinking':
+      return typeof value.thinking === 'string'
+    case 'redacted_thinking':
+      return typeof value.data === 'string'
+    case 'tool_use':
+      return typeof value.id === 'string' && typeof value.name === 'string'
+    case 'tool_result':
+      return typeof value.tool_use_id === 'string'
+    default:
+      return false
+  }
+}
+
+/**
  * Parse a ContentBlock[] message content string. Returns null when the content
- * is plain text rather than a serialized block array.
+ * is plain text rather than a serialized block array, including text that is
+ * itself a JSON array.
  *
  * Hermes Agent stored some multimodal user messages via Python str(list),
  * e.g. [{'type': 'text'}, {'type': 'image_url', ...}]. Convert that legacy
@@ -40,7 +74,7 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] | null
 
   const parse = (value: string): ParsedContentBlock[] | null => {
     const parsed = JSON.parse(value)
-    return Array.isArray(parsed) && parsed.length > 0 && 'type' in parsed[0]
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every(isContentBlock)
       ? parsed as ParsedContentBlock[]
       : null
   }

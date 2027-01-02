@@ -25,6 +25,27 @@ describe('parseContentBlocks', () => {
     expect(parseContentBlocks('[{"no_type": true}]')).toBeNull()
     expect(parseContentBlocks('[1, 2, 3]')).toBeNull()
   })
+
+  it('returns null for JSON whose items have a type field of their own', () => {
+    expect(parseContentBlocks('[{"type":"function","function":{"name":"get_weather"}}]')).toBeNull()
+    expect(parseContentBlocks('[{"type":"text","label":"Name"},{"type":"date","label":"Birthday"}]')).toBeNull()
+    expect(parseContentBlocks('[{"type":"image","label":"Cover"}]')).toBeNull()
+    expect(parseContentBlocks('[{"type":"text","text":"hello"},{"type":"image","label":"Cover"}]')).toBeNull()
+  })
+
+  it('returns null when an entry is not an object', () => {
+    expect(parseContentBlocks('[null,{"type":"text","text":"hello"}]')).toBeNull()
+    expect(parseContentBlocks('[{"type":"text","text":"hello"},null]')).toBeNull()
+  })
+
+  it('parses the image formats Hermes stored', () => {
+    expect(parseContentBlocks("[{'type': 'text', 'text': 'a'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AA=='}}]")).toHaveLength(2)
+    expect(parseContentBlocks('[{"type":"input_text","text":"a"},{"type":"input_image","image_url":"data:image/png;base64,AA=="}]')).toHaveLength(2)
+  })
+
+  it('parses stored thinking and tool blocks', () => {
+    expect(parseContentBlocks('[{"type":"thinking","thinking":"hm"},{"type":"text","text":"a"},{"type":"tool_use","id":"t1","name":"ls","input":{}}]')).toHaveLength(3)
+  })
 })
 
 describe('blocksQueuePreview', () => {
@@ -46,7 +67,7 @@ describe('blocksQueuePreview', () => {
   })
 
   it('uses the block type when the attachment has no name', () => {
-    const blocks = parseContentBlocks('[{"type":"file"}]')!
+    const blocks = parseContentBlocks('[{"type":"file","path":"/f"}]')!
     expect(blocksQueuePreview(blocks)).toBe('[file]')
   })
 
