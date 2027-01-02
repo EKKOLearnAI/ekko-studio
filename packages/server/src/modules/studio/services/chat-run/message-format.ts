@@ -31,12 +31,34 @@ export function isAssistantMessageSendable(message: { content?: unknown; tool_ca
   return cleanToolCalls(message.tool_calls).length > 0
 }
 
-/** Tells stored Anthropic content blocks from an answer that is itself a JSON array. */
-function isAnthropicContent(blocks: any[]): boolean {
-  return blocks.length === 0 || blocks.some(block =>
-    (block?.type === 'text' && typeof block.text === 'string')
-    || (block?.type === 'thinking' && typeof block.thinking === 'string')
-    || (block?.type === 'tool_use' && Boolean(block.id)))
+function hasOnlyKeys(block: object, keys: string[]): boolean {
+  return Object.keys(block).every(key => keys.includes(key))
+}
+
+function isAnthropicBlock(block: any): boolean {
+  if (!block || typeof block !== 'object') return false
+  switch (block.type) {
+    case 'text':
+      return typeof block.text === 'string' && hasOnlyKeys(block, ['type', 'text', 'citations', 'cache_control'])
+    case 'thinking':
+      return typeof block.thinking === 'string' && hasOnlyKeys(block, ['type', 'thinking', 'signature'])
+    case 'redacted_thinking':
+      return typeof block.data === 'string' && hasOnlyKeys(block, ['type', 'data'])
+    case 'tool_use':
+      return Boolean(block.id) && typeof block.name === 'string' && hasOnlyKeys(block, ['type', 'id', 'name', 'input', 'cache_control'])
+    default:
+      return false
+  }
+}
+
+/**
+ * Tells stored Anthropic content blocks from an answer that is itself a JSON array.
+ * Rows do not say which one they are, so in doubt the text stays as it was written:
+ * every entry must be a complete block without foreign fields. An empty array is an
+ * empty block list only on a row that made tool calls.
+ */
+function isAnthropicContent(blocks: any[], hasToolCalls: boolean): boolean {
+  return blocks.length === 0 ? hasToolCalls : blocks.every(isAnthropicBlock)
 }
 
 /**
@@ -76,7 +98,7 @@ export function handleMessage(messages: SessionMessage[], sid: string): any[] {
           if (contentToParse.startsWith('[') && contentToParse.endsWith(']')) {
             try {
               const parsedContent = parseAnthropicContentArray(contentToParse)
-              if (isAnthropicContent(parsedContent)) {
+              if (isAnthropicContent(parsedContent, cleanToolCalls(m.tool_calls).length > 0)) {
                 const textBlocks: string[] = []
                 const toolCalls: any[] = []
                 let reasoningContent: string | null = null
