@@ -31,6 +31,36 @@ export function isAssistantMessageSendable(message: { content?: unknown; tool_ca
   return cleanToolCalls(message.tool_calls).length > 0
 }
 
+function hasOnlyKeys(block: object, keys: string[]): boolean {
+  return Object.keys(block).every(key => keys.includes(key))
+}
+
+function isAnthropicBlock(block: any): boolean {
+  if (!block || typeof block !== 'object') return false
+  switch (block.type) {
+    case 'text':
+      return typeof block.text === 'string' && hasOnlyKeys(block, ['type', 'text', 'citations', 'cache_control'])
+    case 'thinking':
+      return typeof block.thinking === 'string' && hasOnlyKeys(block, ['type', 'thinking', 'signature'])
+    case 'redacted_thinking':
+      return typeof block.data === 'string' && hasOnlyKeys(block, ['type', 'data'])
+    case 'tool_use':
+      return Boolean(block.id) && typeof block.name === 'string' && hasOnlyKeys(block, ['type', 'id', 'name', 'input', 'cache_control'])
+    default:
+      return false
+  }
+}
+
+/**
+ * Tells stored Anthropic content blocks from an answer that is itself a JSON array.
+ * Rows do not say which one they are, so in doubt the text stays as it was written:
+ * every entry must be a complete block without foreign fields. An empty array is an
+ * empty block list only on a row that made tool calls.
+ */
+function isAnthropicContent(blocks: any[], hasToolCalls: boolean): boolean {
+  return blocks.length === 0 ? hasToolCalls : blocks.every(isAnthropicBlock)
+}
+
 /**
  * Process raw DB messages into client-ready format.
  * Parses Anthropic content blocks, reconstructs tool_call_ids, etc.
@@ -68,30 +98,32 @@ export function handleMessage(messages: SessionMessage[], sid: string): any[] {
           if (contentToParse.startsWith('[') && contentToParse.endsWith(']')) {
             try {
               const parsedContent = parseAnthropicContentArray(contentToParse)
-              const textBlocks: string[] = []
-              const toolCalls: any[] = []
-              let reasoningContent: string | null = null
+              if (isAnthropicContent(parsedContent, cleanToolCalls(m.tool_calls).length > 0)) {
+                const textBlocks: string[] = []
+                const toolCalls: any[] = []
+                let reasoningContent: string | null = null
 
-              for (const block of parsedContent) {
-                if (block.type === 'thinking') {
-                  reasoningContent = block.thinking || null
-                } else if (block.type === 'text') {
-                  textBlocks.push(block.text || '')
-                } else if (block.type === 'tool_use') {
-                  toolCalls.push({
-                    id: block.id,
-                    type: 'function',
-                    function: {
-                      name: block.name,
-                      arguments: typeof block.input === 'object' ? JSON.stringify(block.input) : (block.input ?? '{}'),
-                    },
-                  })
+                for (const block of parsedContent) {
+                  if (block.type === 'thinking') {
+                    reasoningContent = block.thinking || null
+                  } else if (block.type === 'text') {
+                    textBlocks.push(block.text || '')
+                  } else if (block.type === 'tool_use') {
+                    toolCalls.push({
+                      id: block.id,
+                      type: 'function',
+                      function: {
+                        name: block.name,
+                        arguments: typeof block.input === 'object' ? JSON.stringify(block.input) : (block.input ?? '{}'),
+                      },
+                    })
+                  }
                 }
-              }
 
-              msg.content = textBlocks.join('') || ''
-              if (toolCalls.length > 0) msg.tool_calls = toolCalls
-              if (reasoningContent) msg.reasoning = reasoningContent
+                msg.content = textBlocks.join('') || ''
+                if (toolCalls.length > 0) msg.tool_calls = toolCalls
+                if (reasoningContent) msg.reasoning = reasoningContent
+              }
             } catch (e) {
               logger.warn(e, '[chat-run-socket] failed to parse array content for message %s, keeping original', m.id)
               msg.content = m.content
